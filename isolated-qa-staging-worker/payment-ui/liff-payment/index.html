@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MY SĪGIL · สถานะสมาชิก</title>
+<link rel="stylesheet" href="./member.css">
+<main class="live-member private">
+  <div class="logo-line"><img src="./sigil.svg" alt="SĪGIL"></div>
+  <div class="hero"><img class="cover" src="./sigil-hero.webp" alt=""><div><h2>MY SĪGIL</h2></div></div>
+  <section class="screen-body">
+    <h1>สถานะสมาชิก</h1>
+    <p id="status" role="status">กำลังตรวจสอบบัญชีสมาชิกครับ</p>
+    <div id="membership" class="panel" hidden></div>
+    <a id="payment-center" class="cta" href="/qa/kenji-cta/resume/member/payments" hidden>เปิดรายการชำระเดิม</a>
+    <div id="offer" class="panel" hidden></div>
+    <details id="payment-preview" hidden>
+      <summary>พรีวิวการชำระเงิน</summary>
+      <p>ทดลองขั้นตอนด้วยสลิปตัวอย่าง ไม่มีการชำระเงินจริง</p>
+      <label for="method">วิธีชำระเงิน</label>
+      <select id="method"><option value="">เลือกวิธีชำระเงิน</option><option>PromptPay</option><option>โอนธนาคาร</option></select>
+      <button type="button" id="slip" disabled>ส่งสลิปตัวอย่าง</button>
+      <button type="button" id="track" disabled>ติดตามผลตัวอย่าง</button>
+      <p id="preview-status" role="status"></p>
+    </details>
+    <a id="sign-in" class="cta" hidden href="https://liff.line.me/2012247942-w3oDpgpB?intent=status&amp;world=private">ยืนยันผ่าน LINE</a>
+    <button id="retry" class="secondary-action" hidden>ตรวจสอบอีกครั้ง</button>
+  </section>
+</main>
+<script src="./member.js" defer></script>
+</html>

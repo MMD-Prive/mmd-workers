@@ -1,7 +1,9 @@
+import {shortlistGallery,checkedPreview} from "../../shared/shortlist-publication.mjs";
+import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
 const PREFIX = "/member/api/liff/profiles";
 const APPLICATIONS = "tblwUa8ySWln8OfaJ";
 const ASSETS = "tblEhg3dsFzPERpNQ";
-const F = {type:"fld3KMefCywUTNIoQ",review:"fldInXMklAz53CiCq",intake:"fldHk2h9Rf6g5UlZw",payload:"fldJ9ldETtMF2Qbqf",name:"fldUIqNSM6Z9dK8Tj",application:"fldE5jq01JlYtvSP7",model:"fldBPLNmVfbfjsNeN"};
+const F = {category:"fldmyDPx9LMyg4yxt",type:"fld3KMefCywUTNIoQ",review:"fldInXMklAz53CiCq",intake:"fldHk2h9Rf6g5UlZw",payload:"fldJ9ldETtMF2Qbqf",name:"fldUIqNSM6Z9dK8Tj",application:"fldE5jq01JlYtvSP7",model:"fldBPLNmVfbfjsNeN"};
 const A = {id:"fldSKeoWClypsbPNF",application:"fldPCr17XtTGH52BZ",kind:"fldGmoadvfKK2NHJn",bucket:"fldOy0nJXvYH1zzrL",key:"fldGTJmeQkiSD4NEP",upload:"fldDhx8xsUUFB8D8N",review:"fldJIwNkFsNKuhgp1",type:"fldE0qlrPfZXzTjnp"};
 const MEMBER_CAPABILITIES = new Set(["public_member","red_card","private_standard","private_premium","vip","svip","black_card"]);
 const headers = {"cache-control":"private, no-store, max-age=0",vary:"Cookie","x-content-type-options":"nosniff","referrer-policy":"no-referrer","cross-origin-resource-policy":"same-origin"};
@@ -81,11 +83,22 @@ async function loadProfiles(env) {
     const linked = models.map(value=>text(value?.id || value));
     if (choice(f[F.type]) !== "public_model" || choice(f[F.review]) !== "accepted" || choice(f[F.intake]) !== "approved") continue;
     if (grant.approved !== true || grant.approved_by !== "per" || !Number.isFinite(Date.parse(grant.approved_at)) || grant.audience !== "mmd_members") continue;
-    if (payload.consent !== true || linked.length !== 1 || linked[0] !== grant.canonical_model_id || !/^rec[a-zA-Z0-9]+$/.test(linked[0])) continue;
-    if (!/^pmua_[A-Za-z0-9]+$/.test(grant.asset_id)) continue;
+    if (linked.length !== 1 || linked[0] !== grant.canonical_model_id || !/^rec[a-zA-Z0-9]+$/.test(linked[0])) continue;
+    if (payload.application_source === "job_board" || text(f[F.application]).startsWith("pma_jb_")) {
+      const decision = payload.curated_travel_publication;
+      const category = jobBoardCategory(payload, f[F.category]);
+      const approvedCategory = category === "extreme"
+        ? decision?.category === "extreme" && decision.travel === false && decision.channel === "member"
+        : category !== "other" && decision?.travel === true && (!decision.category || decision.category === "travel");
+      if (!curatedSource(payload, text(f[F.application])) || !approvedCategory || decision.by !== "per" || decision.model !== linked[0] ||
+          !["member","both"].includes(decision.channel) || decision.at !== grant.approved_at ||
+          payload.share_profile_consent !== true || payload.consent === false ||
+          !(payload.consent === true || text(decision.member_permission_ref)) ||
+          !/^pmua_jb_[a-f0-9]{32}$/.test(grant.asset_id)) continue;
+    } else if (payload.consent !== true || !/^pmua_[A-Za-z0-9]+$/.test(grant.asset_id)) continue;
     const name = text(f[F.name]); const key = slug(name);
     if (!name || !key) continue;
-    result.push({slug:key,name,application:text(f[F.application]),asset_id:grant.asset_id,payload});
+    result.push({slug:key,name,model:linked[0],application:text(f[F.application]),asset_id:grant.asset_id,payload});
   }
   // Duplicate working names never resolve to an arbitrary person's photo.
   return result.filter(p=>result.filter(other=>other.slug===p.slug).length===1);
@@ -97,9 +110,50 @@ async function loadAsset(env,profile) {
   const f = rows[0].fields || {}; const key = text(f[A.key]); const type = text(f[A.type]);
   if (text(f[A.id]) !== profile.asset_id || text(f[A.application]) !== profile.application || choice(f[A.kind]) !== "photo" || choice(f[A.review]) !== "approved" || choice(f[A.upload]) !== "attached") return null;
   if (text(f[A.bucket]) !== "mmd-private-public-model-uploads" || !["image/jpeg","image/png","image/webp"].includes(type)) return null;
+  if (profile.payload.application_source === "job_board") return reviewedPhoto(profile.payload,key,type) ? {key,type} : null;
   const session = text(profile.payload.upload_session_id);
   const uploads = Array.isArray(profile.payload.uploads) ? profile.payload.uploads : [];
   const match = /^public-model\/v1\/\d{4}\/\d{2}\/\d{2}\/(pmu_[A-Za-z0-9]+)\/(pmu_ref_[A-Za-z0-9]+)\.(jpg|png|webp)$/.exec(key);
   if (!match || match[1] !== session || !uploads.some(upload=>upload.kind === "photo" && upload.upload_ref === match[2])) return null;
   return {key,type};
+}
+
+// Internal Curated adapter. Never project the private alias, application or R2 key.
+export async function jobBoardGallery(env, allowed, id = null) {
+  const denied = () => error("PROFILE_UNAVAILABLE",404);
+  const resolve = async () => {
+    const profiles = (await loadProfiles(env)).filter(p=>p.payload.application_source === "job_board");
+    const rows = [];
+    for (const profile of profiles) {
+      if ((id !== null && profile.model !== id) || profiles.filter(p=>p.model===profile.model).length !== 1) continue;
+      if (!await allowed(profile.model)) continue;
+      const asset = await loadAsset(env,profile);
+      if (!asset || !await env.PUBLIC_MODEL_UPLOADS_R2.head(asset.key)) continue;
+      rows.push({id:profile.model,name:profile.name,asset});
+      if (rows.length === 9) break;
+    }
+    const extra=await shortlistGallery(env,allowed,id);
+    const distinct=extra.filter(x=>!profiles.some(p=>p.model===x.id) && extra.filter(y=>y.id===x.id).length===1);
+    return [...rows,...distinct];
+  };
+  const rows = await resolve();
+  if (id === null) return rows.map(({id,name})=>({id,name}));
+  if (!rows.length) return denied();
+  if (rows[0].photo) {
+    const current=rows[0];
+    const bytes=await checkedPreview(env.PRIVATE_MODEL_MEDIA,current.presentation,current.photo);
+    if (!bytes) return denied();
+    const [fresh]=await resolve();
+    if (!fresh || fresh.key!==current.key || fresh.version!==current.version) return denied();
+    return new Response(bytes,{headers:{...headers,"content-type":"image/webp","content-disposition":"inline"}});
+  }
+  const {asset} = rows[0];
+  const photo = await env.PUBLIC_MODEL_UPLOADS_R2.get(asset.key);
+  if (!photo || !photo.size || photo.size > 25*1024*1024) return denied();
+  const bytes = await photo.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+  if (!asset.key.endsWith("-"+digest+"."+asset.key.split(".").pop())) return denied();
+  const [fresh] = await resolve();
+  if (fresh?.asset.key !== asset.key || fresh.asset.type !== asset.type) return denied();
+  return new Response(bytes,{headers:{...headers,"content-type":asset.type,"content-disposition":"inline"}});
 }

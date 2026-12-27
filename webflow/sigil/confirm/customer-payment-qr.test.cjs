@@ -18,12 +18,55 @@ class Element {
   click(){return this.handlers.click?.();}
 }
 function nodes(root){return[root,...root.children.flatMap(nodes)];}
-function setup(){
-  const root=new Element('div');root.id='mmd-job-confirm-v16';const head=new Element('head');
+function setup(paymentPage=false){
+  const root=new Element('div');root.id=paymentPage?'mmd-payment-confirmation':'mmd-job-confirm-v16';const head=new Element('head');
   const env={document:{getElementById:id=>nodes(root).find(n=>n.id===id)||null,createElement:t=>new Element(t),head},location:{href:'https://mmdbkk.com/sigil/confirm/job-confirmation?t='+token},AbortController,setTimeout,clearTimeout,navigator:{clipboard:{writeText:async()=>{}}},fetch:async()=>({ok:true,json:async()=>fixture()})};
-  api.mount(env);const card=root.children[0];
+  if(paymentPage)env.location.href=env.location.href.replace('job-confirmation','payment-confirmation');
+  api.mount(env);const card=nodes(root).find(n=>n.id==='mmd-customer-payment-access');
   return {env,card,button:card.children.find(n=>n.tagName==='button'),amount:card.querySelector('[data-mmd-pay-amount]'),qr:card.querySelector('[data-mmd-pay-qr]'),bank:card.children.find(n=>n.tagName==='div')};
 }
+test('confirmation uses one signed link for both options and never keeps a stale QR',async()=>{
+  const h=setup(true), fold=h.card.parentNode;
+  const payFull=h.card.querySelector('[data-mmd-full-choice]');
+  assert.equal(payFull.hidden,true);
+  const calls=[];
+  let stage='deposit', fail=false;
+  h.env.fetch=async(url,init)=>{
+    const request=JSON.parse(init.body);
+    calls.push(request);
+    if(fail) return {ok:false,status:409};
+    if(url.endsWith('/payment-choice')){
+      if(request.choice!=='options') stage=request.choice;
+      return {ok:true,json:async()=>({ok:true,authority:'payments-worker',schema:'customer_payment_choice_v1',
+        payment_ref:'pay_fixture',payment_stage:stage,choice:request.choice,
+        deposit_thb:1000,full_thb:5000,amount_due_thb:stage==='full'?5000:1000})};
+    }
+    const amount=stage==='full'?5000:1000;
+    const data=fixture();data.stage=stage;data.amount_due_thb=amount;data.payment_ref='pay_fixture';
+    data.instructions.promptpay.qr_url='https://qr.example.invalid/'+amount+'.00.png';
+    return {ok:true,json:async()=>data};
+  };
+  fold.open=true;
+  await fold.handlers.toggle();
+  assert.match(payFull.textContent,/100%.*5,000/);
+  assert.match(h.button.textContent,/1,000/);
+  assert.equal(h.qr.hidden,true);
+  await h.button.click();
+  assert.match(h.qr.children[0].src,/1000\.00\.png$/);
+  const upgrade=payFull.click();
+  assert.equal(h.qr.hidden,true);
+  await upgrade;
+  assert.match(h.qr.children[0].src,/5000\.00\.png$/);
+  assert.deepEqual(calls[2],{t:token,expected_role:'customer',choice:'full'});
+  assert.equal(payFull.hidden,true);
+  assert.match(h.button.textContent,/5,000/);
+  await h.button.click();
+  assert.equal(calls.some(c => c.choice === 'deposit'),false);
+  fail=true;
+  await h.button.click();
+  assert.equal(h.qr.hidden,true);
+  assert.equal(h.qr.children[0].src,undefined);
+});
 test('explicit reveal shows final 14,000 amount with server URL, bank and embedded-amount caption',async()=>{
   const h=setup();assert.equal(h.amount.hidden,true);assert.equal(h.qr.hidden,true);assert.equal(h.bank.hidden,true);
   await h.button.click();assert.equal(h.amount.hidden,false);assert.match(h.amount.textContent,/ยอดคงเหลือ.*14,000\.00/);assert.equal(h.qr.hidden,false);assert.equal(h.qr.children[0].src,fixture().instructions.promptpay.qr_url);assert.match(h.qr.children[1].textContent,/QR ระบุยอด/);assert.equal(h.qr.children.length,2);assert.equal(nodes(h.qr).some(n=>n.tagName==='a'),false);assert.equal(nodes(h.card).some(n=>n.textContent.includes(fixture().instructions.promptpay.qr_url)),false);assert.equal(h.bank.hidden,false);
@@ -48,4 +91,56 @@ test('unsafe QR URLs or nonpositive amounts are never loaded',()=>{
 });
 test('broken QR image has readable fallback while verified bank details remain usable',async()=>{
   const h=setup();await h.button.click();h.qr.children[0].onerror();assert.equal(h.qr.children[0].hidden,true);assert.match(h.qr.children[1].textContent,/โหลดรูป QR ไม่สำเร็จ/);assert.equal(h.bank.hidden,false);
+});
+test('customer picks 30% / 50% / 100% deposit, can change back, and every amount is read back from the server',async()=>{
+  const h=setup(true), fold=h.card.parentNode;
+  const options=[{choice:'deposit',percent:null,amount_thb:1000},{choice:'deposit_30',percent:30,amount_thb:1500},
+    {choice:'deposit_50',percent:50,amount_thb:2500},{choice:'full',percent:100,amount_thb:5000}];
+  let selected='deposit', skewAmount=false;
+  const calls=[];
+  h.env.fetch=async(url,init)=>{
+    const request=JSON.parse(init.body);calls.push(request);
+    const amountOf=c=>options.find(o=>o.choice===c).amount_thb;
+    if(url.endsWith('/payment-choice')){
+      if(request.choice!=='options') selected=request.choice;
+      return {ok:true,json:async()=>({ok:true,authority:'payments-worker',schema:'customer_payment_choice_v1',
+        payment_ref:'pay_fixture',payment_stage:selected==='full'?'full':'deposit',choice:request.choice,selected_choice:selected,
+        deposit_thb:1000,full_thb:5000,options,amount_due_thb:amountOf(selected)})};
+    }
+    const data=fixture();data.stage=selected==='full'?'full':'deposit';
+    data.amount_due_thb=amountOf(selected)+(skewAmount?1:0);data.payment_ref='pay_fixture';
+    data.instructions.promptpay.qr_url='https://qr.example.invalid/'+data.amount_due_thb+'.00.png';
+    return {ok:true,json:async()=>data};
+  };
+  fold.open=true;await fold.handlers.toggle();
+  const list=h.card.querySelector('[data-mmd-choice-list]');
+  const btn=c=>c==='full'?h.card.querySelector('[data-mmd-full-choice]'):nodes(h.card).find(n=>n.attrs['data-mmd-choice']===c);
+  assert.match(h.button.textContent,/ชำระมัดจำ · ฿1,000/);
+  assert.equal(list.hidden,false);
+  assert.equal(btn('deposit').hidden,true);
+  assert.match(btn('deposit_30').textContent,/30%.*1,500/);
+  assert.match(btn('deposit_50').textContent,/50%.*2,500/);
+  assert.match(btn('full').textContent,/100%.*5,000/);
+  assert.equal(btn('full').hidden,false);
+
+  await btn('deposit_50').click();
+  assert.deepEqual(calls.at(-2),{t:token,expected_role:'customer',choice:'deposit_50'});
+  assert.match(h.qr.children[0].src,/2500\.00\.png$/);
+  assert.match(h.button.textContent,/50%.*2,500/);
+  assert.equal(btn('deposit_50').hidden,true);
+  assert.equal(btn('deposit').hidden,false);
+  await btn('deposit').click();
+  assert.match(h.qr.children[0].src,/1000\.00\.png$/);
+  assert.match(h.button.textContent,/ชำระมัดจำ · ฿1,000/);
+  await btn('full').click();
+  assert.match(h.qr.children[0].src,/5000\.00\.png$/);
+  assert.equal(btn('full').hidden,true);
+  assert.equal(list.hidden,false);
+
+  // A server view that disagrees with the chosen amount never shows a QR.
+  await btn('deposit_30').click();
+  skewAmount=true;
+  await btn('deposit_50').click();
+  assert.equal(h.qr.hidden,true);
+  assert.equal(h.qr.children[0].src,undefined);
 });

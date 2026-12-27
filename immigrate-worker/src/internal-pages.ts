@@ -1,3 +1,5 @@
+import { JOB_BOARD_READABLE_CSS } from './job-board-readable.mjs';
+import { jobBoardCandidateReview } from '../../admin-worker/src/job-board-candidate-review.js';
 export interface InternalPageEnv {
   ADMIN_WORKER_BASE_URL?: string;
   PUBLIC_WEB_BASE_URL?: string;
@@ -46,8 +48,8 @@ body{background:var(--bg)}
   });
 }
 
-function topbar(title: string): string {
-  return `<header class="mmdop__topbar"><div class="mmdop__brand"><div class="mmdop__logo"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/68f881dc4d79c18ac98c4140_MMD%20PRIVE%20Logo.png" alt="MMD"></div><div><strong>${esc(title)}</strong><small>Boss Per operator surface</small></div></div><a class="mmdop__ghost" href="/internal/admin/control-room">Control Room</a></header>`;
+function topbar(title: string, logo = "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/68f881dc4d79c18ac98c4140_MMD%20PRIVE%20Logo.png"): string {
+  return `<header class="mmdop__topbar"><div class="mmdop__brand"><div class="mmdop__logo"><img src="${esc(logo)}" alt="MMD"></div><div><strong>${esc(title)}</strong><small>Boss Per operator surface</small></div></div><a class="mmdop__ghost" href="/internal/admin/control-room">Control Room</a></header>`;
 }
 
 const createSessionConfig = `window.MMD_CREATE_SESSION_CONFIG={adminBase:"",mock:new URLSearchParams(location.search).has("mock"),debug:new URLSearchParams(location.search).has("debug"),endpoints:{authMe:"/v1/admin/auth/me",ping:"/v1/admin/ping",clientLookup:"/v1/admin/clients/lineage-lookup",recentClients:"/v1/admin/clients/recent",modelSearch:"/v1/admin/models/search",saveDraft:"/v1/admin/job/draft",createSession:"/v1/admin/create-session",pushLine:"/v1/admin/line/push"}};`;
@@ -251,6 +253,10 @@ const jobBoardScript = `(() => {
   const publishButton = $("job-board-publish");
   const copyButton = $("job-board-copy");
   const openButton = $("job-board-open");
+  const entryMode = $("job-board-entry-mode");
+  const worldSelect = $("job-board-world");
+  const listingKind = $("job-board-kind");
+  let entryModeChosen = false;
   let broadcastLink = "";
   let boardDestination = "";
 
@@ -261,7 +267,18 @@ const jobBoardScript = `(() => {
     if (raw === "job_board_text_required") return "ใส่รายละเอียดงานก่อน";
     if (raw === "job_board_text_too_long") return "รายละเอียดงานยาวเกิน 1,000 ตัวอักษร";
     if (raw === "owner_admin_session_required") return "Session เจ้าของหมดอายุ · Login ใหม่";
+    if (raw === "job_entry_mode_private_requires_my_model") return "งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน";
     return raw || "job board unavailable";
+  }
+
+  function refreshEntryMode() {
+    const privateJob = worldSelect.value === "private";
+    entryMode.disabled = privateJob;
+    if (privateJob) entryMode.value = "my_model";
+    else if (!entryModeChosen) entryMode.value = listingKind.value === "recruitment" ? "direct" : "my_model";
+    $("job-board-entry-hint").textContent = privateJob
+      ? "งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน"
+      : entryMode.value === "direct" ? "รับข้อมูลและรูปผ่านหน้า Job Board เข้าคิวผู้สนใจงานนี้" : "เปิดผ่าน MY MODEL ตามเส้นทางเดิม";
   }
 
   async function publishBoard(event) {
@@ -282,25 +299,33 @@ const jobBoardScript = `(() => {
       title: text(data.get("title")) || "กระดานข่าวงาน",
       category: "owner_broadcast",
       board_text: boardText,
+      listing_kind: text(data.get("listing_kind")) === "recruitment" ? "recruitment" : "job",
+      application_entry_mode: world === "private" ? "my_model" : entryMode.value === "direct" ? "direct" : "my_model",
       customer_gender: text(data.get("customer_gender")) || "unspecified",
       customer_count: Math.max(1, Number(data.get("customer_count")) || 1),
       budget_disclosure_approved: world === "private" && data.get("budget_disclosure_approved") === "on",
-      media_count: Math.min(12, Math.max(1, Number(data.get("media_count")) || 8)),
+      media_count: Math.min(8, Math.max(1, Number(data.get("media_count")) || 8)),
       compensation: text(data.get("compensation")) || undefined,
       date: text(data.get("date")) || undefined,
       time: text(data.get("time")) || undefined,
       duration: text(data.get("duration")) || undefined,
       area: text(data.get("area")) || undefined,
+      venue_name: text(data.get("venue_name")) || undefined,
       safe_customer_description: text(data.get("safe_customer_description")) || undefined,
       required_appearance_profile: text(data.get("required_appearance_profile")) || undefined,
       owner_note: text(data.get("owner_note")) || undefined
     };
     try {
+      const payloadText = JSON.stringify(payload);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payloadText));
+      const storageKey = "mmd-job-board-publish:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      let publishKey = sessionStorage.getItem(storageKey);
+      if (!publishKey) { publishKey = crypto.randomUUID(); sessionStorage.setItem(storageKey, publishKey); }
       const res = await fetch("/v1/admin/job-board/publish", {
         method: "POST",
         credentials: "include",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify(payload)
+        headers: { "content-type": "application/json", accept: "application/json", "idempotency-key": publishKey },
+        body: payloadText
       });
       const out = await res.json().catch(function() { return {}; });
       if (!res.ok || out.ok !== true || !out.broadcast_url) throw new Error(out.error || out.message || "job_board_publish_failed");
@@ -322,6 +347,10 @@ const jobBoardScript = `(() => {
   }
 
   form.addEventListener("submit", publishBoard);
+  entryMode.addEventListener("change", function() { entryModeChosen = true; refreshEntryMode(); });
+  worldSelect.addEventListener("change", refreshEntryMode);
+  listingKind.addEventListener("change", refreshEntryMode);
+  refreshEntryMode();
   copyButton.addEventListener("click", async function() {
     if (!broadcastLink) return;
     const originalLabel = copyButton.dataset.copyLabel || copyButton.textContent || "Copy Link";
@@ -351,47 +380,52 @@ const jobBoardScript = `(() => {
 })();`;
 
 export function renderJobBoardPage(): Response {
-  return page("MMD Job Board", `<section class="mmdop" data-job-board-owner="separate-v1"><main class="mmdop__shell">
-    ${topbar("Job Board")}
+  return page("MMD Job Board", `<section class="mmdop" id="mmd-job-board-workspace" data-job-board-owner="separate-v1"><main class="mmdop__shell">
+    ${topbar("Job Board", "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8/assets/brand/mmd-2027-champagne-gold.svg")}
     <section class="hero">
-      <div class="kicker">Recruitment / Open Opportunity</div>
+      <div class="kicker">MMD · Job Board</div>
       <h1>Job Board</h1>
-      <p>ใช้สำหรับประกาศหาคนทำงานเท่านั้น · ไม่ Lookup ลูกค้า ไม่เลือก Canonical Client และไม่แตะ flow ของ Create Job</p>
-      <div class="steps"><div class="step">01 ข้อมูลงาน</div><div class="step">02 เงื่อนไข</div><div class="step">03 Publish</div><div class="step">04 Copy Link</div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="btn" href="/internal/admin/jobs/create-job">← Create Job</a><a class="btn soft" href="/internal/admin/control-room">Control Room</a></div>
+      <p>ลงประกาศ · ดูผู้สนใจ · คัดสรรให้ลูกค้า</p>
+      <nav class="jb-navigation" aria-label="จัดการงาน"><a class="btn" href="#jb-review">ดูผู้สนใจ / Presentation</a><a class="jb-text-link" href="/internal/admin/jobs/create-job">Create Job →</a></nav>
     </section>
 
+    <details class="jb-compose" id="job-board-compose"><summary>สร้างประกาศใหม่</summary>
     <form class="card" id="job-board-form" style="margin-top:12px">
-      <span class="label">Owner Composer</span><h2>สร้างประกาศงาน</h2>
+      <div class="jb-section-heading"><span class="label">ประกาศงาน</span><h2>สร้างประกาศ</h2></div>
       <div class="form">
-        <label class="field"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
-        <label class="field"><span>หัวข้อ</span><input class="input" name="title" maxlength="160" placeholder="งานกินข้าว · สุขุมวิท · งานลับ"></label>
-        <label class="field"><span>ค่าตอบแทนที่แสดง</span><input class="input" name="compensation" maxlength="120" placeholder="12,000 ถึงตัว"></label>
-        <label class="field"><span>วันที่</span><input class="input" name="date" maxlength="80" placeholder="พฤ 1 ต.ค. 69"></label>
-        <label class="field"><span>เวลา</span><input class="input" name="time" maxlength="80" placeholder="20:00"></label>
-        <label class="field"><span>ระยะเวลา</span><input class="input" name="duration" maxlength="80" placeholder="3 ชม. / Overnight"></label>
-        <label class="field"><span>พื้นที่</span><input class="input" name="area" maxlength="120" placeholder="สุขุมวิท / กรุงเทพฯ"></label>
-        <label class="field"><span>จำนวนลูกค้า</span><input class="input" name="customer_count" type="number" min="1" max="20" value="1"></label>
-        <label class="field"><span>เพศลูกค้าแบบ public-safe</span><select name="customer_gender"><option value="unspecified">ไม่ระบุ</option><option value="male">ชาย</option><option value="female">หญิง</option><option value="couple">คู่</option><option value="mixed">Mixed</option></select></label>
-        <label class="field"><span>จำนวนรูปที่ต้องส่ง</span><input class="input" name="media_count" type="number" min="1" max="12" value="8"></label>
+        <label class="field wide jb-kind"><span>ประเภทประกาศ</span><select id="job-board-kind" name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
+        <label class="field jb-world"><span>Public / Private</span><select id="job-board-world" name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
+        <label class="field jb-media-count"><span>จำนวนรูปที่แนะนำ</span><input class="input" name="media_count" type="number" min="1" max="8" value="8"></label>
+        <label class="field wide jb-entry-mode"><span>ช่องทางส่งงานจากลิงก์ Broadcast</span><select id="job-board-entry-mode" name="application_entry_mode" aria-describedby="job-board-entry-hint"><option value="my_model">ผ่าน MY MODEL</option><option value="direct">Job Board โดยตรง (สำรอง)</option></select><small class="hint" id="job-board-entry-hint">เปิดผ่าน MY MODEL ตามเส้นทางเดิม</small></label>
+        <label class="field jb-title"><span>หัวข้อ</span><input class="input" name="title" maxlength="160" placeholder="งานกินข้าว · สุขุมวิท · งานลับ"></label>
+        <label class="field jb-compensation"><span>ค่าตอบแทน (ถึงตัว)</span><input class="input" name="compensation" maxlength="120" placeholder="12,000"></label>
+        <label class="field jb-date"><span>วันที่</span><input class="input" name="date" maxlength="80" placeholder="พฤ 1 ต.ค. 69"></label>
+        <label class="field jb-time"><span>เวลา</span><input class="input" name="time" maxlength="80" placeholder="20:00"></label>
+        <label class="field jb-duration"><span>ระยะเวลา</span><input class="input" name="duration" maxlength="80" placeholder="3 ชม. / Overnight"></label>
+        <label class="field jb-area"><span>เขต</span><input class="input" name="area" maxlength="120" placeholder="เช่น สาทร"></label>
+        <label class="field wide jb-venue"><span>ชื่อสถานที่</span><input class="input" name="venue_name" maxlength="160" placeholder="แจ้งภายหลัง"></label>
+        <label class="field jb-count"><span>จำนวนลูกค้า</span><input class="input" name="customer_count" type="number" min="1" max="20" value="1"></label>
+        <label class="field jb-gender"><span>เพศลูกค้า</span><select name="customer_gender"><option value="unspecified">ไม่ระบุ</option><option value="male">ชาย</option><option value="female">หญิง</option><option value="couple">คู่</option><option value="mixed">Mixed</option></select></label>
         <label class="field wide"><span>ลักษณะที่ต้องการ</span><textarea class="textarea" name="required_appearance_profile" maxlength="600" placeholder="เช่น สูง หุ่นดี ลุคสะอาด มีโปรไฟล์"></textarea></label>
         <label class="field wide"><span>รายละเอียดลูกค้าแบบปลอดภัย</span><textarea class="textarea" name="safe_customer_description" maxlength="500" placeholder="ใส่เฉพาะสิ่งที่โมเดลจำเป็นต้องรู้ · ห้ามชื่อ/LINE/ข้อมูลระบุตัวลูกค้า"></textarea></label>
         <label class="field wide"><span>ข้อความลง Job Board</span><textarea class="textarea" name="board_text" maxlength="1000" required placeholder="รายละเอียดงานที่โมเดลเห็น"></textarea></label>
-        <label class="field wide"><span>Owner Note</span><textarea class="textarea" name="owner_note" maxlength="1200" placeholder="Internal only"></textarea></label>
+        <details class="wide jb-extra"><summary>เพิ่มโน้ตภายใน</summary><label class="field"><span>Owner Note</span><textarea class="textarea" name="owner_note" maxlength="1200" placeholder="Internal only"></textarea></label></details>
       </div>
-      <div style="display:grid;gap:8px;margin-top:12px">
+      <div class="jb-publish-options">
         <label style="display:flex;align-items:center;gap:8px"><input name="confidentiality" type="checkbox" style="width:auto"> Confidential 🔐 · ไม่เปิดรายละเอียดลูกค้าที่ระบุตัวได้</label>
         <label style="display:flex;align-items:center;gap:8px"><input name="budget_disclosure_approved" type="checkbox" style="width:auto"> Private เท่านั้น · อนุญาตแสดงงบให้โมเดล</label>
       </div>
-      <button class="btn gold" id="job-board-publish" type="submit" style="margin-top:14px">Publish Job Board</button>
+      <button class="btn gold" id="job-board-publish" type="submit" style="margin-top:14px">เผยแพร่ Job Board</button>
       <div class="status" id="job-board-status">ยังไม่ได้ publish</div>
-    </form>
+    </form></details>
 
     <section class="card" id="job-board-result" style="margin-top:12px" hidden>
-      <span class="label">Published</span><h2>Broadcast Link</h2>
+      <span class="label">เผยแพร่แล้ว</span><h2>ลิงก์ประกาศ</h2>
       <div class="links"><div class="linkRow"><div><span>ส่งลิงก์นี้ให้โมเดล</span><a id="job-board-link" href="#" target="_blank" rel="noreferrer"></a></div></div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn soft" id="job-board-copy" type="button" disabled>Copy Link</button><button class="btn" id="job-board-open" type="button" disabled>เปิดประกาศ</button></div>
+      <div class="jb-navigation"><button class="btn soft" id="job-board-copy" type="button" disabled>คัดลอกลิงก์</button><button class="btn" id="job-board-open" type="button" disabled>เปิดประกาศ</button></div>
     </section>
+  ${jobBoardCandidateReview().replace('<form id="jb-search">', '<details class="jb-extra jb-id-search"><summary>ค้นหาด้วย Job ID</summary><form id="jb-search">').replace('</form><p id="jb-status"', '</form></details><p id="jb-status"')}
+  <style id="job-board-readable-v1">${JOB_BOARD_READABLE_CSS}</style>
   </main><script>${jobBoardScript}</script></section>`);
 }
 
@@ -452,3 +486,4 @@ export function renderCreateJobPage(): Response {
     </section>
   </main><script>${createJobScript}</script></section>`);
 }
+

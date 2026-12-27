@@ -1,0 +1,178 @@
+var CARE_BACK_START_AT = "2026-08-01T00:00:00+07:00";
+var CARE_BACK_START_MS = Date.parse(CARE_BACK_START_AT);
+var PROMO_PUBLIC_ENDS_BEFORE = "2026-11-01T00:00:00+07:00";
+var PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
+var PROMO_HONORED_BEFORE_MS = Date.parse(PROMO_HONORED_BEFORE);
+var PRIVATE_CARE_BACK = Object.freeze({
+  standard: Object.freeze({
+    code: "care_back_private_standard_2026",
+    bonus_days: 180,
+    bonus_years: 0,
+    label: "CARE BACK +180 days"
+  }),
+  premium: Object.freeze({
+    code: "care_back_private_premium_2026",
+    bonus_days: 0,
+    bonus_years: 1,
+    label: "CARE BACK +1 year"
+  })
+});
+function privateRenewalTiming(expireAtValue, renewalAtValue) {
+  const renewalAt = new Date(renewalAtValue);
+  const expiry = new Date(expireAtValue || "invalid");
+  if (!Number.isFinite(renewalAt.getTime())) return null;
+  const knownExpiry = Number.isFinite(expiry.getTime());
+  const active = knownExpiry && expiry > renewalAt;
+  const oneYearAfterExpiry = knownExpiry ? new Date(expiry) : null;
+  if (oneYearAfterExpiry) addBangkokCalendarYears(oneYearAfterExpiry, 1);
+  return {
+    expiry_known: knownExpiry,
+    active,
+    expired_within_90_days: knownExpiry && !active && renewalAt.getTime() - expiry.getTime() <= 90 * 864e5,
+    expired_less_than_one_year: knownExpiry && !active && renewalAt < oneYearAfterExpiry,
+    expired_one_year_or_more: knownExpiry && !active && renewalAt >= oneYearAfterExpiry,
+    start_at: (active ? expiry : renewalAt).toISOString(),
+    expired_over_one_year: !!oneYearAfterExpiry && oneYearAfterExpiry < renewalAt
+  };
+}
+function currentPrivateMembershipPromotion({ package_code = "", paid_at = "", action = "", existing_member = false, prior_expire_at = "" } = {}) {
+  const packageCode = token5(package_code);
+  const paidMs = Date.parse(String(paid_at || ""));
+  if (!Number.isFinite(paidMs) || paidMs < CARE_BACK_START_MS || paidMs >= PROMO_HONORED_BEFORE_MS) return null;
+  if (token5(action) === "signup" && existing_member === false) {
+    return packageCode === "premium" ? { code: "private_premium_signup_total_two_years_2026", total_years: 2, bonus_days: 0, bonus_years: 0, label: "Premium signup total 2 years", starts_at: CARE_BACK_START_AT } : null;
+  }
+  if (paidMs >= Date.parse("2026-11-01T00:00:00+07:00")) {
+    if (existing_member !== true) return null;
+    const timing2 = privateRenewalTiming(prior_expire_at, paid_at);
+    if (!timing2?.expiry_known) return null;
+    const actionCode = token5(action);
+    if (actionCode !== "renewal" && !(actionCode === "signup" && !timing2.active)) return null;
+    return Object.hasOwn(PRIVATE_CARE_BACK, packageCode) ? {
+      bonus_days: 0,
+      bonus_years: 0,
+      bonus_months: 6,
+      label: "CARE BACK +6 months",
+      code: `november_returning_${packageCode}_2026`,
+      starts_at: "2026-11-01T00:00:00+07:00",
+      ends_before: "2026-12-01T00:00:00+07:00",
+      honored_before: PROMO_HONORED_BEFORE
+    } : null;
+  }
+  if (token5(action) !== "renewal" || existing_member !== true) return null;
+  const timing = privateRenewalTiming(prior_expire_at, paid_at);
+  if (!timing?.expiry_known || timing.expired_one_year_or_more) return null;
+  const policy = PRIVATE_CARE_BACK[packageCode];
+  return policy ? { ...policy, code: `october_prepaid_${packageCode}_2026`, starts_at: CARE_BACK_START_AT, ends_before: PROMO_PUBLIC_ENDS_BEFORE, honored_before: PROMO_HONORED_BEFORE } : null;
+}
+function applyMembershipPromotion(expireAtValue, promotion, { start_at = "" } = {}) {
+  const expireAt = new Date(expireAtValue);
+  if (Number.isNaN(expireAt.getTime()) || !promotion) return null;
+  if (promotion.total_years === 2) {
+    const start = new Date(start_at);
+    if (!Number.isFinite(start.getTime())) return null;
+    addBangkokCalendarYears(start, 2);
+    return start;
+  }
+  const bonusYears = Number(promotion.bonus_years || 0);
+  if (Number.isInteger(bonusYears) && bonusYears > 0) addBangkokCalendarYears(expireAt, bonusYears);
+  const bonusMonths = Number(promotion.bonus_months || 0);
+  if (Number.isInteger(bonusMonths) && bonusMonths > 0) {
+    expireAt.setTime(expireAt.getTime() + 7 * 60 * 60 * 1e3);
+    const day = expireAt.getUTCDate();
+    expireAt.setUTCDate(1);
+    expireAt.setUTCMonth(expireAt.getUTCMonth() + bonusMonths);
+    const lastDay = new Date(Date.UTC(expireAt.getUTCFullYear(), expireAt.getUTCMonth() + 1, 0)).getUTCDate();
+    expireAt.setUTCDate(Math.min(day, lastDay));
+    expireAt.setTime(expireAt.getTime() - 7 * 60 * 60 * 1e3);
+  }
+  const bonusDays = Number(promotion.bonus_days || 0);
+  if (Number.isInteger(bonusDays) && bonusDays > 0) expireAt.setUTCDate(expireAt.getUTCDate() + bonusDays);
+  return expireAt;
+}
+function addBangkokCalendarYears(date2, years) {
+  date2.setTime(date2.getTime() + 7 * 60 * 60 * 1e3);
+  const month = date2.getUTCMonth();
+  const day = date2.getUTCDate();
+  date2.setUTCDate(1);
+  date2.setUTCFullYear(date2.getUTCFullYear() + years);
+  date2.setUTCMonth(month);
+  const lastDay = new Date(Date.UTC(date2.getUTCFullYear(), month + 1, 0)).getUTCDate();
+  date2.setUTCDate(Math.min(day, lastDay));
+  date2.setTime(date2.getTime() - 7 * 60 * 60 * 1e3);
+  return date2;
+}
+function token5(value) {
+  return String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+function expiryAfter(offer) {
+  const start = new Date(offer.membership_start_at);
+  if (!Number.isFinite(start.getTime())) return null;
+  const base = addBangkokCalendarYears(new Date(start), Number(offer.membership_years));
+  const withPromo = offer.promotion ? applyMembershipPromotion(new Date(base), offer.promotion, { start_at: offer.membership_start_at }) : null;
+  const result = withPromo || base;
+  return Number.isFinite(result.getTime()) ? result.toISOString() : null;
+}
+function promoLabel(promotion) {
+  if (!promotion) return "";
+  const years = Number(promotion.bonus_years || 0);
+  const months = Number(promotion.bonus_months || 0);
+  const days = Number(promotion.bonus_days || 0);
+  if (years > 0) return `\u0E42\u0E1B\u0E23\u0E15\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38: \u0E40\u0E1E\u0E34\u0E48\u0E21 ${years} \u0E1B\u0E35`;
+  if (months > 0) return `\u0E42\u0E1B\u0E23\u0E15\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38: \u0E40\u0E1E\u0E34\u0E48\u0E21 ${months} \u0E40\u0E14\u0E37\u0E2D\u0E19`;
+  if (days > 0) return `\u0E42\u0E1B\u0E23\u0E15\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38: \u0E40\u0E1E\u0E34\u0E48\u0E21 ${days} \u0E27\u0E31\u0E19`;
+  return "";
+}
+async function handleOffer(request, env) {
+  if (request.method !== "GET") return json13({ ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, 405);
+  const { session, offer, error: error2 } = await resolveOffer(request, env);
+  if (error2) return error2;
+  if (offer.status !== "ready") {
+    return json13({
+      ok: true,
+      schema: "mmd_liff_renewal_offer_v1",
+      status: offer.classification === "new_signup" ? "signup_instead" : "contact_owner",
+      payment_available: false
+    });
+  }
+  const profileExpiry = clean17(session.memberProfile?.membership_expires_at, 40);
+  return json13({
+    ok: true,
+    schema: "mmd_liff_renewal_offer_v1",
+    status: "ready",
+    payment_available: true,
+    package_code: offer.package_code,
+    package_label: PACKAGE_LABELS[offer.package_code] || offer.package_code,
+    amount_thb: offer.amount_thb,
+    current_expires_at: Number.isFinite(Date.parse(profileExpiry)) ? new Date(profileExpiry).toISOString() : null,
+    renewal_starts_at: offer.membership_start_at,
+    new_expires_at: expiryAfter(offer),
+    promotion_label: promoLabel(offer.promotion),
+    membership_years: offer.membership_years,
+    bonus_days: Number(offer.promotion?.bonus_days || 0),
+    bonus_months: Number(offer.promotion?.bonus_months || 0),
+    bonus_years: Number(offer.promotion?.bonus_years || 0),
+    promotion_ends_before: offer.promotion?.ends_before || null,
+    price_rule: offer.price_rule,
+    entitlement_granted: false,
+    official_verification_required: true
+  });
+}
+function projectKenjiRenewalPromotion(membership = {}, now = /* @__PURE__ */ new Date()) {
+  const authority = now.getTime() >= Date.parse("2026-11-01T00:00:00+07:00") ? "owner_approved_november_returning_2026_v1" : "owner_approved_october_renewal_2026_v1";
+  const packageCode = { private_standard: "standard", private_premium: "premium" }[membership.level];
+  if (membership.member_blocked || !["active", "expiring_soon", "grace", "expired"].includes(membership.lifecycle) || !packageCode) {
+    return { authority, status: "not_applicable" };
+  }
+  const timing = privateRenewalTiming(membership.expire_at, now);
+  if (!timing?.expiry_known) return { authority, status: "review_required", reason: "canonical_expiry_required" };
+  const offer = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: now.toISOString(), action: "renewal", existing_member: true, prior_expire_at: membership.expire_at });
+  if (!offer) return { authority, status: "not_applicable", reason: timing.expired_one_year_or_more ? "expired_one_calendar_year_or_more" : "outside_approved_campaign_window" };
+  const promotionYears = Number(offer?.bonus_years || 0), promotionDays = Number(offer?.bonus_days || 0);
+  const promotionMonths = Number(offer.bonus_months || 0);
+  const benefit = { authority, package_code: packageCode, promotion_years: promotionYears, promotion_months: promotionMonths, promotion_days: promotionDays, bonus_months: promotionMonths, ends_before: offer.ends_before, requires_verified_payment: true };
+  if (promotionMonths === 6 && !(timing.expiry_known === true && (timing.active === true || timing.expired_within_90_days === true))) {
+    return { ...benefit, status: "review_required", reason: "renewal_expired_over_90_days_review_required" };
+  }
+  return { ...benefit, status: "conditional_eligible", total_years: 1 + promotionYears, base_years: 1, starts_from: timing.active ? "existing_expiry" : "verified_renewal_time", checkout_status: "review_required", reason: "payment_term_policy_alignment_required" };
+}

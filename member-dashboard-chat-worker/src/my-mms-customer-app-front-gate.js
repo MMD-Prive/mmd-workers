@@ -1,4 +1,5 @@
 import { renderMmsDirectChatPage } from './mms-direct-chat-page.mjs';
+import { publicBookingState } from '../../mms-worker/src/shared-booking-state.mjs';
 
 const WORKER_NAME = "member-dashboard-chat-worker";
 const CUSTOMER_UI_PREFIX = "/male-massage";
@@ -120,6 +121,7 @@ function presentationUrlForAsset(request) {
   const suffix = source.pathname.slice(CUSTOMER_ASSET_PREFIX.length);
   const upstream = new URL(PRESENTATION_ORIGIN);
   if (suffix.startsWith("lovable/")) upstream.pathname = `/__l5e/assets-v1/${suffix.slice("lovable/".length)}`;
+  else if (/^booking\/core-[1-7]\.js$/.test(suffix)) upstream.pathname = `/${suffix}`;
   else if (/^(favicon\.(?:ico|svg)|robots\.txt|hype-loader\.png)$/i.test(suffix)) upstream.pathname = `/${suffix}`;
   else upstream.pathname = `/assets/${suffix}`;
   upstream.search = source.search;
@@ -169,7 +171,7 @@ export async function handleMyMmsCustomerUi(request, env = {}) {
   if (requestPath(request) === '/male-massage/support/chat') return new Response(request.method === 'HEAD' ? null : renderMmsDirectChatPage('customer'), {
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-mmd-route-owner': WORKER_NAME,
       'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer',
-      'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" },
+      'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" },
   });
 
   let upstream;
@@ -272,13 +274,26 @@ function safeContact(value, verified, safeToDisplay) {
   };
 }
 
+function memberSinceLabel(value) {
+  const raw = safeString(value, 80);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(raw)) return null;
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime())) return null;
+  return new Intl.DateTimeFormat("th-TH-u-ca-buddhist", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok",
+  }).format(date);
+}
+
 function customerFromProfile(profile) {
   const match = safeString(profile?.match_state, 40).toLowerCase();
   const identityState = match === "matched" ? "verified" : "checking";
+  const lineAccountSummary = identityState === "verified"
+    ? "เชื่อมต่อบัญชี LINE แล้ว"
+    : null;
   return {
     displayName: safeString(profile?.displayName || profile?.member_display_name, 120) || null,
     lineDisplayName: safeString(profile?.lineDisplayName || profile?.line_display_name, 120) || null,
-    lineAccountSummary: safeString(profile?.lineAccountSummary || profile?.line_account_summary, 160) || null,
+    lineAccountSummary,
     avatarUrl: null,
     identityState,
     customerRefDisplay: safeString(profile?.memberRef || profile?.member_ref, 120) || null,
@@ -287,7 +302,7 @@ function customerFromProfile(profile) {
     phone: safeContact(profile?.phoneMasked, profile?.phoneVerified, profile?.phoneSafeToDisplay),
     preferredAreas: [],
     preferredServices: [],
-    memberSinceLabel: safeString(profile?.memberSince || profile?.member_since, 80) || null,
+    memberSinceLabel: memberSinceLabel(profile?.memberSince || profile?.member_since),
   };
 }
 
@@ -307,25 +322,18 @@ async function readPrebookings(env, memberRef) {
   };
 }
 
-function bookingStatus(value) {
-  const state = safeString(value, 64).toLowerCase();
-  if (state === "confirmed") return "confirmed";
-  if (state === "completed") return "completed";
-  if (state === "cancelled") return "cancelled";
-  if (["received", "coordination_pending", "matching", "waiting_customer", "action_required", "reviewing"].includes(state)) return "pending";
-  return "checking";
-}
-
 function bookingFromRequest(record) {
   const id = safeString(record?.prebooking_id || record?.request_id, 80).toLowerCase();
   if (!PREBOOKING_ID_RE.test(id)) return null;
-  const rawStatus = safeString(record?.status, 64).toLowerCase();
+  const rawStatus = safeString(record?.request_status ?? record?.status, 64).toLowerCase();
   const date = safeString(record?.service_date, 16);
   const time = safeString(record?.service_time, 8);
   const skills = Array.isArray(record?.skills)
     ? record.skills.map((item) => safeString(item, 80)).filter(Boolean).slice(0, 8)
     : [];
   const needsAttention = ["waiting_customer", "action_required"].includes(rawStatus);
+  const bookingState = publicBookingState(record?.bookingState);
+  const canShowTravel = bookingState.source === 'dispatch_coordinator' && bookingState.assignment === 'accepted' && bookingState.service === 'not_started';
   return {
     id,
     refDisplay: id,
@@ -334,9 +342,10 @@ function bookingFromRequest(record) {
     durationLabel: null,
     areaLabel: safeString(record?.zone, 120) || null,
     therapist: null,
-    status: bookingStatus(rawStatus),
-    travelStatus: record?.travel_status === "en_route" ? "en_route" : record?.travel_status === "checking" ? "checking" : null,
-    etaMinutes: Number.isInteger(record?.eta_minutes) && record.eta_minutes > 0 ? record.eta_minutes : null,
+    status: bookingState.status,
+    bookingState,
+    travelStatus: canShowTravel && record?.travel_status === "en_route" ? "en_route" : bookingState.source === 'checking' || record?.travel_status === "checking" ? "checking" : null,
+    etaMinutes: canShowTravel && record?.travel_status === 'en_route' && Number.isInteger(record?.eta_minutes) && record.eta_minutes > 0 ? record.eta_minutes : null,
     paymentState: "checking",
     amountSummary: null,
     nextAction: needsAttention
@@ -371,9 +380,42 @@ function unavailableContract(name) {
   return json({ ok: false, error: { code: "MMS_CUSTOMER_CONTRACT_CHECKING", feature: name } }, 503);
 }
 
+function searchUnavailable(code = "MMS_SEARCH_UPSTREAM_UNAVAILABLE") {
+  return json({ ok: false, error: { code } }, 503);
+}
+
 export async function handleMyMmsCustomerApi(request, env = {}) {
   const method = String(request.method || "GET").toUpperCase();
   const path = requestPath(request);
+
+  if (path.startsWith(`${CUSTOMER_API_BASE}/booking/`)) {
+    const action=path.slice(`${CUSTOMER_API_BASE}/booking/`.length);
+    const targets={catalog:'/mms/api/catalog','service-zones':'/mms/api/service-zones',match:'/mms/api/therapists/match',prebookings:'/mms/api/prebookings'};
+    if(action!=='profile' && !Object.hasOwn(targets,action)) return json({ok:false,error:{code:'NOT_FOUND'}},404);
+    const expected=['match','prebookings'].includes(action)?'POST':'GET';
+    if(method!==expected)return methodNotAllowed(expected);
+    if(method==='POST' && !new Set(['https://mmdbkk.com','https://www.mmdbkk.com']).has(request.headers.get('origin')))return json({ok:false,error:{code:'ORIGIN_NOT_ALLOWED'}},403);
+    const profile=await readMemberProfile(request,env);
+    if(profile.status!==200 || !profile.data){
+      const status=[401,403,409].includes(profile.status)?profile.status:503;
+      return json({ok:false,error:{code:status===401?'MMS_SESSION_REQUIRED':status===409?'MMS_ACCOUNT_REGISTRATION_REQUIRED':status===403?'MMS_ACCESS_DENIED':'MMS_MEMBER_CONTEXT_UNAVAILABLE'}},status);
+    }
+    if(action==='profile')return json({ok:true,data:{display_name:profile.data.displayName}});
+    let body;
+    if(method==='POST'){
+      try{const raw=await request.text();if(raw.length>16384)throw Error();body=JSON.parse(raw);}catch{return json({ok:false,error:{code:'MMS_BOOKING_BODY_INVALID'}},400);}
+      const allowed=action==='match'?['recipient_gender','zone','skills']:['idempotency_key','recipient_gender','zone','service_date','service_time','duration_minutes','skills','requested_therapist_ids','note','language'];
+      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))return json({ok:false,error:{code:'MMS_BROWSER_IDENTITY_REJECTED'}},400);
+      if(action==='prebookings')body={...body,member_ref:profile.data.memberRef};
+    }
+    try{
+      if(!env.MMS_WORKER?.fetch)throw Error();
+      const upstream=await env.MMS_WORKER.fetch(new Request('https://mms.internal'+targets[action],{method,headers:{accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'manual',signal:AbortSignal.any([request.signal,AbortSignal.timeout(8000)])}));
+      const payload=await upstream.json();
+      if(![200,201,400,401,403,409,422,429,503].includes(upstream.status)||typeof payload?.ok!=='boolean'||(upstream.ok&&payload.ok!==true))throw Error();
+      return json(payload,upstream.status);
+    }catch{return json({ok:false,error:{code:'MMS_BOOKING_UPSTREAM_UNAVAILABLE'}},503);}
+  }
 
   if (path === `${CUSTOMER_API_BASE}/chat` || path.startsWith(`${CUSTOMER_API_BASE}/chat/`)) {
     if (!['GET', 'POST'].includes(method)) return methodNotAllowed('GET, POST');
@@ -426,8 +468,9 @@ export async function handleMyMmsCustomerApi(request, env = {}) {
     if (method !== 'GET') return methodNotAllowed('GET');
     const profile = await readMemberProfile(request, env);
     if (profile.status === 401 || profile.status === 403) return json({ ok: false, error: { code: profile.status === 401 ? 'MMS_SESSION_REQUIRED' : 'MMS_ACCESS_DENIED' } }, profile.status);
+    if (profile.status === 409) return json({ ok: false, error: { code: 'MMS_MEMBER_LINK_CHECKING' } }, 409);
     if (profile.status !== 200 || !/^mmsmem_[a-f0-9]{32}$/.test(profile.data?.memberRef || '')) return json({ ok: false, error: { code: 'MMS_MEMBER_CONTEXT_UNAVAILABLE' } }, 503);
-    if (!env.MMS_WORKER?.fetch) return unavailableContract('therapist-search');
+    if (!env.MMS_WORKER?.fetch) return searchUnavailable();
     const target = new URL(request.url);
     target.protocol = 'https:'; target.host = 'mms.internal';
     target.pathname = '/internal/mms/customer-search' + (path.endsWith('/catalog') ? '/catalog' : '');
@@ -436,11 +479,19 @@ export async function handleMyMmsCustomerApi(request, env = {}) {
         method: 'GET', headers: { accept: 'application/json', 'x-mms-customer-member-ref': profile.data.memberRef },
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]), redirect: 'manual',
       }));
-      if (![200, 400, 401, 403, 409, 503].includes(upstream.status)) return unavailableContract('therapist-search');
+      if (![200, 400, 401, 403, 409, 503].includes(upstream.status)) return searchUnavailable();
       const body = await upstream.json();
-      if (typeof body?.ok !== 'boolean' || (upstream.status === 200 && body.ok !== true)) return unavailableContract('therapist-search');
+      if (typeof body?.ok !== 'boolean' || (upstream.status === 200 && body.ok !== true)) return searchUnavailable('MMS_SEARCH_RESPONSE_INVALID');
+      if (upstream.status === 200) {
+        const data = body.data;
+        const catalog = path.endsWith('/catalog');
+        if (!data || typeof data !== 'object' || (catalog
+          ? !Array.isArray(data.services) || !data.services.length || !Array.isArray(data.zones) || !data.zones.length || !Array.isArray(data.availability) || !data.availability.length
+          : !Array.isArray(data.results) || !data.criteria || typeof data.checkedAt !== 'string'))
+          return searchUnavailable('MMS_SEARCH_RESPONSE_INVALID');
+      }
       return json(body, upstream.status);
-    } catch { return unavailableContract('therapist-search'); }
+    } catch { return searchUnavailable(); }
   }
 
   if (path === CUSTOMER_API_PATHS.therapists || path.startsWith(`${CUSTOMER_API_PATHS.therapists}/`)) return unavailableContract("therapists");

@@ -1,16 +1,15 @@
-// Owner rule (2026-10-11): every identity-verified VIP and SVIP customer's
-// membership runs until 31 Jul 2028 (31 ก.ค. 2571 BE), regardless of renewal
-// history. It applies only when the tier is canonically verified (identity
-// confirmed + a Member tier on record); display-only legacy tiers never qualify.
+// Membership calendar only. Never use the six-month VIP window to grant or revoke membership.
 export const FIXED_TIER_EXPIRY_DATE = "2028-07-31";
-const FIXED_TIER_EXPIRY_END_MS = Date.parse("2028-07-31T23:59:59+07:00");
-const FIXED_TIERS = new Set(["vip", "svip"]);
-const BLOCKING_STATUSES = new Set(["blocked", "suspended", "revoked", "pending_review"]);
-
 export function fixedTierExpiry(membership, now = new Date()) {
-  if (!membership || membership.levelVerified !== true) return null;
-  if (!FIXED_TIERS.has(membership.level)) return null;
-  if (BLOCKING_STATUSES.has(membership.status)) return null;
-  if (now.getTime() > FIXED_TIER_EXPIRY_END_MS) return null;
-  return { expiresAt: FIXED_TIER_EXPIRY_DATE, lifecycle: "active" };
+  if (membership?.levelVerified !== true || !["vip","svip"].includes(membership.level) ||
+      membership.status !== "active" || membership.displayOnly) return null;
+  const raw = membership.renewalDueAt || membership.expiresAt || FIXED_TIER_EXPIRY_DATE;
+  if (typeof raw !== "string" || !/^\d{4}-\d\d-\d\d(?:T.*(?:Z|[+-]\d\d:\d\d))?$/.test(raw) ||
+      !Number.isFinite(Date.parse(raw)) || !Number.isFinite(Date.parse(raw.slice(0,10))) ||
+      new Date(raw.slice(0,10)).toISOString().slice(0,10) !== raw.slice(0,10)) {
+    return { expiresAt: null, lifecycle: "checking" };
+  }
+  const expiresAt = raw.length === 10 ? raw : new Date(Date.parse(raw) + 7*3600000).toISOString().slice(0,10);
+  const end = Date.parse(expiresAt + "T23:59:59.999+07:00");
+  return { expiresAt, lifecycle: now.getTime() > end ? "expired" : "active" };
 }

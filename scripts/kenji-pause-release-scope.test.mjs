@@ -9,6 +9,17 @@ const richMenuPauseFiles = [
   'member-dashboard-chat-worker/test/rich-menu-conversation.test.mjs',
   'member-dashboard-chat-worker/test/rich-menu-navigation-webhook.test.mjs',
 ];
+test('snapshot flag activation skips legacy route deployment only for its exact reviewed delta', () => {
+  const files = [config, 'scripts/kenji-pause-release-scope.mjs',
+    'scripts/kenji-code-only-promote.mjs', '.github/workflows/per-support-code-only-release.yml'];
+  const before = 'LINE_AUTO_REPLY_ENABLED = "false"\nLINE_MEMBER_REPLY_SNAPSHOT_ENABLED = "false"\n';
+  const after = before.replace('SNAPSHOT_ENABLED = "false"', 'SNAPSHOT_ENABLED = "true"');
+  assert.equal(deployRequired('push', files, before, after), false);
+  assert.throws(() => deployRequired('push', files, before, after + 'OTHER = "true"\n'));
+  assert.throws(() => deployRequired('push', files, before, after.replace('LINE_AUTO_REPLY_ENABLED = "false"', 'LINE_AUTO_REPLY_ENABLED = "true"')));
+  assert.throws(() => deployRequired('push', [...files, 'member-pages-worker/src/runtime-index.js'], before, after),
+    /PERSONAL_MAIN_MIXED_DELTA/);
+});
 test('PR 2608 exact Rich Menu pause scope skips the entire automatic deployment job', () => {
   assert.equal(deployRequired('push', richMenuPauseFiles), false);
   assert.equal(deployRequired('push', [...richMenuPauseFiles,
@@ -23,6 +34,60 @@ test('Rich Menu scope never masks unrelated source, deployment workflow or confi
   assert.equal(deployRequired('push', [...richMenuPauseFiles, config], '', 'LINE_AUTO_REPLY_ENABLED = "false"'), true);
   assert.equal(deployRequired('workflow_dispatch', richMenuPauseFiles), true);
 });
+test('Per AI checkpts and rights follow-up use the protected code-only release', () => {
+  const files = [
+    'member-dashboard-chat-worker/src/kenji-seed-line-runtime.mjs',
+    'member-dashboard-chat-worker/src/rich-menu-conversation.mjs',
+    'member-dashboard-chat-worker/src/rich-menu-navigation-reply.mjs',
+    'member-dashboard-chat-worker/test/rich-menu-conversation.test.mjs',
+    'member-dashboard-chat-worker/test/rich-menu-navigation-reply.test.mjs',
+    'member-dashboard-chat-worker/test/rich-menu-navigation-webhook.test.mjs',
+    'scripts/kenji-pause-release-scope.mjs',
+    'scripts/kenji-pause-release-scope.test.mjs',
+  ];
+  assert.equal(deployRequired('push', files), false);
+  assert.equal(deployRequired('push', [...files, 'mms-member-worker/src/index.js']), true);
+  assert.equal(deployRequired('push', [...files, config], '', 'LINE_AUTO_REPLY_ENABLED = "false"'), true);
+});
+test('Checkpts reader recovery skips legacy deployment only for the reviewed two-Worker scope', () => {
+  const files = [
+    'member-dashboard-chat-worker/src/kenji-seed-line-runtime.mjs',
+    'member-dashboard-chat-worker/test/checkpts-fastpath.test.mjs',
+    'member-pages-worker/src/member-history-recovery.js',
+    'member-pages-worker/src/member-reply-snapshot.js',
+    'member-pages-worker/src/member-reply-snapshot.test.mjs',
+    'member-pages-worker/src/my-mmd-lifetime-points.js',
+    'member-pages-worker/test/member-history-preload.test.mjs',
+    'member-pages-worker/test/points-display-source-guard.test.mjs',
+    'scripts/kenji-pause-release-scope.mjs',
+    'scripts/kenji-pause-release-scope.test.mjs',
+  ];
+  assert.equal(deployRequired('push', files), false);
+  for (const extra of [config, 'mms-worker/src/index.js', 'auth-worker/src/index.js']) {
+    assert.throws(() => deployRequired('push', [...files, extra]), /CHECKPTS_READ_MIXED_DELTA/);
+  }
+});
+
+test('Checkpts fast path uses protected code-only release and rejects unrelated files', () => {
+  const files = [
+    'member-dashboard-chat-worker/src/checkpts-command.mjs',
+    'member-dashboard-chat-worker/src/index.js',
+    'member-dashboard-chat-worker/src/kenji-line-turn-aggregation.mjs',
+    'member-dashboard-chat-worker/src/kenji-seed-line-runtime.mjs',
+    'member-dashboard-chat-worker/src/rich-menu-conversation.mjs',
+    'member-dashboard-chat-worker/test/checkpts-fastpath.test.mjs',
+    'member-dashboard-chat-worker/test/kenji-line-rights-check.test.mjs',
+    'member-dashboard-chat-worker/test/rich-menu-conversation.test.mjs',
+    'member-dashboard-chat-worker/test/rich-menu-navigation-webhook.test.mjs',
+    'scripts/kenji-pause-release-scope.mjs',
+    'scripts/kenji-pause-release-scope.test.mjs',
+    '.github/workflows/per-support-code-only-release.yml',
+  ];
+  assert.equal(deployRequired('push', files), false);
+  assert.throws(() => deployRequired('push', [...files, 'mms-member-worker/src/index.js']), /CHECKPTS_MIXED_DELTA/);
+  assert.equal(deployRequired('push', ['member-dashboard-chat-worker/src/index.js']), true);
+  assert.equal(deployRequired('workflow_dispatch', files), true);
+});
 test('exact rights alias uses manual Kenji-only release and never masks mixed deployment', () => {
   const files = ['member-dashboard-chat-worker/src/kenji-line-rights-check.mjs', 'member-dashboard-chat-worker/test/kenji-line-rights-check.test.mjs', 'scripts/kenji-pause-release-scope.mjs', 'scripts/kenji-pause-release-scope.test.mjs'];
   assert.equal(deployRequired('push', files), false);
@@ -31,6 +96,16 @@ test('exact rights alias uses manual Kenji-only release and never masks mixed de
 });
 test('owner pause config and guard files skip automatic release', () => {
   assert.equal(deployRequired('push', [config, 'scripts/kenji-pause-release-scope.mjs'], '# old\nLINE_AUTO_REPLY_ENABLED = "true"\nX = "same"', '# paused\nLINE_AUTO_REPLY_ENABLED = "false"\nX = "same"'), false);
+});
+test('exact owner-approved LINE auto-reply activation skips broad release', () => {
+  const files = [config, '.github/workflows/deploy-member-dashboard-chat-worker.yml',
+    '.github/workflows/per-support-code-only-release.yml', 'scripts/kenji-code-only-promote.mjs',
+    'scripts/kenji-code-only-promote.test.mjs', 'scripts/kenji-pause-release-scope.mjs'];
+  const before = 'LINE_AUTO_REPLY_ENABLED = "false"\nX = "same"';
+  const after = 'LINE_AUTO_REPLY_ENABLED = "true"\nX = "same"';
+  assert.equal(deployRequired('push', files, before, after), false);
+  assert.equal(deployRequired('push', [...files, 'mms-member-worker/src/index.js'], before, after), true);
+  assert.equal(deployRequired('push', files, before, after + '\nOTHER = "true"'), true);
 });
 test('test-only correction skips release', () => {
   assert.equal(deployRequired('push', ['member-dashboard-chat-worker/test/kenji-model-only-owner-lock.test.mjs']), false);
@@ -122,4 +197,66 @@ test('HENNA copy release skips legacy deployment and route reconciliation', () =
  for (const extra of [config, 'mms-worker/src/index.js', 'shared/payment-intelligence.mjs', '.github/workflows/deploy-member-dashboard-chat-worker.yml']) {
   assert.throws(() => deployRequired('push', [...hennaFiles, extra]), /HENNA_COPY_MIXED_DELTA/);
  }
+});
+
+test('MMS Kenji control projection uses code-only release and rejects unrelated runtime or config',()=>{
+ const files=['admin-worker/src/mms-ai-ops-read.js','admin-worker/src/mms-ai-ops-ui.js','admin-worker/mms-ai-ops.test.mjs',
+ 'admin-ai-ops-worker/src/mms-advisory.js','admin-ai-ops-worker/test/mms-advisory.test.mjs',
+ 'member-dashboard-chat-worker/src/index.js','member-dashboard-chat-worker/test/kenji-runtime-health.test.mjs',
+ 'scripts/kenji-pause-release-scope.mjs','scripts/kenji-pause-release-scope.test.mjs','.github/workflows/deploy-admin-ai-ops-worker.yml'];
+ assert.equal(deployRequired('push',files),false);
+ assert.equal(deployRequired('workflow_dispatch',files),true);
+ for(const extra of [config,'mms-worker/src/core.mjs','admin-worker/src/auth.js','shared/canonical-payment-evidence.mjs']){
+  assert.throws(()=>deployRequired('push',[...files,extra]),/MMS_KENJI_CONTROL_MIXED_DELTA/);
+ }
+ const workflow=readFileSync(new URL('../.github/workflows/deploy-admin-ai-ops-worker.yml',import.meta.url),'utf8');
+ assert.match(workflow,/deploy-and-smoke:\n    needs: release-scope\n    if: needs.release-scope.outputs.deploy_required == 'true'/);
+});
+
+const lineEvidenceFiles = [
+  'payments-worker/cross-channel-proof-flow.test.mjs',
+  '.github/workflows/deploy-payments-worker.yml',
+  '.github/workflows/payment-evidence-delivery-contract.yml',
+  'member-dashboard-chat-worker/src/line-group-ingress-front-gate.js',
+  'member-dashboard-chat-worker/src/line-job-evidence-binding.mjs',
+  'member-dashboard-chat-worker/test/line-job-evidence-binding.test.mjs',
+];
+test('LINE job evidence uses code-only release without legacy MMS deploy or routes', () => {
+  assert.equal(deployRequired('push', [
+    'member-dashboard-chat-worker/src/line-group-ingress-front-gate.js',
+    'member-dashboard-chat-worker/test/line-payment-proof-ingress.test.mjs',
+    'scripts/kenji-pause-release-scope.mjs',
+    'scripts/kenji-pause-release-scope.test.mjs',
+  ]), false);
+  for (const files of [lineEvidenceFiles, [...lineEvidenceFiles, 'scripts/kenji-pause-release-scope.mjs', 'scripts/kenji-pause-release-scope.test.mjs']]) {
+    assert.equal(deployRequired('push', files), false);
+  }
+  for (const extra of [config, 'mms-worker/src/index.js', 'member-dashboard-chat-worker/src/index.js', '.github/workflows/deploy-member-dashboard-chat-worker.yml']) {
+    assert.throws(() => deployRequired('push', [...lineEvidenceFiles, extra]), /LINE_JOB_EVIDENCE_MIXED_DELTA/);
+  }
+});
+
+test('cross-channel test updates do not trigger Payments deployment or secret rotation', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-payments-worker.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /- "!payments-worker\/cross-channel-proof-flow\.test\.mjs"/);
+});
+
+test('LINE status Lovable return skips legacy deployment only for the exact scope', () => {
+  const files = ['member-dashboard-chat-worker/src/mms-line-front-gate.js',
+    'member-dashboard-chat-worker/test/my-mmd-status-recovery-gate.test.mjs',
+    'member-dashboard-chat-worker/test/my-mmd-lovable-return.test.mjs',
+    'scripts/kenji-pause-release-scope.mjs', 'scripts/kenji-pause-release-scope.test.mjs'];
+  assert.equal(deployRequired('push', files), false);
+  for (const extra of [config, 'member-pages-worker/src/liff-member-shell.js',
+    'member-dashboard-chat-worker/src/index.js', '.github/workflows/deploy-member-dashboard-chat-worker.yml']) {
+    assert.throws(() => deployRequired('push', [...files, extra]), /LIFF_LOVABLE_RETURN_MIXED_DELTA/);
+  }
+});
+
+test('Checkpts owner-scope artifact delta skips legacy deployment and rejects mixed scope', () => {
+  const files=['scripts/checkpts-owner-scope-delta.mjs','scripts/checkpts-owner-scope-delta.test.mjs',
+    'scripts/kenji-pause-release-scope.mjs','scripts/kenji-pause-release-scope.test.mjs'];
+  assert.equal(deployRequired('push',files),false);
+  for(const extra of [config,'member-dashboard-chat-worker/src/index.js','member-pages-worker/src/index.js'])
+    assert.throws(()=>deployRequired('push',[...files,extra]),/CHECKPTS_OWNER_SCOPE_MIXED_DELTA/);
 });

@@ -2,10 +2,13 @@
 import { handleLineRightsCheck } from "./kenji-line-rights-check.mjs";
 import { verifyLineSignature } from "./index.js";
 import { KenjiModelIdempotency } from "./kenji-model-idempotency.js";
+import { ownerStatus, statusPath } from "./line-rights-fixture-owner-read.mjs";
 
 const clean = value => String(value ?? "").trim();
 const json = (value, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const stopped = env => clean(env.LINE_FIXTURE_EMERGENCY_STOP) !== "false";
+const fixtureStateName = "fixture-owner-state-v1";
+const readStatusPath = "/fixture/read-auto-reply-status";
 const SCENARIOS = new Set(["active", "expired", "new_signup", "unknown", "vip", "svip", "black_card"]);
 const hash = async value => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map(x => x.toString(16).padStart(2, "0")).join("");
 
@@ -31,6 +34,10 @@ export class LineRightsFixtureState extends KenjiModelIdempotency {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/campaign-lead/claim") return super.fetch(request);
+    if (path === readStatusPath && request.method === "GET") {
+      const value = (await this.state.storage.get("fixture-control"))?.line_oa_auto_reply;
+      return typeof value === "boolean" ? json({ line_oa_auto_reply: value }) : json({ ok: false }, 503);
+    }
     if (request.method !== "POST") return json({ ok: false }, 405);
     const current = await this.state.storage.get("fixture-control") || { scenario: "unknown", all_kenji_mutations: true, line_oa_auto_reply: true, owner_takeover: true };
     if (path === "/fixture/read") return json({ control: current, matrix: await this.state.storage.get("fixture-matrix") || {}, delivered_count: await this.state.storage.get("fixture-delivered") || 0 });
@@ -60,11 +67,19 @@ export class LineRightsFixtureState extends KenjiModelIdempotency {
 export async function handleFixtureRequest(request, env = {}, transports = {}) {
   if (!fixtureEnvironmentSafe(env)) return json({ ok: false, reason: "fixture_environment_required" }, 503);
   const path = new URL(request.url).pathname;
+  if (path === statusPath) return ownerStatus(request, async () => {
+    const state = env.KENJI_MODEL_DEDUPE.get(env.KENJI_MODEL_DEDUPE.idFromName(fixtureStateName));
+    const response = await state.fetch(new Request("https://fixture.internal" + readStatusPath, {
+      signal: AbortSignal.timeout(2000),
+    }));
+    if (!response.ok) throw new Error("fixture_state_unavailable");
+    return (await response.json()).line_oa_auto_reply;
+  }, transports.accessKeys);
   if (request.method !== "POST" || !["/webhooks/line", "/fixture/control", "/fixture/receipt"].includes(path)) return json({ ok: false }, 404);
   if (!env.KENJI_MODEL_DEDUPE?.idFromName || !env.KENJI_MODEL_DEDUPE?.get) return json({ ok: false, reason: "fixture_storage_missing" }, 503);
   const hashes = clean(env.KENJI_LINE_RIGHTS_CHECK_PILOT_HASHES).toLowerCase().split(/[\s,]+/).filter(Boolean);
   if (hashes.length !== 1 || !/^[a-f0-9]{64}$/.test(hashes[0])) return json({ ok: false, reason: "one_reviewed_owner_required" }, 503);
-  const state = env.KENJI_MODEL_DEDUPE.get(env.KENJI_MODEL_DEDUPE.idFromName("fixture-owner-state-v1"));
+  const state = env.KENJI_MODEL_DEDUPE.get(env.KENJI_MODEL_DEDUPE.idFromName(fixtureStateName));
   const rpc = async (route, body = {}) => {
     const response = await state.fetch(new Request(`https://fixture.internal${route}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(2000) }));
     if (!response.ok) throw new Error("fixture_state_unavailable");

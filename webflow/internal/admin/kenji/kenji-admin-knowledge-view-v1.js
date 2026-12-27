@@ -161,12 +161,13 @@
   }
 
   function relabelShell() {
-    setButtonText('.kso-nav [data-kso-home]', "สอน Kenji");
-    setButtonText('.kso-nav [data-kso-scroll="preview"]', "ลองถาม Kenji");
+    setButtonText('.kso-nav [data-kso-home]', "สอนคำตอบ");
+    setButtonText('.kso-nav [data-kso-scroll="preview"]', "ค้นคำตอบเดิม");
+    setButtonText('.kso-nav [data-tab="qa"]', "ทดสอบ LINE OA");
     setButtonText('.kso-nav [data-tab="models"]', "Model");
-    setButtonText('.kso-nav [data-tab="knowledge"]', "ความรู้");
+    setButtonText('.kso-nav [data-tab="knowledge"]', "คำตอบที่บันทึก");
     setButtonText('.kso-nav [data-kso-board]', "งานที่ต้องดู");
-    setButtonText('.kso-nav [data-kso-advanced]', "รายละเอียดระบบ");
+    setButtonText('.kso-nav [data-kso-advanced]', "เพิ่มเติม");
 
     var link = root.querySelector("[data-model-line-link-entry]");
     if (link) {

@@ -26,7 +26,7 @@ function promoFields(overrides = {}) {
     status: "active",
     used_count: 0,
     activated_at: "2026-10-01T00:00:00.000Z",
-    expires_at: "2026-12-01T00:00:00.000Z",
+    expires_at: new Date(Math.max(Date.now(), NOW.getTime()) + 24 * 60 * 60 * 1000).toISOString(),
     payload_json: JSON.stringify({ schema_version: 3, claim_id: "CB6-2026-ABC", wish_submitted: true }),
     ...overrides,
   };

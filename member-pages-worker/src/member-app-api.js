@@ -1,3 +1,4 @@
+import { readCareBackCoupons } from './vfinal-care-back.js';
 import * as runtime from "./member-app-api-runtime.js";
 import { projectCouponPresentation } from './member-coupon-presentation.js';
 export * from "./member-app-api-runtime.js";
@@ -7,6 +8,7 @@ import {
   memberAppRecoveryCare,
   memberAppRecoveryCoupons,
   readCareBackPhase1RecoveryForRequest,
+  readCareBackPhase1Recovery,
 } from "./care-back-phase1-recovery.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
@@ -148,6 +150,17 @@ async function reconcileCompletedWishCoupon(request, env) {
     });
     return false;
   }
+}
+
+// No access-triggered history recovery or wish reconciliation on this route.
+export function handleVFinalCoupons(request, env) {
+  return readCareBackCoupons(request, env, runtime.readCouponOwner, async owner => {
+    const recovery = await readCareBackPhase1Recovery(env, owner.lineUserId);
+    if (recovery) return memberAppRecoveryCoupons(recovery).map(row => projectCouponPresentation(row));
+    const store = getCareBackStore(env);
+    const wallet = await store.readCouponWallet({identityHash:owner.identityHash, memberId:owner.memberId});
+    return runtime.couponsFromWallet(wallet).map(row => projectCouponPresentation(row));
+  });
 }
 
 export async function handleMemberAppApi(request, env = {}, delegate = stableLiffFoundation) {

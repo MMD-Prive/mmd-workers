@@ -1,0 +1,19 @@
+{
+  "archive": "MY_MODEL_LV_MAX_COMPLETE_TarT_r5_FINAL.zip",
+  "sha256": "19d4d2b5c9849f993c00f8865b6962bf51b715ffcf58fdf72508f21b46061574",
+  "r5": {
+    "tart-opening-public-r5.png": "81bef56ecfccdb249c6a3ff8529caef7b6b3a91e919d751c9d0f2ee84cf46d40",
+    "tart-opening-sigil-r5.png": "acd1a2e602a1f258173bfca711ea7ed0e2e745b4d597b6d3c02721c1537ccba1",
+    "tart-dash-public-r5.png": "4a292390339c18c47b77bc2bdf37ca2e9eac299620072aed8a91e996de3ffded",
+    "tart-dash-sigil-r5.png": "28bb549756dcea0c7f3f0155243003838ef97673c75a8465dee031ffc49a12aa",
+    "tart-avatar-public-r5.png": "87b02dcc51751d311b8a866d2d74b97b07af233e64c5ba0e8237437b2d02f325",
+    "tart-avatar-sigil-r5.png": "51739c7572f8e95c5001709638273f8db2413b1b8b309465f5b609bed0282ef5",
+    "tart-ask-public-r5.png": "8a733451d6b25e64d62218c8201a67060b3f78adb8dba21460a570b744b3f229",
+    "tart-ask-sigil-r5.png": "03dcff34c48be1f56bf0119b66574d6b7159041671cd72e6131b23265d528e40"
+  },
+  "brands": {
+    "MMD-2027-Wine-Red.svg": "4e8c4f2fdac153584e0d36b3ac8bb4f6058aebb79fab0208f5830e3586e7da08",
+    "SIGIL-2027-App-Logo.png": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694"
+  },
+  "consoleCSS": "c436c118ac0764a87718d69d63e8c548586f0b269d775cdba00986420c250908"
+}

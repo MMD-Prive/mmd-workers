@@ -5,6 +5,7 @@
   data-details-path="/v1/confirm/details"
   data-instructions-path="/v1/confirm/payment-instructions"
   data-proof-path="/v1/pay/slip/evidence"
+  data-choice-path="/v1/confirm/payment-choice"
   data-promo-path="/v1/confirm/apply-promo"
   data-payments-url="/member/payments"
   data-help-url="https://lin.ee/xRqsALs"
@@ -21,6 +22,11 @@
       </a>
       <span class="sp21__private">PRIVATE</span>
     </header>
+
+    <div class="sp21__verify-banner">
+      <img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6af41b8db080c6cad30524ea_SIGIL-Private-Renewal-Hero-16x9.png" width="1672" height="941" alt="" decoding="async">
+      <div><small>SĪGIL · PRIVATE PAYMENT</small><p>ชำระเงิน</p></div>
+    </div>
 
     <section class="sp21__state" data-sp21-loading aria-live="polite">
       <span class="sp21__spinner" aria-hidden="true"></span>
@@ -67,6 +73,27 @@
         </div>
       </section>
 
+      <section class="sp21__card" data-sp21-payment-choice hidden aria-labelledby="sp21-payment-choice-title">
+        <div class="sp21__section-head">
+          <div>
+            <p class="sp21__kicker">PAYMENT AMOUNT</p>
+            <h2 id="sp21-payment-choice-title">เลือกยอดชำระ</h2>
+          </div>
+        </div>
+        <p class="sp21__body">เลือกมัดจำตามที่ตกลง หรือชำระ 100% ได้เลยครับ</p>
+        <div class="sp21__methods" role="tablist" aria-label="ยอดที่ต้องการชำระ">
+          <button type="button" class="sp21__method" role="tab" data-sp21-payment-choice-option="deposit" aria-selected="true" aria-controls="sp21-payment">
+            <span class="sp21__method-icon" aria-hidden="true">฿</span>
+            <span class="sp21__method-copy"><strong>ชำระมัดจำ</strong><small data-sp21-choice-deposit-amount>฿—</small></span>
+          </button>
+          <button type="button" class="sp21__method" role="tab" data-sp21-payment-choice-option="full" aria-selected="false" aria-controls="sp21-payment">
+            <span class="sp21__method-icon" aria-hidden="true">100</span>
+            <span class="sp21__method-copy"><strong>ชำระ 100%</strong><small><span data-sp21-choice-full-amount>฿—</span> · ไม่มียอดคงเหลือ</small></span>
+          </button>
+        </div>
+        <p class="sp21__hint" data-sp21-payment-choice-status role="status" aria-live="polite">เมื่อเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ</p>
+      </section>
+
       <section class="sp21__card" id="sp21-details">
         <div class="sp21__section-head">
           <div>
@@ -109,19 +136,19 @@
 
         <div class="sp21__pricing">
           <div class="sp21__price" data-sp21-full-row hidden>
-            <span>ราคาปกติ</span>
+            <span>ยอดเต็มก่อนลด</span>
             <del data-sp21-full>—</del>
           </div>
           <div class="sp21__price" data-sp21-discount-row hidden>
-            <span>ส่วนลด</span>
+            <span>ส่วนลด <small data-sp21-discount-reason></small></span>
             <strong class="sp21__gold" data-sp21-discount>—</strong>
           </div>
           <div class="sp21__price">
-            <span>ราคาที่ตกลง</span>
+            <span>ยอดสุทธิหลังลด</span>
             <strong data-sp21-net>—</strong>
           </div>
           <div class="sp21__price sp21__price--accent">
-            <span>ชำระครั้งนี้</span>
+            <span><span data-sp21-due-label>ชำระครั้งนี้</span><br data-sp21-deposit-remark-break hidden><small data-sp21-deposit-remark hidden></small></span>
             <strong data-sp21-due>—</strong>
           </div>
           <div class="sp21__price" data-sp21-balance-row hidden>
@@ -208,11 +235,7 @@
           <div class="sp21__qr">
             <img data-sp21-qr src="" alt="PromptPay QR สำหรับรายการนี้" hidden>
             <div class="sp21__qr-fallback" data-sp21-qr-fallback hidden>
-              <small>PromptPay</small>
-              <strong data-sp21-promptpay-ref>—</strong>
-            </div>
-            <div class="sp21__qr-ref">
-              พร้อมเพย์ <strong data-sp21-promptpay-ref-inline>—</strong>
+              โหลด QR ไม่สำเร็จ กรุณาลองใหม่หรือเลือกโอนธนาคาร
             </div>
           </div>
           <p class="sp21__hint">เช็กยอดในแอปธนาคารให้ตรงกับ “ยอดที่ชำระครั้งนี้” ก่อนยืนยันครับ</p>

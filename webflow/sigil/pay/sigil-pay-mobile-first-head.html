@@ -1,0 +1,81 @@
+<!-- Replace only the mmd-tmib-atelier-20261101 style block in the /sigil/pay Webflow page head (69f2193223b35063f90a101e). Preserve the live embed and pinned footer runtime. -->
+<style id="mmd-tmib-atelier-20261101">
+/* SIGIL Pay: mobile-first presentation on the existing v21 DOM contract. */
+#sigil-pay-v21.atelier {
+  --at-bg:#0B0E10; --at-panel:#171B1D; --at-soft:#232729;
+  --at-text:#F3F0E8; --at-body:#D3D0C8; --at-muted:#BEBDB8; --at-line:rgba(201,179,139,.28);
+  --at-accent:#C9B38B; --at-on:#141719;
+  --sp21-bg:var(--at-bg); --sp21-panel:var(--at-panel); --sp21-panel-strong:var(--at-panel);
+  --sp21-panel-soft:var(--at-soft); --sp21-line:var(--at-line); --sp21-line-strong:var(--at-accent);
+  --sp21-text:var(--at-text); --sp21-body:var(--at-body); --sp21-muted:var(--at-muted);
+  --sp21-gold:var(--at-accent); --sp21-gold-deep:var(--at-accent); --sp21-danger:#F2A5A0; --sp21-success:#A9D4B3;
+  color-scheme:dark; background:var(--at-bg); color:var(--at-text);
+  font:400 16px/1.55 "LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif;
+  min-height:100svh; width:100%; padding:12px clamp(12px,3vw,32px) calc(24px + env(safe-area-inset-bottom,0px));
+}
+#sigil-pay-v21.atelier [hidden]{display:none!important}
+#sigil-pay-v21.atelier .sp21__shell{width:100%;max-width:1060px;margin:auto;padding:0}
+#sigil-pay-v21.atelier .sp21__topbar{min-height:48px;padding:0;margin:0 0 12px}
+#sigil-pay-v21.atelier .sp21__brand{min-height:44px}
+#sigil-pay-v21.atelier .atelier-sigil-logo{width:25px;height:36px;object-fit:contain}
+#sigil-pay-v21.atelier .sp21__brand-copy strong{display:block;font-size:16px;letter-spacing:.16em}
+#sigil-pay-v21.atelier .sp21__brand-copy small{display:none}
+#sigil-pay-v21.atelier :is(.atelier-hero,.atelier-rail,.sp21__verify-banner){display:none}
+#sigil-pay-v21.atelier .sp21__content{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#sigil-pay-v21.atelier :is(.sp21__summary,.sp21__card,.sp21__state,.sp21__after-card){
+  min-width:0; padding:16px; border:1px solid var(--at-line); border-radius:16px;
+  background:var(--at-panel); box-shadow:none; overflow-wrap:anywhere;
+}
+#sigil-pay-v21.atelier .sp21__summary{background:linear-gradient(135deg,var(--at-soft),var(--at-panel) 65%)}
+#sigil-pay-v21.atelier .sp21__summary::after{display:none}
+#sigil-pay-v21.atelier .sp21__summary-head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+#sigil-pay-v21.atelier .sp21__eyebrow{display:none}
+#sigil-pay-v21.atelier .sp21__title{font-size:clamp(20px,5.4vw,29px);line-height:1.4}
+#sigil-pay-v21.atelier :is(.sp21__status,.sp21__private){max-width:100%;font-size:12px;border:1px solid var(--at-line);background:var(--at-soft);color:var(--at-text)}
+#sigil-pay-v21.atelier .sp21__amount-wrap{margin-top:14px}
+#sigil-pay-v21.atelier .sp21__amount strong{font-size:clamp(36px,12vw,62px);line-height:1.13;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#sigil-pay-v21.atelier .sp21__summary-bottom{display:grid;gap:8px;margin-top:12px;padding-top:10px;border-color:var(--at-line)}
+#sigil-pay-v21.atelier .sp21__primary-pay{display:grid;place-items:center;text-decoration:none}
+#sigil-pay-v21.atelier .sp21__section-head{margin-bottom:8px}
+#sigil-pay-v21.atelier .sp21__section-head h2{font-size:20px;line-height:1.4}
+#sigil-pay-v21.atelier :is(.sp21__model,.sp21__price,.sp21__panel,.sp21__method,.sp21__refs code,.sp21__bank,.sp21__fee,.sp21__proof-state){
+  min-width:0;border-color:var(--at-line);background:var(--at-soft);color:var(--at-text)
+}
+#sigil-pay-v21.atelier .sp21__facts{grid-template-columns:minmax(0,1fr);margin:8px 0}
+#sigil-pay-v21.atelier .sp21__fact:nth-child(n){grid-template-columns:68px minmax(0,1fr);padding:7px 0;border-left:0}
+#sigil-pay-v21.atelier .sp21__pricing{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+#sigil-pay-v21.atelier .sp21__price{padding:7px 10px}
+#sigil-pay-v21.atelier .sp21__methods{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;overflow:visible}
+#sigil-pay-v21.atelier .sp21__method{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;min-height:56px;padding:9px 10px;text-align:start}
+#sigil-pay-v21.atelier .sp21__method[aria-selected="true"]{border-color:var(--at-accent);box-shadow:inset 3px 0 var(--at-accent)}
+#sigil-pay-v21.atelier .sp21__method-icon{color:var(--at-accent);background:var(--at-panel)}
+#sigil-pay-v21.atelier .sp21__method-copy small{display:block;white-space:normal}
+#sigil-pay-v21.atelier .sp21__panel{margin-top:10px;padding:12px}
+#sigil-pay-v21.atelier :is(.sp21__avatar,.sp21__upload-plus){color:var(--at-on)}
+#sigil-pay-v21.atelier .sp21__qr-fallback{background:var(--at-soft);color:var(--at-text)}
+#sigil-pay-v21.atelier .sp21__qr img{max-width:min(100%,224px);height:auto}
+#sigil-pay-v21.atelier :is(input:not([type=file]):not([type=checkbox]),textarea){background:var(--at-bg);color:var(--at-text);border-color:var(--at-line);font:inherit;min-width:0;max-width:100%}
+#sigil-pay-v21.atelier :is(.sp21__upload,.sp21__line-slip-choice){background:var(--at-soft);border-color:var(--at-line)}
+#sigil-pay-v21.atelier .sp21__consent{align-items:flex-start;gap:10px;font-size:14px}
+#sigil-pay-v21.atelier .sp21__consent input{width:20px;height:20px;flex:none;accent-color:var(--at-accent)}
+#sigil-pay-v21.atelier :is(h1,h2,h3,strong,label,summary,dd){color:var(--at-text);-webkit-text-fill-color:currentColor}
+#sigil-pay-v21.atelier :is(.sp21__body,.sp21__hint,.sp21__summary-bottom p,.sp21__method-copy small,.sp21__amount-label,.sp21__stage,.sp21__state p,.sp21__after-card small){color:var(--at-body);font-size:14px;line-height:1.55}
+#sigil-pay-v21.atelier :is(.sp21__btn,.sp21__primary-pay,.sp21__refs summary,.sp21__after-card a){min-height:44px;font-size:14px;white-space:normal}
+#sigil-pay-v21.atelier :is(.sp21__btn--gold,.sp21__primary-pay){background:var(--at-accent);color:var(--at-on)!important;-webkit-text-fill-color:var(--at-on)!important;border-color:var(--at-accent);font-weight:700}
+#sigil-pay-v21.atelier .sp21__btn--gold *{color:inherit!important;-webkit-text-fill-color:inherit!important}
+#sigil-pay-v21.atelier .sp21__btn--ghost{background:var(--at-soft);border-color:var(--at-line);color:var(--at-text)!important}
+#sigil-pay-v21.atelier :is(button:disabled,[aria-disabled="true"]){opacity:.62;cursor:not-allowed}
+#sigil-pay-v21.atelier :is(a,button,summary,input,textarea):focus-visible{outline:2px solid var(--at-accent);outline-offset:3px}
+#sigil-pay-v21.atelier #sp21-payment{scroll-margin-top:16px}
+@media(min-width:850px){
+  #sigil-pay-v21.atelier .sp21__content{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:start;gap:16px}
+  #sigil-pay-v21.atelier .sp21__summary{grid-column:1/-1}
+  #sigil-pay-v21.atelier .sp21__summary-bottom{grid-template-columns:1fr auto;align-items:center}
+  #sigil-pay-v21.atelier .sp21__primary-pay{padding-inline:24px}
+  #sigil-pay-v21.atelier #sp21-details{grid-column:1;grid-row:2/4}
+  #sigil-pay-v21.atelier :is(#sp21-payment,#sp21-proof){grid-column:2}
+  #sigil-pay-v21.atelier :is(.sp21__after,.sp21__footer){grid-column:1/-1}
+  #sigil-pay-v21.atelier :is(.sp21__summary,.sp21__card){padding:22px}
+}
+@media(prefers-reduced-motion:reduce){#sigil-pay-v21.atelier *{scroll-behavior:auto!important;transition:none!important}}
+</style>

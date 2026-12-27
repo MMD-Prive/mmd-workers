@@ -1,3 +1,8 @@
+import { CARD_PATH, handleCard, cardWidget } from "./paypal-card.js";
+import { CURRENT_PROMOTIONS_PATH, handleCurrentPromotions } from "./membership-promotions-read.js";
+import {ownedJobHistory,jobReaderUrl} from './owned-job-history.js';
+import { handleRedCardCheckout, isRedCardCheckoutPath } from "./red-card-checkout.js";
+import { runBlackCardPreferenceMaintenance, handleBlackCardRetentionAdmin, BLACKCARD_RETENTION_ADMIN_PATH } from "./blackcard-preference-lifecycle.js";
 import { handleKbankSandbox } from "./kbank-sandbox.mjs";
 export { KbankSandboxCoordinator } from "./kbank-sandbox.mjs";
 import phase1Worker from "./index.phase1.js";
@@ -6,7 +11,7 @@ import workerWithSlipEvidence from "./index.with-slip-evidence.js";
 import { PointsPhase1Coordinator } from "./index.phase1.js";
 import { authorityRuntimeHealth, queueAuthorityEvent } from "../shared/posthog-authority-events.mjs";
 import { awardBasePointsPhase1 } from "./points-phase1.js";
-import { handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
+import { drainVerifiedMembershipTelegramProofs, editVerifiedMembershipTelegramProof, handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
 import {
   commitEmailLessLineRenewalMoneyTruth,
   isEmailLessLineRenewalMoneyTruth,
@@ -36,6 +41,8 @@ import {
   handlePaymentInstructions,
   isPaymentInstructionsRequest,
 } from "./payment-instructions-v1.js";
+import { handleBlackCardMemberPayment } from './blackcard-member-payment.js';
+import { BLACKCARD_INTERNAL_PATH } from '../shared/blackcard-policy.mjs';
 import {
   enrichUnifiedConfirmVerify,
   handleUnifiedPaymentIntent,
@@ -53,7 +60,8 @@ import {
   handleDoubleMomentRequest,
   isDoubleMomentRequest,
   reconcileDoubleMomentReviewedProof,
-} from "./double-moment-purchase-v1.js";
+} from "./double-moment-v2.js";
+export { DoubleMomentCoordinator } from "./double-moment-v2.js";
 import {
   handleFinalPaymentFlow,
   isFinalPaymentFlowRequest,
@@ -89,16 +97,27 @@ function canonicalTelegramEnv(env = {}) {
 
 export default {
   async scheduled(event, env, ctx) {
-    await drainWebProofNotifications(canonicalTelegramEnv(env));
+    const telegramEnv = canonicalTelegramEnv(env);
+    const [proofs, lifecycle, captions] = await Promise.allSettled([
+      drainWebProofNotifications(telegramEnv),
+      runBlackCardPreferenceMaintenance(env),
+      drainVerifiedMembershipTelegramProofs(telegramEnv),
+    ]);
+    if (lifecycle.status === 'rejected' || !lifecycle.value?.ok) console.warn(JSON.stringify({ event:'blackcard_lifecycle_retry_required', failed:lifecycle.value?.failed || 0 }));
+    if (captions.status === 'rejected' || captions.value?.manual_review) console.warn(JSON.stringify({ event:'verified_membership_telegram_caption_review', manual_review: captions.value?.manual_review || 0 }));
+    if (proofs.status === 'rejected') throw proofs.reason;
     if (typeof phase1Worker.scheduled === "function") await phase1Worker.scheduled(event, env, ctx);
   },
   async fetch(request, env, ctx) {
+    if(request.url===jobReaderUrl)return ownedJobHistory(request,env);
     const kbankResponse = await handleKbankSandbox(request, env);
     if (kbankResponse) return kbankResponse;
     env = canonicalTelegramEnv(env);
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
+
+    if (method === "GET" && path === CURRENT_PROMOTIONS_PATH) return handleCurrentPromotions(env);
 
     if (isPublicSessionExtensionPaymentPath(url)) {
       return handlePublicSessionExtensionPayment(request, env);
@@ -157,10 +176,33 @@ export default {
       return handleFinalPaymentFlow(request, env);
     }
 
+    if (path === BLACKCARD_RETENTION_ADMIN_PATH) return handleBlackCardRetentionAdmin(request, env);
+
+    if (path === BLACKCARD_INTERNAL_PATH) {
+      return handleBlackCardMemberPayment(request, env, {
+        intent: next => handleUnifiedPaymentIntent(next, env, payment => phase1Worker.fetch(payment, env, ctx)),
+        instructions: next => handlePaymentInstructions(next, env, details =>
+          handleCustomerSessionDetails(details, env, payment => phase1Worker.fetch(payment, env, ctx))),
+        evidence: next => handleUnifiedSlipEvidence(next, env, payment => phase1Worker.fetch(payment, env, ctx)),
+      });
+    }
+
     if (isDoubleMomentRequest(path, method)) {
       return handleDoubleMomentRequest(request, env, (nextRequest) =>
         handleUnifiedPaymentIntent(nextRequest, env, (paymentRequest) => phase1Worker.fetch(paymentRequest, env, ctx))
       );
+    }
+
+    if (path === CARD_PATH + "/widget") return cardWidget(request, env);
+    if (path === CARD_PATH) {
+      return handleCard(request, env, t => {
+        const next = new Request(new URL("/v1/confirm/payment-instructions", request.url), {
+          method: "POST", headers: { origin: request.headers.get("origin"), "content-type": "application/json" },
+          body: JSON.stringify({ t }),
+        });
+        return handlePaymentInstructions(next, env, details =>
+          handleCustomerSessionDetails(details, env, payment => phase1Worker.fetch(payment, env, ctx)));
+      });
     }
 
     if (isPaymentInstructionsRequest(path, method)) {
@@ -195,7 +237,14 @@ export default {
       return handlePartnerModelLink(request, env);
     }
 
+    if (isRedCardCheckoutPath(path, method)) return handleRedCardCheckout(request, env);
+
     if (isUnifiedPaymentIntentRequest(path, method)) {
+      const intent = await request.clone().json().catch(() => null);
+      if (String(intent?.session_id || "").trim().startsWith("publicmem_red_card_") ||
+        String(intent?.package_code || intent?.package || "").trim().toLowerCase() === "red_card") {
+        return Response.json({ ok: false, error: "red_card_verified_account_required" }, { status: 409 });
+      }
       return handleUnifiedPaymentIntent(request, env, (nextRequest) => phase1Worker.fetch(nextRequest, env, ctx));
     }
 
@@ -265,6 +314,13 @@ export default {
       const doubleMomentResponse = await reconcileDoubleMomentReviewedProof(doubleMomentRequest, entitlementResponse, env);
       const finalResponse = await reconcileReviewedFinalPayment(finalPaymentRequest, doubleMomentResponse, env);
       queueReviewedPaymentAuthorityEvents(ctx, env, analyticsRequest, finalResponse);
+      if (typeof ctx?.waitUntil === "function") {
+        const noticeResponse = finalResponse.clone();
+        const noticeTask = analyticsRequest.clone().json()
+          .then(input => editVerifiedMembershipTelegramProof(env, noticeResponse, input))
+          .catch(() => console.warn("verified_membership_telegram_edit_failed"));
+        ctx.waitUntil(noticeTask);
+      }
       return finalResponse;
     }
 
@@ -378,6 +434,7 @@ async function runSigilCombinedReviewedNotify(request, env, ctx, body, component
     stage: body.stage || body.payment_stage || body.payment_type || "deposit",
     session_id: body.session_id,
     amount_thb: components.points_eligible_amount_thb,
+    payment_amount_thb: body.amount_thb ?? body.amount,
     member_id: body.member_id,
     member_email: body.member_email || body.email,
   }).catch((error) => ({

@@ -1,0 +1,29 @@
+{
+  "schema": "mmd.liff-2027.renewal-spend-overlay.v1",
+  "source_pr": "MMD-Prive/mmd-workers#3718",
+  "baseline_version": "a58c8ed3-58f5-4078-8665-92ad1f581e86",
+  "baseline_deployment": "f3ce1b6e-3745-4e4d-b041-f79424e70966",
+  "note": "Production modules differ from main (they lack verifiedRenewalExpiry and related changes), so the #3718 delta is applied to the Production bytes, not copied from main. renewal-offer.js is identical to main.",
+  "modules": [
+    {
+      "name": "member-pages-worker/src/direct-renewal.js",
+      "before_sha256": "fdbc78886defb13fa8ee5e75f823d33f7bd55cb2610ec06845e0e68f5e3e9500",
+      "after_sha256": "7a69886be490f475965a3290313b015fbdd88cf4cd16cc51f095b2afe9d20ca3"
+    },
+    {
+      "name": "member-pages-worker/src/liff-renewal-card.js",
+      "before_sha256": "3e8cdbda975b824d32dc980837e477534d0d4e4aa58c8c3816e2f4a285820423",
+      "after_sha256": "ec9f7a5e000de9eb5d9f5f1b278b29cc6f8bc5681aff674a665b314340a71514"
+    },
+    {
+      "name": "member-pages-worker/src/liff-renewal-eligibility.js",
+      "before_sha256": "ecd8efc8b1370da85cca1ce5200cf8c4b84967dd3742b672ad5ff7c001d97619",
+      "after_sha256": "27168a09723f3dc88fb0ba3bf3384c0ee5d4eca1c136394004b313eac2567fcc"
+    },
+    {
+      "name": "member-pages-worker/src/renewal-offer.js",
+      "before_sha256": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35",
+      "after_sha256": "ecfada874fac2496b67150ebdb5964c6916591a1b9f61e7cd9c45191334de008"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import currentWorker from "./my-mmd-runtime-index.js";
+import { chatContactBlocker } from "./signup-chat-contact.js";
 import {
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
@@ -19,6 +20,7 @@ const FAST_TRUST_SOURCE = "line_oa_renamed_name_fast_trust";
 const FAST_TRUST_RANK = { vip: 1, svip: 2, black_card: 3 };
 const FAST_TRUST_LABEL = { vip: "VIP", svip: "SVIP", black_card: "Black Card" };
 const FAST_TRUST_DURATION_YEARS = 2;
+const NO_PRIOR_IDENTITY = "no_prior_identity";
 const MY_MMD_ALERT_FLOW = "my_mmd_resolution_alert";
 
 export default {
@@ -40,7 +42,6 @@ export default {
     if (!eligible) return currentWorker.fetch(request, env, ctx);
 
     const inspectRequest = request.clone();
-    const retryRequest = request.clone();
     const firstResponse = await currentWorker.fetch(request, env, ctx);
     const firstPayload = await jsonPayload(firstResponse);
     if (!firstResponse.ok || firstPayload?.ok !== true || typeof firstPayload?.data?.member_exists !== "boolean") {
@@ -110,19 +111,15 @@ export default {
       return fastTrustProfileResponse(firstResponse, firstPayload, lineUserId, fastTrust);
     }
 
-    // No Fast Trust marker: retain the deterministic canonical-link recovery.
+    // No Fast Trust marker: retain read-only recovery hints for owner review.
     if (firstPayload.data.member_exists !== false) {
       return firstResponse;
     }
 
     const recovery = await recoverCanonicalMemberLineLink(env, lineUserId);
-    if (!recovery.linked) return withRecoveryHeader(firstResponse, recovery.reason || fastTrust.reason || "unresolved");
-
-    // Re-read through the normal resolver after writing only the canonical LINE
-    // identity field. Membership, tier, points, packages and entitlement remain
-    // untouched and continue to be resolved by their existing authorities.
-    const retried = await currentWorker.fetch(retryRequest, env, ctx);
-    return withRecoveryHeader(retried, "linked");
+    // A new customer has nothing to recover. The hint would block their signup.
+    if (recovery.reason === NO_PRIOR_IDENTITY) return firstResponse;
+    return withRecoveryHeader(firstResponse, recovery.reason || fastTrust.reason || "unresolved");
   },
 
   scheduled(controller, env, ctx) {
@@ -409,6 +406,7 @@ export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
       return { linked: false, reason: "canonical_staging_client_conflict" };
     }
     const linkedClientId = canonicalClientIds.id || committedClientIds.id;
+    const knownClients = new Map(clients.map((record) => [record.id, record]));
     if (linkedClientId) {
       if (clients[0]?.id && String(clients[0].id) !== linkedClientId) {
         return { linked: false, reason: "client_line_conflict" };
@@ -425,6 +423,30 @@ export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
         return { linked: false, reason: canonicalClientIds.id ? "canonical_staging_client_line_conflict" : "committed_client_line_conflict" };
       }
       addClientEmails(candidateEmails, linkedClients[0], clientEmailFields);
+      knownClients.set(linkedClientId, linkedClients[0]);
+    }
+
+    if (canonicalStaging.state === "resolved"
+      && ![clients, entitlements, committed, canonicalStaging.records].some((records) => records.length)) {
+      return { linked: false, reason: NO_PRIOR_IDENTITY };
+    }
+
+    if (canonicalStaging.state === "resolved" && !entitlements.length && !committed.length) {
+      const blockedBy = chatContactBlocker({ rows: canonicalStaging.records, clients: [...knownClients.values()], lineId, source: canonicalStagingSource });
+      console.info({ event: "my_mmd_signup_chat_contact", component: "auth-worker", cleared: !blockedBy, blocked_by: blockedBy || null });
+      if (!blockedBy) {
+        // An email given in chat that belongs to a Member still goes to review.
+        const contactEmails = new Set(candidateEmails);
+        for (const record of canonicalStaging.records) addEmail(contactEmails, record.fields.Email);
+        for (const contactEmail of contactEmails) {
+          const known = await airtableList(env, memberTable, {
+            filterByFormula: `LOWER({${memberEmailField}})=${formulaString(contactEmail)}`,
+            maxRecords: 1,
+          });
+          if (known.length) return { linked: false, reason: "owner_review_required" };
+        }
+        return { linked: false, reason: NO_PRIOR_IDENTITY };
+      }
     }
 
     if (candidateEmails.size !== 1) {
@@ -444,11 +466,11 @@ export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
     const member = members[0];
     const existingLine = String(member?.fields?.[memberLineField] || "").trim();
     if (existingLine && existingLine !== lineId) return { linked: false, reason: "member_line_conflict" };
-    if (existingLine === lineId) return { linked: true, reason: "already_linked", source: "canonical_evidence" };
-
-    await airtableUpdate(env, memberTable, member.id, { [memberLineField]: lineId });
-    console.log({ event: "my_mmd_line_identity_recovered", source: "canonical_evidence", access_mutated: false });
-    return { linked: true, reason: "linked", source: "canonical_evidence" };
+    // These email joins are recovery hints, not proof that this LINE subject
+    // owns the Member. Do not create a link or certify an existing link whose
+    // provenance may be the same email-only recovery. Existing members resolved
+    // by the normal reader never enter this recovery branch.
+    return { linked: false, reason: "owner_review_required" };
   } catch (error) {
     console.warn({ event: "my_mmd_line_identity_recovery_failed", failure_class: safeFailure(error) });
     return { linked: false, reason: "identity_recovery_unavailable" };
@@ -473,9 +495,8 @@ function committedClientRecordIds(records, lineUserId) {
   return { id: ids.values().next().value || "", ambiguous: false };
 }
 
-// The canonical staging projection is already tied to the verified LINE
-// subject. It may supply one exact Client link, which lets us recover the
-// matching Member without falling back to customer-entered identifiers.
+// An exact staging Client link can narrow recovery hints, but does not prove
+// that a Member located only by email belongs to the verified LINE subject.
 function canonicalStagingClientRecordIds(records, lineUserId, source) {
   const ids = new Set();
   let invalid = false;
@@ -548,7 +569,7 @@ async function jsonPayload(response) {
 function withRecoveryHeader(response, state) {
   const headers = new Headers(response.headers);
   headers.set("x-mmd-line-identity-recovery", String(state || "unresolved").slice(0, 80));
-  headers.set("x-mmd-identity-authority", "canonical-member-link");
+  headers.set("x-mmd-identity-authority", "member-link-review");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -563,23 +584,4 @@ async function airtableList(env, tableName, params = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !Array.isArray(data.records)) throw new Error(`airtable_${response.status || "malformed"}`);
   return data.records;
-}
-
-async function airtableUpdate(env, tableName, recordId, fields) {
-  const url = `https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(tableName)}/${encodeURIComponent(recordId)}`;
-  const init = {
-    method: "PATCH",
-    headers: {
-      Authorization: `Bearer ${env.AIRTABLE_API_KEY}`,
-      "content-type": "application/json",
-      accept: "application/json",
-    },
-    body: JSON.stringify({ fields, typecast: false }),
-  };
-  const response = env.AIRTABLE_HTTP?.fetch
-    ? await env.AIRTABLE_HTTP.fetch(new Request(url, init))
-    : await fetch(url, init);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data?.id) throw new Error(`airtable_update_${response.status || "malformed"}`);
-  return data;
 }

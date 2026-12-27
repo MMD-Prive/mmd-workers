@@ -12,6 +12,14 @@ function routeForDecision(env = {}, decision = {}) {
   const source = text(decision?.reply_source, 120);
   const reason = text(decision?.handoff_reason, 500);
 
+  if (source === "lv5_live_fanin_degraded") {
+    return {
+      event: "auth_system_degraded",
+      flow: "alert",
+      thread_id: Number(env.TELEGRAM_ALERTS_THREAD_ID || env.TG_THREAD_ALERTS || 9) || 9,
+      action: "Inspect the Admin Worker live context binding or response and retry after recovery.",
+    };
+  }
   if (primary === "dry_run_owner_receipt" && /model_photo_reveal/i.test(reason)) {
     return {
       event: "svip_photo_reveal_dry_run",
@@ -36,13 +44,31 @@ function routeForDecision(env = {}, decision = {}) {
       action: "Review Payment Inbox; do not change money/access from LINE reply.",
     };
   }
-  if (decision?.operational?.action_status === "canonical_client_recheck_failed"
-    && decision?.operational?.identity_resolution_status === "unavailable") {
+  const identityStatus = text(decision?.operational?.identity_resolution_status, 40);
+  if (identityStatus === "unavailable") {
     return {
       event: "auth_system_degraded",
       flow: "alert",
       thread_id: Number(env.TELEGRAM_ALERTS_THREAD_ID || env.TG_THREAD_ALERTS || 9) || 9,
       action: "Inspect canonical identity lookup availability/configuration; retry after recovery. Do not rename or relink Clients based on this transport failure.",
+    };
+  }
+  if (primary === "resolve_identity" && identityStatus &&
+    (decision.intent === "payment_slip" || decision.operational?.operational_intent === "payment_slip")) {
+    return {
+      event: "payment_identity_review_required",
+      flow: "payment_proof",
+      thread_id: Number(env.TELEGRAM_PAYMENT_THREAD_ID || env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || 22) || 22,
+      action: "Check the LINE OA conversation and Payment Inbox for matching evidence. Verify the canonical Client before linking it.",
+    };
+  }
+  if (source === "lv5_operational_live" && decision?.operational?.fan_in_sources?.identity === "live" &&
+    /^lv5:/.test(reason) && /(?:client_360|entitlement_truth|calendar_job_payment_projection)_unavailable/.test(reason)) {
+    return {
+      event: "auth_system_degraded",
+      flow: "alert",
+      thread_id: Number(env.TELEGRAM_ALERTS_THREAD_ID || env.TG_THREAD_ALERTS || 9) || 9,
+      action: "Inspect the listed LV5 data sources and retry after recovery.",
     };
   }
   if (primary === "resolve_identity" || /canonical_client|client_360|identity/i.test(reason)) {
@@ -64,7 +90,7 @@ function routeForDecision(env = {}, decision = {}) {
       action: "Review membership/model entitlement; do not widen visibility from Telegram.",
     };
   }
-  if (source === "lv5_live_fanin_degraded" || /unavailable|degraded/i.test(reason)) {
+  if (/unavailable|degraded/i.test(reason)) {
     return {
       event: "auth_system_degraded",
       flow: "alert",
@@ -97,6 +123,8 @@ export async function notifyKenjiLv5Hype(env = {}, event = {}, decision = {}) {
       ref ? `Reference: ${ref}` : "",
       `Reason: ${reason}`,
       Number.isInteger(decision?.operational?.identity_http_status) ? `Identity lookup HTTP: ${decision.operational.identity_http_status}` : "",
+      Number.isInteger(decision?.operational?.fan_in_http_status) ? `Live context HTTP: ${decision.operational.fan_in_http_status}` : "",
+      decision?.operational?.fan_in_sources?.client_360 === "skipped" ? "Skipped: Client 360, entitlement, calendar/job/payment." : "",
       `Action: ${route.action}`,
       "Authority: notification_only · Per/canonical backend remains final authority.",
     ].filter(Boolean).join("\n"),

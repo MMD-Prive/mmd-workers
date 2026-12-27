@@ -20,6 +20,10 @@ const TABLE_DEFAULTS = Object.freeze({
   PACKAGES: "tblg2z8dENx75yHka",
 });
 
+// Read only here: payments-worker owns both tables.
+const SIGNUP_PAYMENTS_TABLE = "tblWGGJJOx5eBvBZJ";
+const PAYMENT_PROOFS_TABLE = "tblfJfM4Sqag9zrLi";
+
 const LIFF_INTENTS = new Set(["signup", "renew", "status", "promo", "hall", "continue_payment", "unknown"]);
 const SOURCE_CHANNELS = new Set(["telegram_preview", "line_oa", "line_liff", "web_promotion", "member_page", "admin_console", "unknown"]);
 const HYPE_DECISION_STATUSES = new Set(["not_started", "asking_intent", "asking_audience", "decided", "manual_review", "blocked", "completed"]);
@@ -133,6 +137,8 @@ class AirtableLiffGatewayStore {
       model_visibility_mode: selectValue(session.model_visibility_mode, MODEL_VISIBILITY_MODES),
       pricing_lane: selectValue(session.pricing_lane, PRICING_LANES),
       payment_intent_session_id: session.payment_intent_session_id,
+      requested_package: CORE_PACKAGE_CODES.has(session.requested_package) ? session.requested_package : undefined,
+      renewal_amount_thb: Number(session.renewal_amount_thb) > 0 ? Number(session.renewal_amount_thb) : undefined,
       route_after_liff: airtableSessionRoute(session.route_after_liff),
       signed_route_token_hash: session.signed_route_token_hash,
       campaign_code: session.campaign_code,
@@ -167,11 +173,99 @@ class AirtableLiffGatewayStore {
     return { record_id: result.records[0].id };
   }
 
-  async resolveMembershipReview(lineUserId) {
+  async recordSignupPaymentBridge({ recordId, liffSessionId, lineUserId, paymentSessionId, packageCode, amountThb }) {
+    if (!recordId || !liffSessionId || !lineSubject(lineUserId) || !paymentSessionId
+      || !(["mmd_member", "elite"].includes(packageCode) || CORE_PACKAGE_CODES.has(packageCode)) || !(amountThb > 0)) {
+      throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
+    }
+    const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
+    const ownsRecord = record => record?.id === recordId
+      && record.fields?.line_user_id === lineUserId && record.fields?.renewal_session_id === liffSessionId;
+    const existing = await this.write("GET", table, { recordId });
+    if (!ownsRecord(existing) || existing.fields.renewal_flow_status !== "identity_linked"
+      || existing.fields.payment_intent_session_id || existing.fields.verified_at
+      || ["manual_review", "blocked"].includes(existing.fields.hype_decision_status)) {
+      throw new LiffGatewayStorageError("LIFF_SIGNUP_PAYMENT_BRIDGE_CONFLICT");
+    }
+    await this.write("PATCH", table, { recordId, body: { fields: {
+      renewal_flow_status: "renewal_pending_payment",
+      payment_intent_session_id: paymentSessionId,
+      renewal_amount_thb: amountThb,
+      ...(CORE_PACKAGE_CODES.has(packageCode) ? { requested_package: packageCode } : {}),
+    } } });
+    const confirmed = await this.write("GET", table, { recordId });
+    if (!ownsRecord(confirmed) || confirmed.fields.renewal_flow_status !== "renewal_pending_payment"
+      || confirmed.fields.verified_at || ["manual_review", "blocked"].includes(confirmed.fields.hype_decision_status)
+      || confirmed.fields.payment_intent_session_id !== paymentSessionId
+      || Number(confirmed.fields.renewal_amount_thb) !== amountThb
+      || (CORE_PACKAGE_CODES.has(packageCode) && confirmed.fields.requested_package !== packageCode)) {
+      throw new LiffGatewayStorageError("LIFF_SIGNUP_PAYMENT_BRIDGE_UNCONFIRMED");
+    }
+  }
+
+  // Earlier signup payments that are still open: nothing paid, no slip sent.
+  // Returns null when any earlier record is anything else, or cannot be proven open.
+  async openSignupPayments(lineUserId) {
+    const read = async (table, filterByFormula, maxRecords) => {
+      const result = await this.write("GET", table, { query: { filterByFormula, maxRecords } });
+      if (!Array.isArray(result.records) || result.offset) throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_MALFORMED");
+      return result.records;
+    };
+    // A newer LINE login can hide an older payable or reviewed record.
+    const rows = await read(tableName(this.env, "LIFF_RENEWAL_SESSIONS"), `AND({line_user_id}=${formulaString(lineUserId)},NOT(AND({renewal_flow_status}='identity_linked',{identity_linked_at},NOT({payment_intent_session_id}),NOT({verified_at}),NOT(OR({hype_decision_status}='manual_review',{hype_decision_status}='blocked')))))`, 6);
+    if (rows.length > 5) return null;
+    const open = await Promise.all(rows.map(async ({ id, fields: row = {} }) => {
+      const paymentSessionId = row.payment_intent_session_id;
+      if (!["renewal_pending_payment", "cancelled"].includes(row.renewal_flow_status) || row.liff_intent !== "signup"
+        || !paymentSessionId || row.verified_at || row.proof_uploaded_at
+        || ["manual_review", "blocked"].includes(row.hype_decision_status)) return null;
+      const payments = await read(SIGNUP_PAYMENTS_TABLE, `{session_id}=${formulaString(paymentSessionId)}`, 2);
+      const payment = payments[0]?.fields || {};
+      const paymentRef = payment["Payment Reference"];
+      if (payments.length !== 1 || !paymentRef || payment.session_id !== paymentSessionId
+        || payment.payment_stage !== "membership" || payment["Payment Status"] !== "Pending"
+        || payment["Verification Status"] !== "pending_review" || payment["Payment Intent Status"] !== "Pending Confirmation"
+        || payment["Receipt Photo"]?.length || !(payment.Amount > 0) || payment.Amount !== row.renewal_amount_thb) return null;
+      if ((await read(PAYMENT_PROOFS_TABLE, `{payment_ref}=${formulaString(paymentRef)}`, 1)).length) return null;
+      return { recordId: id, status: row.renewal_flow_status, paymentSessionId, paymentRef,
+        packageCode: payment["Package Code"], amountThb: payment.Amount };
+    }));
+    return open.every(Boolean) && new Set(open.map(item => item.paymentSessionId)).size === open.length ? open : null;
+  }
+
+  // Under the signup lease: keep one open payment. The same package at the same
+  // price returns the earlier payment; every other open one is cancelled.
+  async prepareSignupPayment({ lineUserId, packageCode, amountThb, paymentSessionId }) {
+    const refused = () => new LiffGatewayStorageError("SIGNUP_ACCOUNT_CHECK_REQUIRED");
+    const open = await this.openSignupPayments(lineUserId);
+    if (!open) throw refused();
+    const resume = open.find(item => item.packageCode === packageCode && item.amountThb === amountThb) || null;
+    // MMD Member reuses one payment per person, so an old price cannot be replaced here.
+    if (!resume && open.some(item => item.paymentSessionId === paymentSessionId)) throw refused();
+    const setStatus = (item, status) => this.write("PATCH", tableName(this.env, "LIFF_RENEWAL_SESSIONS"),
+      { recordId: item.recordId, body: { fields: { renewal_flow_status: status } } });
+    const changed = open.filter(item => item.status !== (item === resume ? "renewal_pending_payment" : "cancelled"));
+    for (const item of changed) await setStatus(item, item === resume ? "renewal_pending_payment" : "cancelled");
+    // A slip may have arrived meanwhile: put the records back for the reviewer.
+    if (changed.length && !await this.openSignupPayments(lineUserId)) {
+      for (const item of changed) await setStatus(item, item.status);
+      throw refused();
+    }
+    return resume;
+  }
+
+  async resolveMembershipReview(lineUserId, { forSignup = false } = {}) {
     const subject = lineSubject(lineUserId);
     if (!subject) throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_IDENTITY_INVALID");
-    const records = await this.list(tableName(this.env, "LIFF_RENEWAL_SESSIONS"), {
-      filterByFormula: `{line_user_id}=${formulaString(subject)}`,
+    const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
+    const identityFilter = `{line_user_id}=${formulaString(subject)}`;
+    if (forSignup) {
+      return await this.openSignupPayments(subject)
+        ? membershipReview(false, "none", "none")
+        : membershipReview(true, "incomplete", "prior_review_or_payment");
+    }
+    const records = await this.list(table, {
+      filterByFormula: identityFilter,
       maxRecords: 2,
       // Session recency is identity-link chronology. Payment/renewal
       // `verified_at` is a separate authority and must never order identity
@@ -236,7 +330,7 @@ class AirtableLiffGatewayStore {
     return sanitizeScreenRecord(records[0]?.fields, screenKey);
   }
 
-  async resolvePackage(packageCode) {
+  async resolvePackage(packageCode, intent = "renew") {
     const normalized = normalizePackageCode(packageCode);
     if (!normalized) return null;
 
@@ -246,7 +340,7 @@ class AirtableLiffGatewayStore {
         maxRecords: 2,
       });
       if (records.length !== 1) return null;
-      return sanitizeCorePackageRecord(records[0]?.fields, normalized);
+      return sanitizeCorePackageRecord(records[0]?.fields, normalized, intent);
     }
 
     const records = await this.list(tableName(this.env, "NON_GAY_PACKAGE_RULES"), {
@@ -425,7 +519,7 @@ function sanitizeScreenRecord(fields, screenKey) {
   return null;
 }
 
-function sanitizeCorePackageRecord(fields, requestedCode) {
+function sanitizeCorePackageRecord(fields, requestedCode, intent) {
   if (!fields || typeof fields !== "object") return null;
   if (!CORE_PACKAGE_CODES.has(requestedCode) || normalizePackageCode(fields.code) !== requestedCode) return null;
 
@@ -443,13 +537,12 @@ function sanitizeCorePackageRecord(fields, requestedCode) {
   if (!Number.isInteger(renewPriceThb) || renewPriceThb < 0 || renewPriceThb > 250000) return null;
   if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3660) return null;
 
-  // Standard/Premium are only eligible in the current LIFF renewal and
-  // continue-payment branches. Use the canonical renewal amount while keeping
-  // the base price validated in Airtable for catalog consistency.
+  // Only the verified private signup flow selects the catalog base price.
+  // Renewal and other existing consumers keep their established pricing.
   return {
     package_code: requestedCode,
     pricing_lane: pricingLane,
-    amount_thb: renewPriceThb,
+    amount_thb: intent === "signup" ? priceThb : renewPriceThb,
     duration_days: durationDays,
     points_after_verification: 0,
     requires_manual_review: approvalValue === true,

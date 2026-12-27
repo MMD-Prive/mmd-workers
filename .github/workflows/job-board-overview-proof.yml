@@ -1,0 +1,29 @@
+name: Prove isolated Job Board overview release
+on:
+  pull_request:
+    paths:
+      - 'scripts/job-board-overview-overlay.mjs'
+      - 'scripts/prepare-immigrate-job-board-overview.mjs'
+      - '.github/workflows/job-board-overview-proof.yml'
+permissions:
+  contents: read
+jobs:
+  immigrate-overview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix immigrate-worker --ignore-scripts --no-audit --no-fund
+      - run: npm install --global wrangler@4.128.0 --no-audit --no-fund
+      - run: node --test admin-worker/test/job-board-candidate-review.test.mjs admin-worker/test/job-board-owner-request-ui.test.mjs
+      - name: Prove exact scoped module and preserved live artifact without credentials
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/prepare-immigrate-job-board-overview.mjs --test-bundle

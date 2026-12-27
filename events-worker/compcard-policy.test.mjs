@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { APPROVED_COMPCARD_MANIFEST } from './src/compcard-approved-manifest.js';
-import { destinationsForCategory, evaluateCard, buildCompcardCaption, chooseDailyCard } from './src/compcard-policy.js';
+import { automaticModelAllowed, privateAutomationAllowed, destinationsForCategory, evaluateCard, buildCompcardCaption, chooseDailyCard } from './src/compcard-policy.js';
 
 function card(category = 'premium', name = 'Example', id = 'recExampleModel01') {
   return { id: `file-${id}`, file_id: `file-${id}`, model_id: id, canonical_name: name, display_name: name, category, height_cm: 180, weight_kg: 72, caption_stats_allowed: true };
@@ -108,6 +108,7 @@ test('the approved manifest contains unique matched models, pinned image bytes a
   assert.equal(doubleMoment.status, 'active');
   assert.equal(doubleMoment.valid_to, null);
   assert.equal(doubleMoment.financial_campaign_id, 'promo_double_moment_sep2026');
+  assert.equal(manifest.revision, '2026-11-04-owner-approved-double-moment-monthly-120d-copy');
   assert.equal(doubleMoment.package_code, 'double_moment_20000');
   assert.equal(doubleMoment.policy_version, 'v1');
   assert.deepEqual(doubleMoment.terms, {
@@ -117,13 +118,18 @@ test('the approved manifest contains unique matched models, pinned image bytes a
     moment_bonus_count: 2,
     moment_bonus_each_thb: 3500,
     minimum_service_per_confirmed_booking_thb: 20000,
-    credit_valid_days_after_verified_payment: 180,
+    credit_valid_days_after_verified_payment: 120,
     limit_per_verified_member_per_campaign: 1,
     verification_and_ledger: 'existing_official_verify_flow',
   });
   assert.equal(new Set(Object.values(doubleMoment.captions)).size, 1);
   assert.match(doubleMoment.captions.preview, /27,000 บาท/);
-  assert.match(doubleMoment.captions.preview, /180 วัน/);
+  assert.match(doubleMoment.captions.preview, /10,000 บาทต่องาน รวม 2 งาน/);
+  assert.match(doubleMoment.captions.preview, /โบนัส Moment งานละ 3,500 บาท/);
+  assert.match(doubleMoment.captions.preview, /อย่างน้อยงานละ 20,000 บาท/);
+  assert.match(doubleMoment.captions.preview, /เครดิตใช้ได้ 120 วันนับจากวันที่ออกเครดิต/);
+  assert.match(doubleMoment.captions.preview, /https:\/\/www\.mmdbkk\.com\/promotion\/double-moment/);
+  assert.doesNotMatch(doubleMoment.captions.preview, /180 วัน/);
   for (const c of manifest.cards) {
     assert.equal(c.id, c.file_id);
     assert.match(c.model_id, /^rec[A-Za-z0-9]{14}$/);
@@ -237,5 +243,36 @@ test('all daily model variants and approved promotion captions exclude the prohi
   }
   for (const promotion of APPROVED_COMPCARD_MANIFEST.promotions) {
     for (const caption of Object.values(promotion.captions)) assert.doesNotMatch(caption, /ทีม/);
+  }
+});
+
+
+test('EMs23 canonical identity is excluded from group automation across categories, aliases and dates', () => {
+  const modelId = 'recHyQc4g70RTldS5';
+  assert.equal(automaticModelAllowed(modelId), false);
+  for (const category of ['exclusive', 'premium', 'standard', 'travel', 'extreme']) {
+    for (const date of ['2026-11-13', '2026-11-20', '2027-02-14']) {
+      for (const source of [undefined, 'owner_drive_intake']) {
+        const c = { ...card(category, 'Changed display alias', modelId), source };
+        assert.equal(chooseDailyCard([c], [], date), null);
+        assert.equal(chooseDailyCard([c], [{ model_id: modelId, date: '2026-10-29', status: 'sent' }], date), null);
+      }
+    }
+  }
+  // The group-automation ban is separate from the canonical record/business eligibility.
+  const c = card('premium', 'EMs23 Faymn', modelId);
+  const recordBefore = record(c);
+  const saved = structuredClone(recordBefore);
+  assert.equal(evaluateCard(c, recordBefore).ok, true);
+  assert.deepEqual(recordBefore, saved);
+});
+
+test('adding EMs23 preserves independent Tinn, Porto and EMs16 scope', () => {
+  for (const id of ['recW0Whpu9maVjYF6', 'recnl4Fksh6pXEwA1']) assert.equal(automaticModelAllowed(id), false);
+  assert.equal(automaticModelAllowed('recbdC0waCS3qp452'), true);
+  assert.equal(automaticModelAllowed('recUnrelatedGuard01'), true);
+  for (const category of ['exclusive', 'premium', 'standard', 'travel', 'extreme']) {
+    assert.equal(privateAutomationAllowed(card(category, 'EMs16', 'recbdC0waCS3qp452')), ['travel', 'extreme'].includes(category));
+    assert.equal(privateAutomationAllowed(card(category, 'Control', 'recUnrelatedGuard01')), true);
   }
 });

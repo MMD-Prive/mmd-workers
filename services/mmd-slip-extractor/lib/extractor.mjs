@@ -146,13 +146,87 @@ async function localLanguagePath() {
   return languagePath;
 }
 
-export async function extractOcr(bytes, workerFactory = createWorker) {
+async function newOcrWorker(workerFactory = createWorker) {
   const langPath = await localLanguagePath();
-  const worker = await workerFactory(["tha", "eng"], 1, { langPath, cacheMethod: "none", logger: () => {} });
+  return workerFactory(["tha", "eng"], 1, { langPath, cacheMethod: "none", logger: () => {} });
+}
+
+export async function extractOcr(bytes, workerFactory = createWorker) {
+  const worker = await newOcrWorker(workerFactory);
   try {
+    return await readSlip(worker, bytes);
+  } finally {
+    await worker.terminate();
+  }
+}
+
+// The long-running container keeps one initialized OCR engine. Loading the
+// Thai and English models dominates a cold read on a small instance, so the
+// engine is prepared at startup and reused; reads run one at a time so two
+// slips never compete for the same CPU share. Only the engine is kept: no
+// image, text or extracted field outlives its own request.
+const DEFAULT_PAGE_MODE = "6";
+let warmWorker = null;
+let warmQueue = Promise.resolve();
+
+async function discardWarmWorker() {
+  const pending = warmWorker;
+  warmWorker = null;
+  if (!pending) return;
+  try { await (await pending).terminate(); } catch { /* already gone */ }
+}
+
+export function warmOcr(workerFactory = createWorker) {
+  warmWorker ??= newOcrWorker(workerFactory).catch((error) => { warmWorker = null; throw error; });
+  return warmWorker;
+}
+
+export function extractOcrWarm(bytes, workerFactory = createWorker) {
+  const run = warmQueue.then(async () => {
+    const worker = await warmOcr(workerFactory);
+    try {
+      // A previous slip may have left a retry page mode behind.
+      if (typeof worker.setParameters === "function") await worker.setParameters({ tessedit_pageseg_mode: DEFAULT_PAGE_MODE });
+      return await readSlip(worker, bytes);
+    } catch (error) {
+      await discardWarmWorker();
+      throw error;
+    }
+  });
+  warmQueue = run.catch(() => {});
+  return run;
+}
+
+export async function stopWarmOcr() {
+  await warmQueue;
+  await discardWarmWorker();
+}
+
+async function readSlip(worker, bytes) {
+  {
     const { data = {} } = await worker.recognize(bytes);
     const primary = normalizeOcrText(data.text, data.confidence);
-    if (primary.amount_thb == null || primary.paid_at || typeof worker.setParameters !== "function") return primary;
+    if (typeof worker.setParameters !== "function") return primary;
+    if (primary.amount_thb == null) {
+      // Bank slips have separate text blocks. The default single-block mode can
+      // read the digits but misread the adjacent currency and discard the amount.
+      // Retry the entire original image with automatic page segmentation once.
+      try {
+        await worker.setParameters({ tessedit_pageseg_mode: "3" });
+        const { data: retry = {} } = await worker.recognize(bytes);
+        const alternate = normalizeOcrText(retry.text, retry.confidence);
+        if (alternate.amount_thb == null ||
+            (primary.payment_ref && alternate.payment_ref && primary.payment_ref !== alternate.payment_ref) ||
+            (primary.paid_at && alternate.paid_at && primary.paid_at !== alternate.paid_at)) return primary;
+        return { ...primary, amount_thb: alternate.amount_thb,
+          paid_at: primary.paid_at || alternate.paid_at,
+          payment_ref: primary.payment_ref || alternate.payment_ref,
+          confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
+      } catch {
+        return primary;
+      }
+    }
+    if (primary.paid_at) return primary;
     // A small, patterned slip may lose its footer date in full-page OCR. Retry
     // the lower evidence area once, retaining the original reading on failure.
     try {
@@ -174,8 +248,6 @@ export async function extractOcr(bytes, workerFactory = createWorker) {
     } catch {
       return primary;
     }
-  } finally {
-    await worker.terminate();
   }
 }
 

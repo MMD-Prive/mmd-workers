@@ -1,15 +1,25 @@
+import { receiptPurpose } from "../shared/payment-proof-ops-summary.mjs";
+import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
+import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { resolvePersistedShopBrand, SHOP_BRANDS, shopPaymentThreads } from "../shared/shop-brand-context.mjs";
 import { classifyPaymentOpsRoute, membershipInferenceLabel, paymentPresentationLane } from "../shared/payment-intelligence.mjs";
 import { verifyConfirmToken } from "./index.js";
 import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
+import { inspectPaymentProof, paymentProofIdentity, paymentProofReviewUrl, unavailableProofPrecheck } from "../shared/payment-proof-precheck.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { formulaValue } from "./lib/payment-primitives.js";
+import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
+import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { readOriginalCheckoutFinalPayment, readOriginalCheckoutFullPayment } from "./confirmation-details.js";
+import { withCanonicalProofRequest } from "./index.with-slip-evidence.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const PAY_INTENT_PATH = "/v1/pay/verify";
 const SLIP_EVIDENCE_PATH = "/v1/pay/slip/evidence";
 const CONFIRM_VERIFY_PATH = "/v1/confirm/verify";
-const CANONICAL_WEB_SOURCES = new Set(["sigil_pay", "sigil_pay_v22", "public_pay", "job_confirmation", "pay_membership", "member_payments"]);
+// Webflow still serves the v21 form. Keep it behind the same signed-customer,
+// canonical-payment and file-required guards as the current web payment forms.
+const CANONICAL_WEB_SOURCES = new Set(["sigil_pay", "sigil_pay_v21", "sigil_pay_v22", "public_pay", "job_confirmation", "pay_membership", "member_payments"]);
 const PAID_STATES = new Set(["paid", "verified", "success", "completed"]);
 const PROOF_STATES = new Set(["submitted", "pending", "pending_review", "review", "review_required", "needs_review", "under_review", "matched", "verified", "approved"]);
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -20,6 +30,15 @@ function clean(value, max = 4000) {
 
 function code(value) {
   return clean(value, 180).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+// The customer's own pick on the payment page. This is evidence for reviewers only:
+// it never replaces the canonical Payment Method, amount or verification state.
+const CUSTOMER_SELECTABLE_METHODS = new Set(["promptpay", "bank_transfer", "paypal_card"]);
+
+function customerSelectedMethod(form) {
+  const value = code(form.get("payment_method") || form.get("selected_method"));
+  return CUSTOMER_SELECTABLE_METHODS.has(value) ? value : "";
 }
 
 function normalizePath(value) {
@@ -125,13 +144,14 @@ function tokenTtl(env) {
   return Math.min(Math.max(Number.isFinite(seconds) ? seconds : 2592000, 60), 2592000);
 }
 
-async function mintCustomerToken(env, { session_id, payment_ref, payment_type }) {
+export async function mintCustomerToken(env, { session_id, payment_ref, payment_type }) {
   const secret = signingSecret(env);
   if (!secret) throw new Error("missing_payment_confirmation_signing_secret");
   if (!env.PAY_SESSIONS_KV) throw new Error("missing_pay_sessions_kv");
 
   const iat = Math.floor(Date.now() / 1000);
-  const exp = iat + tokenTtl(env);
+  const testDeadline = await doubleMomentTestDeadline(env,session_id);
+  const exp = Math.min(iat + tokenTtl(env),testDeadline ?? Infinity);
   const claims = {
     kind: "customer_confirm",
     role: "customer",
@@ -185,16 +205,17 @@ export async function handleUnifiedPaymentIntent(request, env, downstream) {
       payment_ref: canonicalRef,
       payment_type: canonicalStage,
     });
+    const liffRenewal = canonicalStage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(canonicalSession);
     return rebuildJson(response, {
       ...data,
       payment_ref: canonicalRef,
       session_id: canonicalSession,
       customer_t: customerToken,
-      customer_payment_url: paymentPageUrl(customerToken, {
+      customer_payment_url: liffRenewal ? `https://mmdbkk.com/pay/checkout?t=${encodeURIComponent(customerToken)}` : paymentPageUrl(customerToken, {
         package_code: canonicalPackage,
         payment_stage: canonicalStage,
       }),
-      payment_surface: paymentSurface,
+      payment_surface: liffRenewal ? "public" : paymentSurface,
       unified_payment_flow: "v1",
     });
   } catch (error) {
@@ -227,7 +248,7 @@ async function airtableFetch(env, url, init = {}) {
   });
   const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(request) : await fetch(request);
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  if (!response.ok || (init.redirect === "manual" && response.redirected)) {
     const error = new Error(`airtable_${response.status}`);
     error.status = response.status;
     throw error;
@@ -255,8 +276,14 @@ async function findPayment(env, paymentRef) {
   return findFirstByFields(env, airtableTable(env, "payments"), ["payment_ref", "Payment Reference"], paymentRef);
 }
 
-async function findProof(env, paymentRef) {
-  return findFirstByFields(env, airtableTable(env, "proofs"), ["payment_ref", "transaction_ref"], paymentRef);
+export async function findProofsForUpload(env, paymentRef) {
+  if (!airtableReady(env)) throw Object.assign(new Error("payment_proof_lookup_unavailable"), { status: 503 });
+  const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(airtableTable(env, "proofs"))}`);
+  url.searchParams.set("filterByFormula", `{payment_ref}='${formulaValue(paymentRef)}'`);
+  url.searchParams.set("pageSize", "20");
+  const data = await airtableFetch(env, url.toString(), { method: "GET", redirect: "manual" });
+  if (data.offset || !Array.isArray(data.records)) throw Object.assign(new Error("payment_proof_candidates_incomplete"), { status: 503 });
+  return data.records;
 }
 
 async function findSession(env, sessionId) {
@@ -317,6 +344,14 @@ export function paymentSnapshot(record, form = null) {
     amount_thb: positive(firstValue(fields, ["amount_thb", "amount", "Amount", "Amount THB"])) || positive(form?.get("amount_thb")),
     session_id: clean(persistedSession || form?.get("session_id"), 220),
     canonical_shop_brand: canonicalShop?.key || null,
+    persisted_package_code: code(firstValue(fields, ["package_code", "package", "Package Code"])),
+    receipt_purpose: receiptPurpose(code(firstValue(fields, ["payment_stage", "payment_type", "stage"]) || noteStage), persistedSession, persistedNotes),
+    persisted_payment_stage: code(firstValue(fields, ["payment_stage", "payment_type", "stage"]) || noteStage),
+    persisted_tip_recipient: code(firstValue(fields, ["tip_recipient", "Tip Recipient"]) ||
+      String(persistedNotes).match(/(?:^|[;\n])\s*tip_recipient=(models|mmd_per)(?=\s*(?:[;\n]|$))/i)?.[1]),
+    persisted_amount_thb: positive(firstValue(fields, ["amount_thb", "amount", "Amount", "Amount THB"])),
+    customer_name: clean(firstValue(fields, ["client_name", "Client Name", "customer_name", "Customer Name"]), 180),
+    line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180),
     member_email: clean(firstValue(fields, ["member_email", "email", "Contact Email"]) || form?.get("member_email"), 320).toLowerCase(),
     package_code: code(firstValue(fields, ["package_code", "package", "Package Code"]) || form?.get("package_code")),
     payment_stage: code(rawStage) || "deposit",
@@ -400,14 +435,14 @@ async function notifyTelegramSlipFailure(env, { paymentRef = "", sessionId = "",
       chat_id: chatId,
       message_thread_id: threadId(env.TG_THREAD_ALERTS, 9),
       text: [
-        "🚨 <b>PAYMENT SLIP FLOW FAILED</b>",
-        "ลูกค้าพยายามส่งสลิปจาก signed payment link แล้ว แต่ flow ยังไม่จบ",
-        paymentRef ? `Payment Ref: <code>${tgHtml(paymentRef)}</code>` : "",
-        sessionId ? `Session: <code>${tgHtml(sessionId)}</code>` : "",
-        sourcePage ? `Source: <code>${tgHtml(sourcePage)}</code>` : "",
+        "🚨 <b>ลูกค้าส่งสลิปผ่านหน้าชำระเงินไม่สำเร็จ</b>",
+        "สถานะ: ต้องตรวจว่ามีหลักฐานค้างในหลังบ้านหรือไม่",
+        "ขั้นต่อไป: ค้นหารหัสการชำระในคิวชำระเงินก่อนขอให้ลูกค้าส่งซ้ำ",
+        paymentRef ? `รหัสการชำระ: <code>${tgHtml(paymentRef)}</code>` : "",
+        sessionId ? `รหัสเซสชัน: <code>${tgHtml(sessionId)}</code>` : "",
+        sourcePage ? `หน้าที่ส่งสลิป: <code>${tgHtml(sourcePage)}</code>` : "",
         status ? `HTTP: <b>${Number(status)}</b>` : "",
-        reason ? `Error: <code>${tgHtml(reason)}</code>` : "",
-        "Action: ตรวจ Payment/Proof ก่อนขอให้ลูกค้าส่งซ้ำ",
+        reason ? `สาเหตุ: <code>${tgHtml(reason)}</code>` : "",
       ].filter(Boolean).join("\n"),
     }),
     signal: AbortSignal.timeout(10000),
@@ -444,7 +479,7 @@ export function paymentProofTelegramRoute(env = {}, snapshot = {}, sourcePage = 
   };
 }
 
-async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, sourcePage, jobContext = {} }) {
+async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, sourcePage, jobContext = {}, precheck = {} }) {
   const service = env.TELEGRAM_WORKER;
   const token = clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM, 5000);
   const chatId = clean(env.TELEGRAM_CHAT_ID || "-1003546439681", 120);
@@ -457,27 +492,8 @@ async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, so
   form.append("chat_id", chatId);
   form.append("message_thread_id", String(route.thread_id));
   form.append("parse_mode", "HTML");
-  form.append("caption", [
-    route.topic === "membership"
-      ? "<b>💳 สลิปสมาชิกเข้าแล้ว · รอตรวจ</b>"
-      : route.topic === "mmd_shop"
-        ? `<b>💳 ${tgHtml(route.shop_title)} · สลิปเข้าแล้ว รอตรวจ</b>`
-        : "<b>💳 สลิปลูกค้าเข้าแล้ว · รอเปอร์ตรวจ</b>",
-    snapshot.amount_thb ? `ยอด: <b>${snapshot.amount_thb} THB</b>` : "",
-    snapshot.payment_stage ? `รอบชำระ: <b>${tgHtml(snapshot.payment_stage)}</b>` : "",
-    ...(route.topic === "membership" || route.topic === "mmd_shop"
-      ? (route.topic === "mmd_shop" && snapshot.session_id ? [`Order: <code>${tgHtml(snapshot.session_id)}</code>`] : [])
-      : webJobContextCaptionLines(jobContext)),
-    "",
-    "👉 <b>ขั้นต่อไป: ตรวจสลิปแล้วกด Official Verify</b>",
-    "ยังไม่ปล่อยลิงก์ลูกค้า / โมเดลจนกว่าจะอนุมัติ",
-    "",
-    `Payment Ref: <code>${paymentRef}</code>`,
-    `Proof: <code>${proofId}</code>`,
-    inferenceLabel ? `ประเภท: <b>${tgHtml(inferenceLabel)}</b>` : route.topic === "membership" ? "ประเภท: <b>Membership / Renewal</b>" : route.topic === "mmd_shop" ? `ประเภท: <b>${tgHtml(route.shop_name)} Order</b>` : "",
-    `Routing: <code>${tgHtml(route.reason)}</code>`,
-  ].filter(Boolean).join("\n"));
-  form.append("document", file, clean(file.name, 180) || "payment-proof");
+  form.append("caption", webProofTelegramCaption({ proofId, snapshot, jobContext, precheck, route, inferenceLabel }));
+  form.append("document", file, proofDocumentDisplayName(proofId, file.name));
 
   const response = await service.fetch(new Request("https://telegram-worker/telegram/internal/payments/proof-document", {
     method: "POST",
@@ -500,11 +516,12 @@ async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, so
         chat_id: chatId,
         message_thread_id: route.alerts_thread_id,
         text: [
-          "🚨 MMD Payment Classification Conflict",
-          `Proof: ${proofId}`,
-          `Ref: ${paymentRef}`,
-          `Reason: ${route.reason}`,
-          "Action: keep proof in Payment review; do not activate membership automatically.",
+          "🚨 ข้อมูลประเภทการชำระเงินขัดกัน",
+          "สถานะ: ยังไม่ยืนยันเงินเข้า",
+          "ขั้นต่อไป: เปิดคิวชำระเงินแล้วตรวจว่าเป็นค่างานหรือค่าสมาชิก งดเปิดสิทธิ์สมาชิกจนกว่าจะยืนยัน",
+          `รหัสหลักฐาน: ${tgHtml(proofId)}`,
+          `รหัสการชำระ: ${tgHtml(paymentRef)}`,
+          `สาเหตุ: ${tgHtml(route.reason)}`,
         ].join("\n"),
       }),
     })).catch(() => null);
@@ -515,6 +532,7 @@ async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, so
     ok: response.ok && responseData?.ok === true,
     status: response.status,
     topic: route.topic,
+    chat_id: response.ok && responseData?.ok === true ? chatId : null,
     thread_id: route.thread_id,
     message_id: Number(responseData?.message_id || 0) || null,
     error_code: Number(responseData?.error_code || 0) || null,
@@ -526,6 +544,7 @@ async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, so
 export function telegramDeliveryAuditNote(telegram = {}) {
   return [
     `telegram_delivered=${telegram?.ok === true ? "true" : "false"}`,
+    telegram?.chat_id ? `telegram_chat_id=${telegram.chat_id}` : "",
     telegram?.thread_id ? `telegram_thread_id=${telegram.thread_id}` : "",
     telegram?.message_id ? `telegram_message_id=${telegram.message_id}` : "",
     telegram?.status ? `telegram_http_status=${telegram.status}` : "",
@@ -553,7 +572,24 @@ async function deliverWebProofNotification(env, record, checkpoint) {
   return { ok: telegram.ok === true && audit.ok === true, result: { ...telegram, audit_persisted: audit.ok === true }, error: telegram.error_description || audit.error };
 }
 
-async function dispatchWebProofNotification(env, proof, { snapshot, sourcePage, jobContext } = {}) {
+// The duplicate/identity precheck reads Airtable. It must never hold back the slip
+// notice: if the customer's request is cancelled while it runs, the notice would be
+// neither delivered nor queued. Past the deadline the notice goes out with an
+// "unavailable" precheck (money truth is unchanged; Official Verify is still required).
+export const PROOF_PRECHECK_DEADLINE_MS = 2500;
+export async function withinDeadline(work, ms, fallback) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(work).catch(() => fallback()),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(fallback()), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function dispatchWebProofNotification(env, proof, { snapshot, sourcePage, jobContext, precheck } = {}) {
   const note = clean(proof.fields?.note, 6000);
   const storageKey = /(?:^|;\s*)r2_key=([^;]+)/.exec(note)?.[1] || "";
   if (!storageKey) return { delivered: false, queued: false, status: "manual_review", result: null };
@@ -565,16 +601,47 @@ async function dispatchWebProofNotification(env, proof, { snapshot, sourcePage, 
     eventKey: proofId,
     payload: {
       proofId, proofRecordId: proof.id, paymentRef: proof.fields.payment_ref,
-      storageKey, filename: `${proofId}.${ext}`, note, snapshot, sourcePage, jobContext,
+      storageKey, filename: `${proofId}.${ext}`, note, snapshot, sourcePage, jobContext, precheck,
     },
     deliver: (record, checkpoint) => deliverWebProofNotification(env, record, checkpoint),
   });
 }
 
 export async function drainWebProofNotifications(env, options = {}) {
-  return drainPaymentNotifications({
+  const original = await drainPaymentNotifications({
     ...options, bucket: env.PAYMENT_SLIP_EVIDENCE, lane: "web-proof",
     deliver: (record, checkpoint) => deliverWebProofNotification(env, record, checkpoint),
+  });
+  const duplicates = await drainPaymentNotifications({
+    ...options, bucket: env.PAYMENT_SLIP_EVIDENCE, lane: "web-proof-duplicate",
+    deliver: record => deliverWebDuplicateNotice(env, record.payload),
+  });
+  return { ...original, duplicate_notifications: duplicates };
+}
+
+async function deliverWebDuplicateNotice(env, payload) {
+  const token = clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM, 5000);
+  if (!token || !env.TELEGRAM_WORKER?.fetch) return { ok: false, error: "telegram_service_unavailable" };
+  const response = await env.TELEGRAM_WORKER.fetch(new Request("https://telegram-worker/telegram/internal/send", {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  }));
+  const data = await response.json().catch(() => null);
+  return { ok: response.ok && data?.ok === true, error: response.ok && data?.ok === true ? "" : "duplicate_notification_failed" };
+}
+
+async function dispatchWebDuplicateNotice(env, proof, file) {
+  if (!file || file.size > MAX_FILE_BYTES) return null;
+  const hash = bytesToHex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+  const probe = { fields: { ...proof.fields, proof_id: `incoming_${hash.slice(0, 24)}`, note: `schema=mmd_web_payment_proof_v1; evidence_sha256=${hash}` } };
+  const precheck = await inspectPaymentProof(env, probe);
+  const route = paymentProofTelegramRoute(env, {}, "");
+  const reviewUrl = paymentProofReviewUrl(proof.fields.proof_id);
+  const text = [precheck.status === "duplicate" ? "⚠️ รับหลักฐานซ้ำจากหน้า Payment · อย่านับยอดรับซ้ำ" : "⚠️ Payment นี้มีหลักฐานเดิมอยู่แล้ว · ยังไม่ยืนยันว่าภาพใหม่เป็นธุรกรรมซ้ำ",
+    `เปิดตรวจและยืนยันเงินเข้า: ${reviewUrl}`, "ตรวจภาพ/เลขธุรกรรมและเงินเข้าจริงก่อนยืนยัน · ยังไม่มีการยืนยันเงินอัตโนมัติ"].join("\n");
+  return dispatchPaymentNotification({ bucket: env.PAYMENT_SLIP_EVIDENCE, lane: "web-proof-duplicate",
+    eventKey: `${proof.fields.proof_id}:${hash}`, payload: { flow: "payment_proof", chat_id: clean(env.TELEGRAM_CHAT_ID || "-1003546439681", 120), message_thread_id: route.thread_id, text },
+    deliver: record => deliverWebDuplicateNotice(env, record.payload),
   });
 }
 
@@ -601,15 +668,19 @@ function tgHtml(value, max = 180) {
 export function canonicalWebJobContext(session = null, snapshot = {}) {
   const fields = paymentFields(session);
   const context = {
-    session_id: clean(firstValue(fields, ["session_id", "Session ID"]) || snapshot.session_id, 180) || null,
+    session_id: clean(firstValue(fields, ["session_id", "Session ID", "fldLTq2kZbyRv22IA"]) || snapshot.session_id, 180) || null,
     job_id: clean(firstValue(fields, ["job_id", "Job ID"]), 180) || null,
-    client_name: clean(firstValue(fields, ["client_name", "Client Name"]), 180) || clean(snapshot.payer_name, 180) || null,
-    model_name: clean(firstValue(fields, ["model_name", "Assigned Model", "Model"]), 180) || null,
+    client_name: clean(firstValue(fields, ["client_name", "Client Name", "fldMvnQ0BzDfHUYjT"]), 180) || clean(snapshot.payer_name, 180) || null,
+    verified_customer_name: clean(firstValue(fields, ["client_name", "Client Name", "fldMvnQ0BzDfHUYjT"]), 180) || null,
+    line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180) || null,
+    model_name: clean(firstValue(fields, ["model_name", "Assigned Model", "Model", "flddVz6eoWRHrzIQr"]), 180) || null,
     job_type: clean(firstValue(fields, ["job_type", "Session Type"]), 180) || null,
-    job_date: clean(firstValue(fields, ["job_date", "Session Date"]), 180) || null,
-    start_time: clean(firstValue(fields, ["start_time", "Start Time"]), 180) || null,
-    end_time: clean(firstValue(fields, ["end_time", "End Time"]), 180) || null,
-    location_name: clean(firstValue(fields, ["location_name", "Location", "Location (สถานที่)"]), 180) || null,
+    job_date: clean(firstValue(fields, ["job_date", "Session Date", "fldpnqoIsUMfN7y3c"]), 180) || null,
+    start_time: clean(firstValue(fields, ["start_time", "Start Time", "fldBeG0FkWwa8kgnp"]), 180) || null,
+    end_time: clean(firstValue(fields, ["end_time", "End Time", "fldiDSz0wW9Ct9I3P"]), 180) || null,
+    location_name: clean(firstValue(fields, ["location_name", "Location", "Location (สถานที่)", "fldIiRpaxoafjTkFt"]), 180) || null,
+    total_amount_thb: positive(firstValue(fields, ["amount_thb", "Total Amount", "total_amount_thb", "final_price_thb", "fldhwC79ndbnEXSZz"])),
+    deposit_due_thb: positive(firstValue(fields, ["deposit_due_thb"])) || (snapshot.payment_stage === "deposit" ? positive(snapshot.amount_thb) : null),
   };
   const exact = Boolean(context.job_id || context.session_id);
   return {
@@ -617,25 +688,6 @@ export function canonicalWebJobContext(session = null, snapshot = {}) {
     reason: exact ? "signed_payment_session" : "canonical_session_context_missing",
     ...context,
   };
-}
-
-function webJobContextCaptionLines(jobContext = {}) {
-  if (jobContext.status !== "exact") return [
-    "Job Match: <b>UNRESOLVED</b>",
-    "Action: resolve the canonical Job before Official Verify.",
-  ];
-  const when = [
-    jobContext.job_date,
-    jobContext.start_time && jobContext.end_time ? `${jobContext.start_time} → ${jobContext.end_time}` : jobContext.start_time || jobContext.end_time,
-  ].filter(Boolean).join(" · ");
-  return [
-    "Job Match: <b>EXACT</b>",
-    jobContext.client_name ? `Customer: <b>${tgHtml(jobContext.client_name)}</b>` : "",
-    jobContext.job_id ? `Job: <code>${tgHtml(jobContext.job_id)}</code>` : jobContext.session_id ? `Session: <code>${tgHtml(jobContext.session_id)}</code>` : "",
-    jobContext.model_name ? `Model: <b>${tgHtml(jobContext.model_name)}</b>` : "",
-    when ? `When: ${tgHtml(when, 300)}` : "",
-    jobContext.location_name ? `Location: ${tgHtml(jobContext.location_name)}` : "",
-  ].filter(Boolean);
 }
 
 export function canonicalProofRecordFields({ proofId, note, snapshot = {}, paymentRef, links = {} } = {}) {
@@ -653,7 +705,25 @@ export function canonicalProofRecordFields({ proofId, note, snapshot = {}, payme
   });
 }
 
-async function buildProofFields(env, form, payment, paymentRef, file, session = null) {
+async function webPaymentOpsIdentity(env, snapshot, session, links) {
+  const context = canonicalWebJobContext(session, snapshot);
+  const details = paymentProductOpsDetails(snapshot, context);
+  if (!details || links.client.length !== 1 || !airtableReady(env)) return context;
+  if (details.customer_name && details.line_display_name) return context;
+
+  const table = clean(env.AIRTABLE_TABLE_CLIENTS_ID || env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS");
+  const url = `${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(table)}/${encodeURIComponent(links.client[0])}`;
+  const client = await airtableFetch(env, url, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+  if (client?.id !== links.client[0]) return context;
+  const fields = paymentFields(client);
+  return {
+    ...context,
+    verified_customer_name: details.customer_name || clean(firstValue(fields, ["Client Name", "client_name"]), 180) || null,
+    line_display_name: details.line_display_name || clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180) || null,
+  };
+}
+
+async function buildProofFields(env, form, payment, paymentRef, file, session = null, imageIdentity = "") {
   const snapshot = paymentSnapshot(payment, form);
   const links = canonicalProofLinks(payment, session);
   if (!snapshot.amount_thb) {
@@ -661,18 +731,21 @@ async function buildProofFields(env, form, payment, paymentRef, file, session = 
     error.status = 409;
     throw error;
   }
-  const proofId = `webproof_${(await sha256Hex(paymentRef)).slice(0, 24)}`;
+  const proofId = `webproof_${(await sha256Hex(imageIdentity ? `${paymentRef}:${imageIdentity}` : paymentRef)).slice(0, 24)}`;
   const lane = paymentProofLane(snapshot);
   const storage = await storeEvidence(env, file, proofId, paymentRef, snapshot);
+  const jobContext = await webPaymentOpsIdentity(env, snapshot, session, links);
+  const productDetails = paymentProductOpsDetails(snapshot, jobContext);
   const note = [
     lane === "mmd_shop" ? "schema=mmd_shop_payment_proof_v1" : "schema=mmd_web_payment_proof_v1",
     `payment_lane=${lane}`,
     "evidence_only=true",
     "official_verification_required=true",
+    productDetails ? `payment_product_details=${encodeURIComponent(JSON.stringify(productDetails))}` : "",
+    customerSelectedMethod(form) ? `customer_selected_method=${customerSelectedMethod(form)}` : "",
     storage.key ? `r2_key=${storage.key}` : "",
     storage.sha256 ? `evidence_sha256=${storage.sha256}` : "",
   ].filter(Boolean).join("; ");
-  const jobContext = canonicalWebJobContext(session, snapshot);
   return {
     proofId,
     storage,
@@ -714,6 +787,9 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
   const source = code(form.get("source_page") || "");
   let authenticatedWeb = false;
   let authenticatedSession = "";
+  let finalCheckoutClaims = null;
+  let fullCheckoutClaims = null;
+  let originalDepositCheckout = false;
   const failAfterAuth = async (error, status) => {
     if (authenticatedWeb) {
       await notifyTelegramSlipFailure(env, {
@@ -748,29 +824,58 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       const claimStage = code(claims?.payment_type);
       const formSession = clean(form.get("session_id"), 220);
       const formStage = code(form.get("payment_stage") || form.get("payment_type"));
-      if (claimRef !== paymentRef) {
+      const finalCheckout = claimRef !== paymentRef && claimStage === "deposit" && formStage === "final"
+        && formSession === claimSession && Boolean(claimSession)
+        && paymentRef === await stablePaymentRef(claimSession, "final");
+      const fullCheckout = claimRef === paymentRef && claimStage === "deposit" && formStage === "full"
+        && formSession === claimSession && Boolean(claimSession);
+      if (claimRef !== paymentRef && !finalCheckout) {
         return await failAfterAuth("confirmation_payment_ref_mismatch", 409);
       }
       if (formSession && claimSession && formSession !== claimSession) {
         return await failAfterAuth("confirmation_session_mismatch", 409);
       }
-      if (formStage && claimStage && formStage !== claimStage) {
+      if (formStage && claimStage && formStage !== claimStage && !finalCheckout && !fullCheckout) {
         return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
       }
+      if (finalCheckout) finalCheckoutClaims = claims;
+      if (fullCheckout) fullCheckoutClaims = claims;
+      originalDepositCheckout = claimStage === "deposit" && claimRef === paymentRef && !fullCheckout;
     }
 
     return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, paymentRef, async () => {
-      const existing = await findProof(env, paymentRef);
+      const currentFinalPayment = finalCheckoutClaims
+        ? await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef) : null;
+      let currentFullPayment = null;
+      if (fullCheckoutClaims) {
+        try {
+          currentFullPayment = await readOriginalCheckoutFullPayment(env, fullCheckoutClaims, paymentRef);
+        } catch {
+          return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
+        }
+      }
+      const initialPayment = originalDepositCheckout ? await findPayment(env, paymentRef) : null;
+      if (paymentSnapshot(initialPayment).persisted_payment_stage === "full") {
+        return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
+      }
+      const currentCheckoutPayment = currentFinalPayment || currentFullPayment || initialPayment;
+      const file = fileFromForm(form);
+      if (file && file.size > MAX_FILE_BYTES) return failAfterAuth("slip_file_too_large", 413);
+      const imageHash = file ? bytesToHex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())) : "";
+      const priorProofs = airtableReady(env) ? await findProofsForUpload(env, paymentRef) : [];
+      const existing = imageHash ? priorProofs.find(proof => paymentProofIdentity(proof).hash === imageHash) : priorProofs[0];
       if (existing) {
         const proof = proofSnapshot(existing);
+        const liffProofSync = await syncLiffProofProjection(env, existing);
+        await dispatchWebDuplicateNotice(env, existing, fileFromForm(form)).catch(() => null);
         let notification = null;
         if (existing.fields?.channel === "web_pay" && !/telegram_delivered=true/.test(existing.fields?.note || "")) {
-          const payment = await findPayment(env, paymentRef);
+          const payment = currentCheckoutPayment || await findPayment(env, paymentRef);
           if (payment) {
             const snapshot = paymentSnapshot(payment);
             const session = await findSession(env, snapshot.session_id);
             notification = await dispatchWebProofNotification(env, existing, {
-              snapshot, sourcePage: source, jobContext: canonicalWebJobContext(session, snapshot),
+              snapshot, sourcePage: source, jobContext: await webPaymentOpsIdentity(env, snapshot, session, canonicalProofLinks(payment, session)),
             }).catch(() => ({ status: "manual_review", queued: false }));
           }
         }
@@ -784,6 +889,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
           evidence_submitted: true,
           payment_ref: paymentRef,
           proof_id: proof.proof_id || null,
+          liff_proof_sync: liffProofSync,
           verification_status: proof.status === "verified" ? "verified" : "pending_verification",
           payment_status: proof.status === "verified" ? "paid" : "pending",
           telegram_retry_queued: notification?.queued === true,
@@ -792,12 +898,11 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
         });
       }
 
-      const payment = await findPayment(env, paymentRef);
+      const payment = currentCheckoutPayment || await findPayment(env, paymentRef);
       if (!payment && CANONICAL_WEB_SOURCES.has(source)) {
         return await failAfterAuth("canonical_payment_not_found", 409);
       }
 
-      const file = fileFromForm(form);
       if (CANONICAL_WEB_SOURCES.has(source) && !file) {
         return await failAfterAuth("payment_proof_file_required", 400);
       }
@@ -806,12 +911,15 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       if (payment) {
         const snapshot = paymentSnapshot(payment, form);
         const session = await findSession(env, snapshot.session_id);
-        proofBundle = await buildProofFields(env, form, payment, paymentRef, file, session);
+        proofBundle = await buildProofFields(env, form, payment, paymentRef, file, session, priorProofs.length ? imageHash : "");
       }
 
       const downstreamHeaders = new Headers(request.headers);
       downstreamHeaders.set("x-mmd-unified-slip-evidence", "1");
-      const downstreamResponse = await downstream(new Request(request, { headers: downstreamHeaders }));
+      const downstreamRequest = new Request(request, { headers: downstreamHeaders });
+      const downstreamResponse = authenticatedWeb
+        ? await withCanonicalProofRequest(downstreamRequest, downstream)
+        : await downstream(downstreamRequest);
       if (!downstreamResponse.ok) {
         await notifyTelegramSlipFailure(env, {
           paymentRef, sessionId: authenticatedSession || proofBundle?.snapshot?.session_id || "",
@@ -830,10 +938,19 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
 
       if (!proofBundle) return downstreamResponse;
       const created = await createProof(env, proofBundle.fields);
+      const liffProofSync = proofBundle.snapshot.payment_stage === "membership"
+        ? await syncLiffProofProjection(env, { ...created, fields: proofBundle.fields })
+        : { status: "not_applicable" };
+      const precheck = await withinDeadline(
+        inspectPaymentProof(env, { ...created, fields: proofBundle.fields }),
+        PROOF_PRECHECK_DEADLINE_MS,
+        () => unavailableProofPrecheck(proofBundle.proofId),
+      );
       const delivery = await dispatchWebProofNotification(env, { ...created, fields: proofBundle.fields }, {
         snapshot: proofBundle.snapshot,
         sourcePage: source,
         jobContext: proofBundle.jobContext,
+        precheck,
       }).catch(() => ({ delivered: false, queued: false, status: "manual_review" }));
       const telegram = delivery.result || {};
       if (authenticatedWeb && delivery.delivered !== true) {
@@ -850,6 +967,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
         ...downstreamData,
         proof_id: proofBundle.proofId,
         proof_record_id: created?.id || null,
+        liff_proof_sync: liffProofSync,
         evidence_submitted: true,
         already_submitted: false,
         duplicate: false,
@@ -915,6 +1033,19 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
     if (!payment) return response;
     const snapshot = paymentSnapshot(payment);
     const status = unifiedStatus(payment, proof);
+    const notes = firstValue(paymentFields(payment), ["Notes", "notes", "fldjsZIKoJPawlb2u"]);
+    if (status !== "paid"
+      && snapshot.session_id === clean(claims.session_id, 220)
+      && isPrivateLiffSignupPayment({
+        sessionId: snapshot.session_id, stage: snapshot.payment_stage, packageCode: snapshot.package_code, notes,
+      })
+      && hasLegacyLiffSignupRenewalAmount(snapshot.package_code, snapshot.amount_thb)) {
+      // Keep the immutable reference and any proof available to reconciliation;
+      // do not display transfer instructions for the superseded amount.
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      return json({ ok: false, error: "liff_signup_legacy_amount_requires_review", authority: "payments-worker" }, 409, Object.fromEntries(headers));
+    }
     const verificationStatus = status === "paid" ? "verified" : status;
     return rebuildJson(response, {
       ...data,

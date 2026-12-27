@@ -61,12 +61,20 @@ const post = (url,body,headers={}) => new Request(url,{method:"POST",headers:{"C
 const lineRequest = (origin="https://mmdbkk.com") => post(origin+"/v1/partner/line/exchange",{id_token:"fixture-id-token"},{Origin:origin});
 const callback = (body={},host="partners-worker.internal") => post("https://"+host+"/__internal/partner-job-confirm",{session_record_id:SESSION_ID,telegram_user_id:"123456789",action:"confirm",...body},{"x-mmd-service-binding":"telegram-worker"});
 
-test("LINE exchange uses the approved existing identity and opens the native MMD dashboard", async t => {
+test("LINE exchange uses the approved existing identity and opens the canonical MY PARTNER dashboard", async t => {
   const f=await fixture(t);const response=await worker.fetch(lineRequest(),f.env,{});const body=await response.json();
   assert.equal(response.status,200);assert.equal(response.headers.get("Cache-Control"),"no-store");
-  const target=new URL(body.dashboard_url);assert.equal(target.origin,"https://www.mmdbkk.com");assert.equal(target.pathname,"/partner/dashboard");assert.ok(target.searchParams.get("t"));
+  const target=new URL(body.dashboard_url);assert.equal(target.origin,"https://mmdbkk.com");assert.equal(target.pathname,"/partner/dashboard");assert.ok(target.searchParams.get("t"));
   assert.equal(f.writes.length,1);assert.equal(f.writes[0].table,"Partners");assert.equal(f.writes[0].id,PARTNER_ID);assert.deepEqual(Object.keys(f.writes[0].fields),[F.hash]);
   assert.equal(JSON.stringify(f.writes).includes(target.searchParams.get("t")),false);
+  const verify = new URL("https://www.mmdbkk.com/v1/partner/verify");
+  verify.searchParams.set("t", target.searchParams.get("t"));
+  const verified = await worker.fetch(new Request(verify, { headers: { Origin: target.origin } }), {
+    ...f.env, ALLOWED_ORIGINS: f.env.ALLOWED_ORIGINS + "," + target.origin,
+  }, {});
+  assert.equal(verified.status, 200);
+  assert.equal(verified.headers.get("Access-Control-Allow-Origin"), target.origin);
+  assert.equal(f.writes.length, 1);
 });
 
 for (const scenario of ["ambiguous","unapproved","inactive","wrong_link","expired_line","wrong_issuer"]) {
@@ -93,10 +101,10 @@ test("legacy entry and HEAD requests stay private and route under the configured
 test("LINE browser entry initializes once, uses no-referrer, and rejects foreign dashboard redirects",async()=>{
   const response=await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard/partner-login"),{},{});
   const html=await response.text();const script=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
-  for(const target of ["https://www.mmdbkk.com/partner/dashboard?t=fixture","https://example.com/partner/dashboard?t=fixture"]){
+  for(const target of ["https://sigil-partner-dashboard.pages.dev/?t=fixture","https://mmdbkk.com/partner/dashboard?t=fixture","https://example.com/partner/dashboard?t=fixture"]){
     const button={},state={};let initialized=0,replaced=null;
-    const context={URL,document:{getElementById:id=>id==="go"?button:state},liff:{init:async()=>{initialized++;},isLoggedIn:()=>true,getIDToken:()=>"fixture-id-token"},fetch:async(path,options)=>{assert.equal(path,"/v1/partner/line/exchange");assert.equal(options.referrerPolicy,"no-referrer");return Response.json({ok:true,dashboard_url:target});},location:{replace:url=>{replaced=url;}}};
-    vm.runInNewContext(script,context);await button.onclick();assert.equal(initialized,1);assert.equal(replaced,target.includes("example.com")?null:target);
+    const context={URL,window:{addEventListener(){}},document:{getElementById:id=>id==="go"?button:state},liff:{init:async()=>{initialized++;},isLoggedIn:()=>true,getIDToken:()=>"fixture-id-token"},fetch:async(path,options)=>{assert.equal(path,"/v1/partner/line/exchange");assert.equal(options.referrerPolicy,"no-referrer");return Response.json({ok:true,dashboard_url:target});},location:{replace:url=>{replaced=url;}}};
+    vm.runInNewContext(script,context);await new Promise(setImmediate);await button.onclick();assert.equal(initialized,1);assert.equal(replaced,target.startsWith("https://mmdbkk.com/partner/dashboard?")?target:null);
   }
 });
 
@@ -176,13 +184,28 @@ test("deployment preserves service credentials and never reads or writes Kendo r
   for(const host of ["mmdbkk.com","www.mmdbkk.com"])assert.ok(workflow.includes(host+"/sigil/model/dashboard/partner-login*"));
 });
 
-test("Bridge jobs are confirmed by the model: no Partner confirmation or Dashboard action",async t=>{
+test("Bridge jobs are confirmed by the Partner, who sees the model rate and the Bridge terms",async t=>{
   const f=await fixture(t);
   f.session.fields.fldfqNBNKkmQdr6Fp=JSON.stringify({contract:"partner_agreement_v1",system:"bridge",commission_percent:10});
-  assert.equal(normalizePartnerSession(f.session,true).confirmation_allowed,false);
-  assert.equal(normalizePartnerSession(f.session,true).working_system,null);
+  f.session.fields.fldEcDkF7CH9VixWM='[MMD SERVICE PRICING v1] {"version":1,"client_base_amount_thb":59000,"model_base_payout_thb":35000,"model_total_payout_thb":35000}';
+  const row=normalizePartnerSession(f.session,true);
+  assert.equal(row.confirmation_allowed,true);
+  assert.equal(row.working_system,"bridge");
+  assert.equal(row.agreement_system,"bridge");
+  assert.equal(row.bridge_commission_percent,10);
+  assert.equal(row.model_rate_thb,35000);
+  assert.equal(JSON.stringify(row).includes("59000"),false);
+  assert.equal(normalizePartnerSession(f.session,false).confirmation_allowed,false);
   const r=await worker.fetch(post("https://www.mmdbkk.com/v1/partner/jobs/action?t="+encodeURIComponent(f.token),{session_record_id:SESSION_ID,action:"confirm"}),f.env,{});
-  assert.equal(r.status,409);assert.equal((await r.json()).error.code,"model_confirms_this_job");assert.equal(f.writes.length,0);
+  assert.equal(r.status,200);assert.equal((await r.json()).status,"confirmed");
+  assert.equal(f.session.fields[F.confirmation],"confirmed");
+});
+
+test("a job with no Partner agreement cannot be confirmed from the Dashboard",async t=>{
+  const f=await fixture(t);
+  f.session.fields.fldfqNBNKkmQdr6Fp=JSON.stringify({contract:"partner_agreement_v1",system:"referral"});
+  const r=await worker.fetch(post("https://www.mmdbkk.com/v1/partner/jobs/action?t="+encodeURIComponent(f.token),{session_record_id:SESSION_ID,action:"confirm"}),f.env,{});
+  assert.equal(r.status,409);assert.equal((await r.json()).error.code,"partner_agreement_missing");assert.equal(f.writes.length,0);
 });
 
 test("Profit Share projection shows real figures only from the locked settlement snapshot",async t=>{

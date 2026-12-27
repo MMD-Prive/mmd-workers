@@ -79,23 +79,69 @@ async function airtablePatch(env, clientId, fields) {
   return response.json();
 }
 
-async function readLineProfile(env, lineUserId) {
-  const token = clean(env.LINE_CHANNEL_ACCESS_TOKEN, 10000);
-  if (!token) return { ok: false, error: "line_profile_sync_unavailable" };
-  const response = await fetch(
-    `https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`,
-    {
+function lineProfileTokens(env) {
+  // A LINE user id only resolves with the token of the OA/provider it belongs to,
+  // so try the primary OA first and then the optional second OA.
+  return [env.LINE_CHANNEL_ACCESS_TOKEN, env.LINE_CHANNEL_ACCESS_TOKEN_SECONDARY]
+    .map((value) => clean(value, 10000))
+    .filter(Boolean);
+}
+
+async function readLineProfileViaChatWorker(env, lineUserId) {
+  const binding = env.MEMBER_DASHBOARD_CHAT_WORKER;
+  const internalToken = clean(env.INTERNAL_TOKEN, 5000);
+  if (!binding?.fetch || !internalToken) return null;
+  try {
+    const response = await binding.fetch("https://member-dashboard-chat-worker.local/__internal/line/profile", {
+      method: "POST",
       headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
+        "content-type": "application/json",
+        authorization: `Bearer ${internalToken}`,
+        "x-mmd-internal-call": "true",
+        "x-mmd-service-binding": "admin-worker",
       },
-    },
-  );
-  if (!response.ok) return { ok: false, error: `line_profile_http_${response.status}` };
-  const body = await response.json().catch(() => ({}));
-  const pictureUrl = clean(body?.pictureUrl, 3000);
-  if (!/^https:\/\//i.test(pictureUrl)) return { ok: false, error: "line_profile_picture_missing" };
-  return { ok: true, pictureUrl };
+      body: JSON.stringify({ line_user_id: lineUserId }),
+    });
+    const data = await response.json().catch(() => null);
+    if (data?.ok && /^https:\/\//i.test(clean(data.picture_url, 3000))) {
+      return { ok: true, pictureUrl: clean(data.picture_url, 3000) };
+    }
+    return { ok: false, error: clean(data?.error, 120) || `chat_worker_http_${response.status}` };
+  } catch {
+    return null;
+  }
+}
+
+async function readLineProfile(env, lineUserId) {
+  // Preferred: the chat-worker owns the OA token. Fall back to a local token if present.
+  const viaChatWorker = await readLineProfileViaChatWorker(env, lineUserId);
+  if (viaChatWorker?.ok) return viaChatWorker;
+  const tokens = lineProfileTokens(env);
+  if (!tokens.length) return viaChatWorker || { ok: false, error: "line_profile_sync_unavailable" };
+  let lastError = "line_profile_picture_missing";
+  for (const token of tokens) {
+    const response = await fetch(
+      `https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+      },
+    );
+    if (!response.ok) {
+      lastError = `line_profile_http_${response.status}`;
+      continue;
+    }
+    const body = await response.json().catch(() => ({}));
+    const pictureUrl = clean(body?.pictureUrl, 3000);
+    if (!/^https:\/\//i.test(pictureUrl)) {
+      lastError = "line_profile_picture_missing";
+      continue;
+    }
+    return { ok: true, pictureUrl };
+  }
+  return { ok: false, error: lastError };
 }
 
 async function sha256Token(value) {

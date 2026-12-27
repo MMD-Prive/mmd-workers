@@ -1,0 +1,86 @@
+{
+  "schema": "mmd.exact-live-admin-insertions.v1",
+  "baseline_version": "1ec0e471-52f6-401c-964e-e497ea847be8",
+  "main_module": "worker.js",
+  "baseline_sha256": "f11b56ef23a70c465776fdc328142b02f1b36c82ee3943eca99b1ee8605dd6ee",
+  "candidate_sha256": "80e99b6604d7801522dbea9bea92ac8b71639809953219bcb84d06461ac693be",
+  "baseline_bytes": 7098364,
+  "candidate_bytes": 7100873,
+  "offset_contract": "All offsets address the unmodified baseline. Apply in descending order. js_utf16_offset is a JavaScript string slice offset; utf8_byte_offset addresses encoded bytes.",
+  "insertions": [
+    {
+      "label": "approved-lane-validator",
+      "source_path": "shared/model-work-lane.mjs",
+      "js_utf16_offset": 1318615,
+      "utf8_byte_offset": 1319149,
+      "before_context": ".stringify(publicJob)}`, cleanNote].filter(Boolean).join(\"\\n\").slice(0, 4e3);\n}\n",
+      "after_context": "async function createAdminJob(env, body) {\n  let servicePricing, customerDiscoun",
+      "insert_text": "// ../source/shared/model-work-lane.mjs (approved Admin validator only)\nconst MODEL_WORK_LANES = Object.freeze([\"public_model\", \"private_model\", \"needs_review\"]);\nfunction validateModelWorkLane(value) {\n  if (value === void 0 || value === null || value === \"\") return void 0;\n  if (typeof value !== \"string\" || !MODEL_WORK_LANES.includes(value)) {\n    throw Object.assign(new Error(\"model_work_lane_invalid\"), { code: \"model_work_lane_invalid\", status: 400 });\n  }\n  return value;\n}\n__name(validateModelWorkLane, \"validateModelWorkLane\");\n\n",
+      "insert_sha256": "5a836b63d7c80ae2097c8412b31d1cc5d66c918c1bda9176961be7ab146a6258"
+    },
+    {
+      "label": "backend-lane-validation",
+      "source_path": "admin-worker/src/index.js",
+      "js_utf16_offset": 1319006,
+      "utf8_byte_offset": 1319540,
+      "before_context": "w new CreateSessionAccessError(error2.code, error2.message, error2.status);\n  }\n",
+      "after_context": "  const work = body?.work || {};\n  const model = body?.model || {};\n  const jobD",
+      "insert_text": "  let modelWorkLane;\n  try { modelWorkLane = validateModelWorkLane(body.model_work_lane); }\n  catch (error) { throw new CreateSessionAccessError(error.code, error.message, error.status); }\n",
+      "insert_sha256": "af6de7c6eee51ee02e5595ab0e19a6203bbc669820c344ef7ffcfff3f32b2769"
+    },
+    {
+      "label": "issuer-payload-lane",
+      "source_path": "admin-worker/src/index.js",
+      "js_utf16_offset": 1326121,
+      "utf8_byte_offset": 1326655,
+      "before_context": "firm/job-model\", webBase);\n  const payload = {\n    client_name,\n    model_name,\n",
+      "after_context": "    job_type,\n    job_date,\n    start_time,\n    end_time,\n    location_name,\n   ",
+      "insert_text": "    model_work_lane: modelWorkLane,\n",
+      "insert_sha256": "529a080f0b868dc6222b2ec7d0d916bc15cec0daa21d195e726edc5edf62d33a"
+    },
+    {
+      "label": "price-step-selector",
+      "source_path": "admin-worker/src/create-job-worker-page.js",
+      "js_utf16_offset": 6839689,
+      "utf8_byte_offset": 6869858,
+      "before_context": "u0E32\\u0E23\\u0E15\\u0E31\\u0E14\\u0E2A\\u0E34\\u0E19\\u0E43\\u0E08</p><div class=\"grid\"",
+      "after_context": "><div><label for=\"amount\">\\u0E22\\u0E2D\\u0E14\\u0E1A\\u0E23\\u0E34\\u0E01\\u0E32\\u0E23",
+      "insert_text": "><div class=\"full\"><label for=\"modelWorkLane\">\\u0E23\\u0E39\\u0E1B\\u0E41\\u0E1A\\u0E1A\\u0E04\\u0E48\\u0E32\\u0E15\\u0E2D\\u0E1A\\u0E41\\u0E17\\u0E19\\u0E42\\u0E21\\u0E40\\u0E14\\u0E25 *</label><select id=\"modelWorkLane\" required><option value=\"\">\\u0E40\\u0E25\\u0E37\\u0E2D\\u0E01\\u0E23\\u0E39\\u0E1B\\u0E41\\u0E1A\\u0E1A\\u0E04\\u0E48\\u0E32\\u0E15\\u0E2D\\u0E1A\\u0E41\\u0E17\\u0E19</option><option value=\"public_model\">Public Money \\xB7 \\u0E40\\u0E07\\u0E37\\u0E48\\u0E2D\\u0E19\\u0E44\\u0E02\\u0E07\\u0E32\\u0E19 Public</option><option value=\"private_model\">Private Money \\xB7 \\u0E23\\u0E32\\u0E04\\u0E32\\u0E40\\u0E09\\u0E1E\\u0E32\\u0E30\\u0E07\\u0E32\\u0E19</option></select><p class=\"hint\">\\u0E40\\u0E25\\u0E37\\u0E2D\\u0E01\\u0E15\\u0E32\\u0E21\\u0E02\\u0E49\\u0E2D\\u0E15\\u0E01\\u0E25\\u0E07\\u0E02\\u0E2D\\u0E07\\u0E07\\u0E32\\u0E19 \\u0E41\\u0E22\\u0E01\\u0E08\\u0E32\\u0E01\\u0E01\\u0E32\\u0E23\\u0E40\\u0E1B\\u0E34\\u0E14\\u0E40\\u0E1C\\u0E22\\u0E42\\u0E1B\\u0E23\\u0E44\\u0E1F\\u0E25\\u0E4C\\u0E41\\u0E25\\u0E30\\u0E04\\u0E27\\u0E32\\u0E21\\u0E25\\u0E31\\u0E1A\\u0E02\\u0E2D\\u0E07\\u0E07\\u0E32\\u0E19</p></div",
+      "insert_sha256": "b0e4cec150a58f6f8eeb0373d35e05248ce8eac4e117ebcf5548a350d4eb9c31"
+    },
+    {
+      "label": "price-step-required-validation",
+      "source_path": "admin-worker/src/create-job-worker-page.js",
+      "js_utf16_offset": 6873506,
+      "utf8_byte_offset": 6903675,
+      "before_context": "32\\u0E22\\u0E42\\u0E21\\u0E40\\u0E14\\u0E25'}}\nfunction validatePrice(){let error='';",
+      "after_context": "if(!Number.isInteger(Number($('amount').value))||!(Number($('amount').value)>0))",
+      "insert_text": "if(!['public_model','private_model'].includes($('modelWorkLane').value))error='\\u0E40\\u0E25\\u0E37\\u0E2D\\u0E01\\u0E23\\u0E39\\u0E1B\\u0E41\\u0E1A\\u0E1A\\u0E04\\u0E48\\u0E32\\u0E15\\u0E2D\\u0E1A\\u0E41\\u0E17\\u0E19\\u0E42\\u0E21\\u0E40\\u0E14\\u0E25\\u0E15\\u0E32\\u0E21\\u0E02\\u0E49\\u0E2D\\u0E15\\u0E01\\u0E25\\u0E07\\u0E02\\u0E2D\\u0E07\\u0E07\\u0E32\\u0E19';else ",
+      "insert_sha256": "8d7287c427d44e0b117bc2a91267e8237cf34a212bb24f23a0737d41e62e5d42"
+    },
+    {
+      "label": "browser-payload-lane",
+      "source_path": "admin-worker/src/create-job-worker-page.js",
+      "js_utf16_offset": 6879076,
+      "utf8_byte_offset": 6909245,
+      "before_context": "s);const paymentType=terms?.deposit_amount_thb===0?'full':'deposit';const base={",
+      "after_context": "job_date:date,start_time:time,end_time:end,location_name:$('location').value.tri",
+      "insert_text": "model_work_lane:$('modelWorkLane').value,",
+      "insert_sha256": "1b549b24b4aef8b5b7bb96b4eef50a1a032ae71f4a15350df4afbf6c82c7bb79"
+    },
+    {
+      "label": "review-lane",
+      "source_path": "admin-worker/src/create-job-worker-page.js",
+      "js_utf16_offset": 6893874,
+      "utf8_byte_offset": 6924043,
+      "before_context": ".map(x=>x==='other'?$('otherName').value.trim():x.toUpperCase()).join(', '))]:[]",
+      "after_context": "),summaryRow('\\u0E40\\u0E23\\u0E17\\u0E10\\u0E32\\u0E19\\u0E1A\\u0E23\\u0E34\\u0E01\\u0E32",
+      "insert_text": "),summaryRow('\\u0E23\\u0E39\\u0E1B\\u0E41\\u0E1A\\u0E1A\\u0E04\\u0E48\\u0E32\\u0E15\\u0E2D\\u0E1A\\u0E41\\u0E17\\u0E19\\u0E42\\u0E21\\u0E40\\u0E14\\u0E25',p.model_work_lane==='private_model'?'Private Money \\xB7 \\u0E23\\u0E32\\u0E04\\u0E32\\u0E40\\u0E09\\u0E1E\\u0E32\\u0E30\\u0E07\\u0E32\\u0E19':'Public Money \\xB7 \\u0E40\\u0E07\\u0E37\\u0E48\\u0E2D\\u0E19\\u0E44\\u0E02\\u0E07\\u0E32\\u0E19 Public'",
+      "insert_sha256": "a3bae846f298f32dd6848929fab9bc8234b54314c1455ad7a6b677e04920c0a3"
+    }
+  ],
+  "reverse_proof": {
+    "all_original_bytes_preserved": true,
+    "reconstructed_baseline_sha256": "f11b56ef23a70c465776fdc328142b02f1b36c82ee3943eca99b1ee8605dd6ee"
+  }
+}

@@ -1,8 +1,12 @@
+import { modelVisibilityAllowsMember } from "./model-discovery-viewer.js";
+import { PROFILE_DEPOSIT_LANE, bookingLanePin, currentProfileLane, profileDepositFields, profileDepositMatches, profileMediaConsent, profileClipAvailable, profileModelAllowsAutomaticPrivate, profileBookingMember, profileMediaBinding } from "./private-preview.js";
 import { readMemberAppSession } from "./member-app-api.js";
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
 import { resolveModelSalesOffer } from "../../shared/model-sales-control-v1.mjs";
-import { assertPrivateObject } from "../../shared/private-media.mjs";
+import { assertPrivateObject, privateBucket } from "../../shared/private-media.mjs";
 
+const PROFILE_MEDIA = "/api/member/app/profile-media";
+const PROFILE_MEDIA_ID = /^media_(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 const PREFIX = "/api/member/app/private-teaser/";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_CLIENTS = "tblVv58TCbwh5j1fS";
@@ -13,6 +17,91 @@ const DEFAULT_MODELS_TABLE = "tblI4B0bI446vp9GX";
 const MODELS_WORKING_NAME_FIELD = "fldShiT60bmCxFxRu";
 const TEASER_GRANT_TTL_MS = 15 * 60 * 1000;
 const MAX_TEASER_ASSETS_PER_KIND = 5;
+
+export function isProfileMediaRequest(input) {
+  return new URL(input instanceof Request ? input.url : String(input)).pathname === PROFILE_MEDIA;
+}
+
+export async function handleProfileMedia(request, env) {
+  if (!["GET","HEAD"].includes(request.method)) return json({ok:false},405,{allow:"GET, HEAD"});
+  const identity = await readMemberAppSession(request,env);
+  if (!identity?.lineUserId || !identity.memberExists || !identity.memberId || identity.readGraceOnly) return json({ok:false,error:{code:"MEMBER_SESSION_REQUIRED"}},401);
+  const url = new URL(request.url);
+  const modelId = url.searchParams.get("model_id") || "";
+  const mediaId = url.searchParams.get("media") || "";
+  if (!profileBookingMember(identity)) return json({ok:false},403);
+  if (url.searchParams.getAll("model_id").length!==1 || url.searchParams.getAll("media").length>1) return json({ok:false},400);
+  if (!/^rec[a-z0-9]{14}$/i.test(modelId) || (mediaId && !PROFILE_MEDIA_ID.test(mediaId))) return json({ok:false},400);
+  const audienceField = env.PROFILE_MEDIA_AUDIENCE_FIELD;
+  if (!audienceField) return json({ok:false,error:{code:"PROFILE_MEDIA_POLICY_UNCONFIGURED"}},503);
+  try {
+    // The member and the model must pass the same server-side offer and
+    // entitlement checks used by the member discovery viewer.
+    if (!await modelVisibilityAllowsMember(env, identity, modelId)) return json({ok:false},404);
+    const context = await resolveTeaserContext(env,identity.lineUserId,modelId,"companion");
+    if (!context.ok) return json({ok:false},404);
+    const table = env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA;
+    const filter = `FIND('${formula(modelId)}',ARRAYJOIN({Model}))`;
+    const readRows = () => list(env,table,mediaId ? `AND(${filter},{media_id}='${formula(mediaId)}')` : filter,100,true);
+    const visibleRows = records => records.filter(({fields:f}) => PROFILE_MEDIA_ID.test(f?.media_id)
+      && records.filter(row => row.fields?.media_id===f.media_id).length===1
+      && (!mediaId || f.media_id === mediaId) && f?.[audienceField] === "members_only"
+      && f.public_safe === false && f.private_safe === true && f.review_status === "approved"
+      && links(f.Model).length === 1 && links(f.Model)[0] === modelId
+      && f.r2_bucket === "mmd-private-model-media" && ["private_gallery","flash_preview"].includes(f.media_type)
+      && /^(?:image\/(?:jpeg|png|webp)|video\/mp4)$/.test(f.file_type));
+    // The QA entrypoint supplies both checks. Preserve standalone member policy outside QA.
+    const currentMember=async()=>{
+      if (!env.PROFILE_CURRENT_WORK_LANE && !env.PROFILE_MODEL_ALLOWED) return true;
+      return Boolean(await currentProfileLane(env));
+    };
+    const approved=visibleRows(await readRows());
+    if (!mediaId) {
+      const media = approved.map(({fields}) => ({
+        media_id:fields.media_id, kind:fields.file_type === "video/mp4" ? "clip" : "photo",
+      }));
+      if (!await currentMember()) return json({ok:false},403);
+      return json({ok:true,media});
+    }
+    if (approved.length !== 1) return json({ok:false},404);
+    const asset = await assertPrivateObject(env,approved[0],true);
+    const headers = noStore({"content-type":asset.contentType,"x-content-type-options":"nosniff",
+      "content-disposition":"inline","accept-ranges":"bytes","content-length":String(asset.size)});
+    if (request.method === "HEAD") return await currentMember() ? new Response(null,{headers}) : json({ok:false},403);
+    const requested = request.headers.get("range");
+    let range;
+    if (requested) {
+      const pieces = /^bytes=(\d*)-(\d*)$/.exec(requested);
+      const start = pieces?.[1] ? Number(pieces[1]) : Math.max(0,asset.size - Number(pieces?.[2] || 0));
+      const end = pieces?.[1] && pieces[2] ? Math.min(asset.size-1,Number(pieces[2])) : asset.size-1;
+      if (!pieces || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= asset.size) {
+        return new Response(null,{status:416,headers:noStore({"content-range":`bytes */${asset.size}`})});
+      }
+      range = {offset:start,length:end-start+1};
+      headers["content-range"] = `bytes ${start}-${end}/${asset.size}`;
+      headers["content-length"] = String(range.length);
+    }
+    const object = await privateBucket(env).get(asset.key,range ? {range} : undefined);
+    // Re-read the consent and session after fetching the object, including range requests.
+    const fresh=await readMemberAppSession(request,env);
+    const latest=visibleRows(await readRows());
+    if (!object?.body || object.customMetadata?.sha256!==asset.sha256 ||
+        object.customMetadata?.model_record_id!==modelId || object.customMetadata?.media_id!==mediaId ||
+        latest.length!==1 || latest[0].id!==approved[0].id ||
+        latest[0].fields.private_original_key!==asset.key || latest[0].fields.file_size_bytes!==asset.size ||
+        latest[0].fields.file_type!==asset.contentType ||
+        !profileBookingMember(fresh)||fresh.memberId!==identity.memberId||fresh.lineUserId!==identity.lineUserId||
+        !await modelVisibilityAllowsMember(env,fresh,modelId) ||
+        (env.PROFILE_MODEL_ALLOWED && await env.PROFILE_MODEL_ALLOWED(modelId)!==true) ||
+        !await currentMember()) {
+      await object?.body?.cancel?.();
+      return json({ok:false},404);
+    }
+    return new Response(object.body,{status:range ? 206 : 200,headers});
+  } catch {
+    return json({ok:false,error:{code:"PROFILE_MEDIA_UNAVAILABLE"}},503);
+  }
+}
 
 export function isPrivateTeaserRequest(input) {
   const path = new URL(input instanceof Request ? input.url : String(input)).pathname.replace(/\/+$/, "");
@@ -44,7 +133,14 @@ export async function handlePrivateTeaser(request, env = {}) {
   try {
     // A customer-facing page has a safe display slug, never an Airtable record id.
     const modelId = suppliedModelId || await resolvePublicModelSlug(env, modelSlug);
-    if (!modelId) return json({ ok:true, availability:{ eligible:false, reason:"MODEL_UNAVAILABLE" } });
+    if (!modelId || !await modelVisibilityAllowsMember(env, identity, modelId)) {
+      return json({ ok:true, availability:{ eligible:false, reason:"MODEL_UNAVAILABLE" } });
+    }
+    if (input?.purpose === PROFILE_DEPOSIT_LANE) {
+      if (!profileBookingMember(identity)) return json({ok:false,error:{code:"ACTIVE_MEMBER_REQUIRED"}},403);
+      if (env.PROFILE_BOOKING_MEDIA_ENABLED !== "true") return json({ok:false,error:{code:"PROFILE_MEDIA_DISABLED"}},423);
+      return await profileDepositAction(env,identity.lineUserId,modelId,input,expected);
+    }
     const context = await resolveTeaserContext(env, identity.lineUserId, modelId, workLane);
     if (!context.ok) return json({ ok:true, availability:{ eligible:false, reason:context.reason } });
     const kind = previewKind(input?.preview_kind || input?.kind);
@@ -80,6 +176,55 @@ export async function handlePrivateTeaser(request, env = {}) {
   }
 }
 
+async function profileDepositAction(env, lineUserId, modelId, input, method) {
+  const booking = clean(input.booking,160);
+  if (!/^[a-z0-9][a-z0-9_.:-]{0,159}$/i.test(booking) || !/^rec[a-z0-9]{14}$/i.test(modelId)) {
+    return json({ok:false,error:{code:"EXACT_BOOKING_REQUIRED"}},400);
+  }
+  const deny = () => json({ok:true,availability:{eligible:false}});
+  const clientId = await resolveClient(env,lineUserId);
+  if (!clientId) return deny();
+  const workLane = await currentProfileLane(env);
+  if (!workLane) return deny();
+  const fields = profileDepositFields(env);
+  const readReceipt = async () => {
+    const sessions = await list(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",
+      `{${fields.sessionId || "session_id"}}='${formula(booking)}'`,2,true);
+    if (sessions.length !== 1) return null;
+    const session = sessions[0];
+    const payments = await list(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",
+      `{${fields.paymentSession || "session_id"}}='${formula(booking)}'`,100,true);
+    const receipts = payments.map(payment => ({
+      modelId,workLane,bookingRef:booking,sessionRecordId:session.id,paymentRecordId:payment.id,
+      verificationRef:clean(payment.fields?.[fields.paymentOfficialRef || "official_verification_ref"],220),
+      payment,
+    })).filter(candidate => /^rec[a-z0-9]{14}$/i.test(candidate.sessionRecordId)
+      && /^rec[a-z0-9]{14}$/i.test(candidate.paymentRecordId)
+      && profileDepositMatches(candidate,clientId,session,candidate.payment,fields));
+    return receipts.length === 1 ? receipts[0] : null;
+  };
+  const receipt=await readReceipt();
+  if (!receipt || !await profileModelAllowsAutomaticPrivate(env,modelId)) return deny();
+  const kind = previewKind(input.kind);
+  if (method === "POST" && !kind) return json({ok:false,error:{code:"PREVIEW_KIND_REQUIRED"}},400);
+  let assets = await eligibleAssets(env,modelId,kind,true);
+  if (assets.some(asset => asset.kind === "private_clip") && !await profileClipAvailable(env,receipt.sessionRecordId,clientId,modelId)) {
+    assets = assets.filter(asset => asset.kind !== "private_clip");
+  }
+  if (method === "GET") {
+    if (await currentProfileLane(env) !== workLane) return deny();
+    const counts = countByKind(assets);
+    return json({ok:true,availability:{eligible:assets.length > 0,pic_count:counts.private_pic,clip_count:counts.private_clip}});
+  }
+  if (!assets.length) return deny();
+  // The reservation may have changed during the asset reads.
+  const latest=await readReceipt();
+  if (!latest || ["sessionRecordId","paymentRecordId","verificationRef"].some(k=>latest[k]!==receipt[k]) ||
+      (env.PROFILE_MODEL_ALLOWED && await env.PROFILE_MODEL_ALLOWED(modelId)!==true) ||
+      await currentProfileLane(env)!==workLane) return deny();
+  return json({ok:true,grant:await createTeaserGrant(env,{clientId,modelId,workLane,asset:assets[0],receipt})});
+}
+
 async function resolveTeaserContext(env, lineUserId, modelId, workLane) {
   const clientId = await resolveClient(env, lineUserId);
   if (!clientId) return { ok:false, reason:"CLIENT_IDENTITY_UNRESOLVED" };
@@ -106,19 +251,20 @@ async function resolveTeaserContext(env, lineUserId, modelId, workLane) {
   return { ok:true, clientId, offer };
 }
 
-async function eligibleAssets(env, modelId, requestedKind = "") {
+async function eligibleAssets(env, modelId, requestedKind = "", profile = false) {
   const filterByFormula = `FIND('${formula(modelId)}',ARRAYJOIN({Model}))`;
   const records = await list(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, filterByFormula, 100);
   const output = [];
   for (const record of records) {
     const f = record?.fields || {};
-    if (f.review_status !== "approved" || f.teaser_safe !== true || !["flash_preview", "private_gallery"].includes(f.media_type)) continue;
+    if (f.review_status !== "approved" || (profile ? !profileMediaConsent(f,env) || links(f.Model).length !== 1 || links(f.Model)[0] !== modelId : f.teaser_safe !== true || ["members_only","deposit_only"].includes(f[env.PROFILE_MEDIA_AUDIENCE_FIELD])) || !["flash_preview", "private_gallery"].includes(f.media_type)) continue;
     const kind = f.file_type === "video/mp4" ? "private_clip" : /^image\/(?:jpeg|png|webp)$/.test(String(f.file_type || "")) ? "private_pic" : "";
     if (!kind || (requestedKind && requestedKind !== kind)) continue;
     if (output.filter((entry) => entry.kind === kind).length >= MAX_TEASER_ASSETS_PER_KIND) continue;
     try {
-      const verified = await assertPrivateObject(env, record, false, kind);
-      output.push({ recordId:record.id, kind, sha256:verified.sha256 });
+      const verified = await assertPrivateObject(env, record, profile, kind);
+      const binding = profile ? await profileMediaBinding(record.id,verified.key) : "";
+      output.push({ recordId:record.id, kind, sha256:verified.sha256, binding });
     } catch {
       // A stale/modified object never becomes an availability signal.
     }
@@ -132,17 +278,19 @@ async function createTeaserGrant(env, input) {
   const grantId = `teaser_grant_${crypto.randomUUID()}`;
   const expiresAt = new Date(Date.now() + TEASER_GRANT_TTL_MS).toISOString();
   const fields = grantFields(env);
+  const receipt = input.receipt;
+  const lane = receipt ? PROFILE_DEPOSIT_LANE : "private_teaser";
   const record = await create(env, env.AIRTABLE_TABLE_PRIVATE_FLASH_PREVIEW_GRANTS || DEFAULT_GRANTS, {
     [fields.grantId]:grantId,
     [fields.client]:[input.clientId],
     [fields.model]:[input.modelId],
-    [fields.session]:[],
-    [fields.payment]:[],
+    [fields.session]:receipt ? [receipt.sessionRecordId] : [],
+    [fields.payment]:receipt ? [receipt.paymentRecordId] : [],
     [fields.mediaAsset]:[input.asset.recordId],
     [fields.grantStatus]:"active",
-    [fields.requiredGate]:"verified_prebooking_eligibility",
-    [fields.depositVerified]:false,
-    [fields.officialVerificationRef]:"",
+    [fields.requiredGate]:receipt ? lane : "verified_prebooking_eligibility",
+    [fields.depositVerified]:Boolean(receipt),
+    [fields.officialVerificationRef]:receipt?.verificationRef || "",
     [fields.durationSec]:input.asset.kind === "private_pic" ? 3 : 0,
     [fields.viewLimit]:1,
     [fields.viewCount]:0,
@@ -152,15 +300,17 @@ async function createTeaserGrant(env, input) {
     [fields.watermarkCode]:grantId.slice(-8),
     [fields.authorizedBy]:"member-pages-worker:private-teaser-v1",
     [fields.authorizedAt]:new Date().toISOString(),
-    [fields.grantNote]:"verified pre-booking teaser",
+    [fields.grantNote]:receipt ? "verified booking deposit" : "verified pre-booking teaser",
     [fields.payloadJson]:JSON.stringify({
-      access_lane:"private_teaser",
-      authorization_basis:"verified_prebooking_eligibility",
+      access_lane:lane,
+      authorization_basis:receipt ? lane : "verified_prebooking_eligibility",
       preview_kind:input.asset.kind,
       consume_on:input.asset.kind === "private_pic" ? "open" : "play_start",
       work_lane:input.workLane,
       token_storage:"sha256_hash_only",
       media_sha256:input.asset.sha256,
+      ...(receipt ? {media_binding_sha256:input.asset.binding,
+        booking_sha256:await bookingLanePin(receipt.bookingRef,receipt.workLane)} : {}),
     }),
   });
   if (!record?.id) throw failure("TEASER_GRANT_WRITE_FAILED", 503);
@@ -171,7 +321,7 @@ async function createTeaserGrant(env, input) {
     duration_sec:input.asset.kind === "private_pic" ? 3 : null,
     view_limit:1,
     consume_on:input.asset.kind === "private_pic" ? "open" : "play_start",
-    viewer_url:`/my-mmd/private-preview/view#t=${encodeURIComponent(token)}`,
+    viewer_url:`${receipt ? "/api/member/app/private-preview" : "/my-mmd/private-preview"}/view#t=${encodeURIComponent(token)}`,
   };
 }
 
@@ -216,13 +366,14 @@ async function resolvePublicModelSlug(env, slug) {
   } while (offset && seen < 500);
   return recordId(match);
 }
-async function list(env, table, filterByFormula, maxRecords) {
+async function list(env, table, filterByFormula, maxRecords, strict = false) {
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}`);
   if (filterByFormula) url.searchParams.set("filterByFormula", filterByFormula);
   url.searchParams.set("maxRecords", String(maxRecords));
   const response = await airtable(env, table, "", { url });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !Array.isArray(payload?.records)) throw failure("TEASER_REGISTRY_UNAVAILABLE", 503);
+  if (strict && (payload.offset || payload.records.length >= maxRecords)) throw failure("PROFILE_BOOKING_AMBIGUOUS",409);
   return payload.records;
 }
 async function create(env, table, fields) {

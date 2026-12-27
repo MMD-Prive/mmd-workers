@@ -255,7 +255,7 @@ test("Kenji 2.0 recognizes booking status and Aftercare without inventing protec
 
 test("payment proof routes safely without confirming funds", () => {
   const reply = buildKenjiLineReply(lineTextEvent("ส่งสลิป"));
-  assert.match(reply, /\/member\/payments/);
+  assert.match(reply, /miniapp\.line\.me\/2010862595-yT4DCEMc\/\?intent=continue_payment/);
   assert.doesNotMatch(reply, /\/confirm\/payment-proof/);
   assert.match(reply, /ไม่ต้องส่งซ้ำ/);
   assert.match(reply, /อัปเดตสถานะอย่างเป็นทางการ/);
@@ -374,7 +374,8 @@ test("canonical status webhooks make one LINE reply and zero OpenAI calls", asyn
   }
 });
 
-test("CARE BACK requires a saved Birthday Wish before the personal coupon opens", () => {
+test("September contract: CARE BACK requires a saved Birthday Wish before the personal coupon opens", (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-09-15T12:00:00+07:00"));
   const phrases = ["CARE BACK", "แคร์แบ็ก", "Birthday Wish", "CARE BACK ส่งสลิปแล้ว"];
   for (const phrase of phrases) {
     const event = lineTextEvent(phrase);
@@ -390,15 +391,16 @@ test("CARE BACK requires a saved Birthday Wish before the personal coupon opens"
   }
 });
 
-test("CARE BACK model-off sub-intents answer at least 40 adversarial LINE cases deterministically", () => {
+test("September contract: CARE BACK model-off sub-intents answer at least 40 adversarial LINE cases deterministically", (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-09-15T12:00:00+07:00"));
   const cases = [
     ["CARE BACK คืออะไร", "care_back_overview", /สิทธิ์ดูแลกลับ/],
     ["แคร์แบ็กทำงานยังไง", "care_back_overview", /Birthday Wish/],
     ["โปร 6 ปีมีอะไรบ้าง", "care_back_overview", /10%/],
     ["6th anniversary", "care_back_overview", /30 วัน/],
     ["CARE BACK มีกี่ phase", "care_back_dates", /31 สิงหาคม 2026/],
-    ["โปร 6 ปีหมดเขตเมื่อไหร่", "care_back_dates", /1 กันยายน–31 ตุลาคม 2026/],
-    ["Phase 2 เริ่มวันไหน", "care_back_dates", /1 กันยายน–31 ตุลาคม 2026/],
+    ["โปร 6 ปีหมดเขตเมื่อไหร่", "care_back_dates", /1 กันยายน–31 ธันวาคม 2026/],
+    ["Phase 2 เริ่มวันไหน", "care_back_dates", /1 กันยายน–31 ธันวาคม 2026/],
     ["CARE BACK กันยายนได้สิทธิ์ซ้ำไหม", "care_back_dates", /ไม่สร้างสิทธิ์ซ้ำ/],
     ["CARE BACK สมาชิกปัจจุบันได้อะไร", "care_back_current_member", /1 ปี/],
     ["สมาชิก active โปร 6 ปีต่อวันยังไง", "care_back_current_member", /วันหมดอายุจริง/],
@@ -448,7 +450,8 @@ test("CARE BACK model-off sub-intents answer at least 40 adversarial LINE cases 
   }
 });
 
-test("context-free CARE BACK minimum and production-smoke phrases stay deterministic and non-authoritative", async () => {
+test("September contract: context-free CARE BACK minimum and production-smoke phrases stay deterministic and non-authoritative", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-09-15T12:00:00+07:00"));
   const minimumCases = [
     ["ผมได้ 180 วันแล้วใช่ไหม", "care_back_personal_status", /ยังยืนยันจากข้อความนี้ไม่ได้/],
     ["หมดอายุแล้วได้ 150 แต้มเลยไหม", "care_back_expired_member", /150 Points ยังเป็นสิทธิ์แยก/],
@@ -459,7 +462,7 @@ test("context-free CARE BACK minimum and production-smoke phrases stay determini
     ["10000 บาทได้กี่แต้ม", "care_back_historical_points", /10,000 บาทจะเทียบได้ 100 Points เฉพาะเมื่อ/],
     ["ผมมีเท่าไหร่", "care_back_personal_status", /ยังยืนยันจากข้อความนี้ไม่ได้/],
     ["ส่งสลิปแล้วทำไมแต้มไม่เข้า", "care_back_payment_points", /สลิปเป็นหลักฐานประกอบเท่านั้น/],
-    ["กันยายนยังมีโปรไหม", "care_back_dates", /1 กันยายน–31 ตุลาคม 2026/],
+    ["กันยายนยังมีโปรไหม", "care_back_dates", /1 กันยายน–31 ธันวาคม 2026/],
     ["เข้าเพจแล้วคูปองได้เลยไหม", "care_back_coupon_wish", /เข้าเพจอย่างเดียวยังไม่เปิดคูปอง/],
     ["wish แล้วได้ 10% เลยหรือยัง", "care_back_coupon_wish", /ต้องส่ง Birthday Wish ให้บันทึกสำเร็จก่อน/],
   ];
@@ -521,16 +524,16 @@ test("context-free CARE BACK routing accepts narrow typo and mixed variants with
 
   const negativeCases = [
     ["ราคาเท่าไหร่", "pricing_review"],
-    ["สมาชิกมีอะไรบ้าง", "membership"],
+    ["สมาชิกมีอะไรบ้าง", "private_membership_options"],
     ["คะแนนสะสมใช้ยังไง", "points"],
     ["ผมจะไปเที่ยวญี่ปุ่นเดือนกันยายน", "note_only"],
-    ["Standard กับ Premium ต่างกันยังไง", "membership_pricing"],
+    ["Standard กับ Premium ต่างกันยังไง", "private_membership_options"],
   ];
   for (const [text, intent] of negativeCases) assert.equal(inferLineIntent(text, lineTextEvent(text)), intent, text);
 });
 
-test("Standard and Premium comparison is classified and queued for Per review", async () => {
-  const text = "Standard กับ Premium ต่างกันยังไง";
+test("custom membership pricing is still classified and queued for Per review", async () => {
+  const text = "ขอราคาสมาชิกเฉพาะผม";
   const event = lineTextEvent(text);
   assert.equal(inferLineIntent(text, event), "membership_pricing");
 
@@ -539,7 +542,7 @@ test("Standard and Premium comparison is classified and queued for Per review", 
     LINE_KENJI_MODEL_ENABLED: "false",
     LINE_KENJI_KNOWLEDGE_ENABLED: "false",
   });
-  assert.match(decision.text, /ให้ Per ช่วยตรวจรายละเอียด/);
+  assert.match(decision.text, /เปอร์ขอตรวจราคาเฉพาะคุณ/);
   assert.equal(decision.handoff_required, true);
   assert.equal(decision.handoff_reason, "membership_pricing:per_review");
   assert.equal(decision.model_attempted, false);
@@ -577,7 +580,7 @@ test("pricing handoff is persisted before LINE delivery and fails closed on writ
       throw new Error("Unexpected pricing-path egress");
     };
 
-    const text = "Standard กับ Premium ต่างกันยังไง";
+    const text = "ขอราคาสมาชิกเฉพาะผม";
     const event = lineTextEvent(text, {
       mode: "active",
       timestamp: eventTimestamp,
@@ -647,7 +650,7 @@ test("pricing handoff is persisted before LINE delivery and fails closed on writ
     const fallbackText = JSON.parse(fallback.init.body).messages[0].text;
     assert.match(fallbackText, /เปิด MY MMD เพื่อยืนยันตัวตนก่อน/);
     assert.match(fallbackText, /https:\/\/miniapp\.line\.me\//);
-    assert.doesNotMatch(fallbackText, /ให้ Per ช่วยตรวจรายละเอียด|ส่งต่อสำเร็จ/);
+    assert.doesNotMatch(fallbackText, /เปอร์ขอตรวจราคาเฉพาะคุณ|ส่งต่อสำเร็จ/);
     assert.equal(unlinked.calls.some((call) => call.url.includes("tblS6iRgPjYLBqZJh") && ["POST", "PATCH"].includes(call.method)), false);
     assert.equal(unlinked.calls.some((call) => call.url.includes("api.openai.com")), false);
 
@@ -698,7 +701,7 @@ test("pricing handoff replay with an already-persisted Matrix event ID is suppre
   };
 
   try {
-    const text = "Standard กับ Premium ต่างกันยังไง";
+    const text = "ขอราคาสมาชิกเฉพาะผม";
     const event = lineTextEvent(text, { mode: "active", timestamp: Date.now(), message: { id: "msg-pricing-replay", type: "text", text } });
     const env = {
       ...BASE_ENV,

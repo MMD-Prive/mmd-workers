@@ -1,3 +1,4 @@
+import { restrictedReplyCategories } from './kenji-reply-category-gate.mjs';
 import {
   inferLineIntent,
   requestKenjiRuntimeStatus,
@@ -5,6 +6,7 @@ import {
 } from "./index.js";
 import {
   isKenjiLv5LineOperationalCandidate,
+  parseKenjiLv5LineIntent,
   resolveKenjiLv5LineOperationalDecision,
 } from "./kenji-lv5-line-operational.mjs";
 import {
@@ -21,6 +23,9 @@ import {
   accumulateKenjiLineBookingDraft,
   recordKenjiBookingAccumulatorAction,
 } from "./kenji-line-booking-accumulator.mjs";
+import { careBackOctoberReply } from "./kenji-care-back-october.mjs";
+import { isCheckptsShortcut } from "./checkpts-command.mjs";
+import { readKenjiPerTakeover } from "./kenji-per-case.mjs";
 
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
 
@@ -33,7 +38,7 @@ function enabled(value) {
 }
 
 function isLineReplyAllowed(env = {}, controls = {}) {
-  return enabled(env.LINE_AUTO_REPLY_ENABLED) && controls.line_oa_auto_reply !== true;
+  return !restrictedReplyCategories(env) && enabled(env.LINE_AUTO_REPLY_ENABLED) && controls.line_oa_auto_reply !== true;
 }
 
 function normalizedModelRef(value = "") {
@@ -51,6 +56,7 @@ function replyToken(event = {}) {
 }
 
 async function sendReply(env = {}, token = "", reply = "") {
+  if (restrictedReplyCategories(env)) return {ok:false,suppressed:true,error:'reply_category_silent'};
   const channelToken = text(env.LINE_CHANNEL_ACCESS_TOKEN, 2400);
   const answer = text(reply, 1600);
   if (!channelToken || !token || !answer) return { ok: false, error: "reply_not_configured" };
@@ -281,7 +287,13 @@ export async function tryHandleKenjiLv5LineOperationalRequest(request, env = {},
 
   const raw = eventText(event);
   if (!raw) return null;
+  // Let the existing Checkpts lane enforce truth and reply guards before any
+  // pending booking draft can consume the command as customer input.
+  if (isCheckptsShortcut(event)) return null;
   const currentIntent = inferLineIntent(raw, event);
+  // Public CARE BACK questions belong to the normal reply lane, even when a
+  // prior Model booking draft is active. Do not capture them as booking data.
+  if (careBackOctoberReply(currentIntent, raw, Date.now())) return null;
 
   if (!enabled(env.LINE_KENJI_AI_ENABLED) || !enabled(env.LINE_KENJI_BOOKING_INTENT_ENABLED ?? "true")) return null;
   const runtime = await requestKenjiRuntimeStatus(env).catch(() => ({ ok: false }));
@@ -289,11 +301,10 @@ export async function tryHandleKenjiLv5LineOperationalRequest(request, env = {},
   if (runtime?.ok !== true || controls.all_kenji_mutations === true) return null;
   const replyAllowed = isLineReplyAllowed(env, controls);
 
-  const accumulator = await accumulateKenjiLineBookingDraft({ env, event, currentIntent }).catch(() => null);
-  const operationalCandidate = isKenjiLv5LineOperationalCandidate(event, currentIntent)
-    || accumulator?.accepted === true
-    || accumulator?.active === true;
-  if (!operationalCandidate) return null;
+  const paymentSlip = currentIntent === "payment_slip" && parseKenjiLv5LineIntent(event, currentIntent)?.type === "payment_slip";
+  const booking = paymentSlip ? null : await accumulateKenjiLineBookingDraft({ env, event, currentIntent }).catch(() => null);
+  const accumulator = booking?.accepted === true ? booking : null;
+  if (!accumulator && !isKenjiLv5LineOperationalCandidate(event, currentIntent)) return null;
 
   const preCapture = await captureIncompleteDepositDraft(env, event, currentIntent, accumulator)
     .catch(() => ({ attempted: true, executed: false, status: "booking_intent_capture_failed" }));
@@ -398,7 +409,8 @@ export async function tryHandleKenjiLv5LineOperationalRequest(request, env = {},
     if (typeof ctx?.waitUntil === "function") ctx.waitUntil(actionStateWrite);
     else await actionStateWrite;
   }
-  const delivery = replyAllowed
+  const owner = replyAllowed ? await readKenjiPerTakeover(env, event.source.userId) : null;
+  const delivery = replyAllowed && owner?.ok === true && owner.taken !== true
     ? await sendReply(env, replyToken(event), decision.text)
     : { ok: false, suppressed: true, error: "line_auto_reply_paused" };
   const p4Attempted = p4?.result?.attempted === true;

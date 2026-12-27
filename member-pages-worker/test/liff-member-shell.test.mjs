@@ -1,6 +1,8 @@
+import { createHypeLoaderMotion, createEntryPercentMotion, installApprovedEntryLoading, APPROVED_ENTRY_CSS } from "../src/liff-approved-entry.js";
 import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { createReferenceFetch } from "../src/liff-request-reference.js";
 
 import worker from "../src/index.js";
 import { handleCareBackLiffOrchestrator } from "../src/care-back-liff-orchestrator.js";
@@ -47,7 +49,7 @@ describe("same-site /member/liff shell", () => {
       if (expectedReads) assert.equal(calls[0], "/api/member/app/session/current?session_id=SESSION-A");
     }
   });
- it("keeps browser hints fail-closed and renders both trusted customer welcome copies", async () => {
+ it("keeps browser hints fail-closed without retired customer greetings", async () => {
     for (const query of ["?world=private", "?audience=private", "?world=sigil", "?world=private&welcome_context=forged", "?welcome_context=expired", "?welcome_context=replayed", "?welcome_context=ambiguous", "?intent=signup&view=signup"]) {
       const response = await shell(`/member/liff${query}`);
       const html = await response.text();
@@ -59,20 +61,14 @@ describe("same-site /member/liff shell", () => {
       assert.match(html, /canonical_client/);
       assert.match(html, /canonical_member_client_absence/);
       assert.match(html, /audience === "existing"/);
-      assert.match(html, /checking: \{ title: "MY MMD", subtitle: "กำลังเตรียมพื้นที่ของคุณ"/);
-      assert.match(html, /MY MMD คือ APP ที่เปอร์สร้างขึ้นจากประสบการณ์การทำงานที่ผ่านมา/);
-      assert.match(html, /ฮายยย เปอร์เองครับ เปอร์กลับมาแล้ววว/);
-      assert.match(html, /ไม่ได้หายไปติดผู้ชายนะครับ 5555/);
-      assert.match(html, /ถามไป หายไม่มีคนตอบ/);
-      assert.match(html, /AI เปอร์ก็รำคาญนะ 555/);
-      assert.match(html, /กด Verify เพื่อรับสิทธิ์ต่ออายุสมาชิก 1 ปี/);
-      assert.match(html, /ระบบจะรวมสิทธิ์ให้เป็น 2 ปี/);
+      assert.doesNotMatch(html, /WELCOME_COPY|per-letter|entry-legacy-copy|welcome-context-note|ฮายยย|ยินดีที่ได้รู้จัก|ขอบคุณที่ยังอยู่|พื้นที่ของคุณ|Hello |你好 |สวัสดี/);
       assert.match(html, /MMD%20Academy%20fback%20inside\.webp/);
       assert.match(html, /SIGIL%20Apply%20Hero\.webp/);
       assert.match(html, /data-welcome-audience="existing"/);
-      assert.match(html, /width="31" height="31"/);
-      assert.match(html, /aria-label="เข้าสู่บอร์ดสมาชิก MY MMD"/);
-      assert.match(html, /ENTER →/);
+      assert.match(html, /entry-brand-footer/);
+      assert.match(html, /sigil-primary-logo/);
+      assert.match(html, /aria-label="ยืนยันตัวตนผ่าน LINE"/);
+      assert.match(html, /ยืนยันผ่าน LINE/);
       assert.match(html, /ระบบจำการเข้าสู่ระบบในอุปกรณ์นี้ 30 วัน/);
       assert.match(html, /id="member-logout"/);
       assert.match(html, /\/member\/api\/liff\/logout/);
@@ -148,13 +144,13 @@ describe("same-site /member/liff shell", () => {
     assert.match(html, /payload\?\.entitlement_granted === false/);
     assert.match(html, /url\.hostname === "mmdbkk\.com"/);
     assert.match(html, /welcomeContextPromise = resolveInitialWelcomeContext\(\)/);
-    assert.match(html, /MY MMD คือ APP ที่เปอร์สร้างขึ้นจากประสบการณ์การทำงานที่ผ่านมา/);
+    assert.doesNotMatch(html, /MY MMD คือ APP ที่เปอร์สร้างขึ้นจากประสบการณ์การทำงานที่ผ่านมา/);
     assert.doesNotMatch(html, /MMD PRIVÉ · LINE MEMBERSHIP|สมัครสมาชิก MMD|เลือกแพ็กเกจที่เหมาะกับคุณได้ใน LINE/);
     assert.ok(html.indexOf("const started = await call(CONFIG.startEndpoint, body)") < html.indexOf("void readSignupCatalog();", html.indexOf("const started = await call(CONFIG.startEndpoint, body)")));
     assert.doesNotMatch(html, /amount_thb:\s*690|amount_thb:\s*4990|amount_thb:\s*11499/);
   });
 
-  it("resolves Welcome audience before rendering customer-specific copy and never auto-logins", async () => {
+  it("resolves entry audience without greetings and never auto-logins", async () => {
     const response = await shell("/member/liff?intent=promo&campaign=care_back&view=care_back");
     const html = await response.text();
 
@@ -191,7 +187,8 @@ describe("same-site /member/liff shell", () => {
     assert.match(html, /if \(profileReady\) void hydrateMemberHome\(target\.id === "history-panel" \? "history" : target\.id\)/);
     assert.match(html, /if \(!profileReady \|\| !read\) return/);
     assert.doesNotMatch(html, /const hydrationReads = \[/);
-    assert.match(html, /<progress id="hype-progress" aria-label="กำลังเปิด MY MMD"><\/progress>/);
+    assert.match(html, /id="hype-progress" class="loading-bar" role="progressbar"/);
+    assert.match(html, /class="hype-sprite"[^>]+width="38" height="57"/);
     assert.doesNotMatch(html, /hype-loader-img|hype-progress-number|setLoadingPercent/);
     assert.match(html, /void readSignupCatalog\(\)/);
     assert.match(html, /readProfile\(\{ hydrate: false \}\)/);
@@ -200,7 +197,7 @@ describe("same-site /member/liff shell", () => {
   it("loads secondary member panels only after selection and reuses a successful read", async () => {
     const html = await (await shell("/member/liff?intent=status")).text();
     const start = html.indexOf("async function hydrateMemberHome(");
-    const end = html.indexOf("// Member session cookies rotate", start);
+    const end = html.indexOf("function memberApiFetch(", start);
     assert.ok(start > 0 && end > start);
     const calls = [];
     const read = (name) => async () => { calls.push(name); return { ok:true }; };
@@ -222,7 +219,7 @@ describe("same-site /member/liff shell", () => {
 
   it("queues the canonical profile before supplemental status and history reads", async () => {
     const html = await (await shell("/member/liff?intent=status")).text();
-    const start = html.indexOf("async function readProfile(");
+    const start = html.indexOf("function setProfileRetry(");
     const end = html.indexOf("function requestId()", start);
     assert.ok(start > 0 && end > start);
     const calls = [];
@@ -230,6 +227,7 @@ describe("same-site /member/liff shell", () => {
     const result = await runInNewContext(html.slice(start, end) + "readProfile({ hydrate: false })", {
       CONFIG: { profileEndpoint: "/member/api/liff/profile" },
       profileGeneration: 0,
+      document: { getElementById() { return null; } },
       hideMemberProfile() {}, personalMainUI:{load(){},reset(){}},
       memberApiFetch(url) { calls.push(url); return Promise.resolve(Response.json({ ok: true, data })); },
       readQuickMembershipStatus() { calls.push("membership"); },
@@ -251,7 +249,7 @@ describe("same-site /member/liff shell", () => {
     const appStatus = { dataset:{} };
     const messages = [];
     const context = {
-      resetCustomerBrand(){}, personalMainUI:{load(){},reset(){}},
+      resetCustomerBrand(){}, accountUI:{reset(){}}, personalMainUI:{load(){},reset(){}},
       CONFIG:{profileEndpoint:"/member/api/liff/profile"}, profile, appStatus,
       profileGeneration:0, profileReady:true, secondaryReads:new Map(),
       digitalPersonalizedFeed:[{title:"old client"}], digitalUpdatesGeneration:0, digitalUpdatesPending:null,
@@ -296,7 +294,7 @@ describe("same-site /member/liff shell", () => {
     };
     const pending = [], rendered = [];
     const context = {
-      resetCustomerBrand(){}, personalMainUI:{load(){},reset(){}},
+      resetCustomerBrand(){}, accountUI:{reset(){}}, personalMainUI:{load(){},reset(){}},
       document:{getElementById:node}, profile:node("profile"), profileReady:true,
       secondaryReads:new Map(), digitalPersonalizedFeed:[], digitalUpdatesGeneration:0, digitalUpdatesPending:null,
       locale:"th", location:{search:""}, URLSearchParams, encodeURIComponent,
@@ -345,7 +343,8 @@ describe("same-site /member/liff shell", () => {
       try { dashboardBody.close(); } catch {}
       releaseMission(Response.json({}));
     });
-    const homeReady = runInNewContext("let memberApiChain = Promise.resolve();\n" + queue + mission + home + "hydrateDigitalHome({})", {
+    const homeReady = runInNewContext("const referenceFetch=createReferenceFetch(fetch);let memberApiChain = Promise.resolve();\n" + queue + mission + home + "hydrateDigitalHome({})", {
+      createReferenceFetch,
       document: { getElementById(id) {
         if (!nodes.has(id)) nodes.set(id, { hidden:false, textContent:"" });
         return nodes.get(id);
@@ -410,11 +409,15 @@ describe("same-site /member/liff shell", () => {
       details, feed, document:{ getElementById:(id) => id === "digital-news-disclosure" ? details : feed },
       profileReady:true, digitalUpdatesLoaded:false, digitalUpdatesPending:null,
       digitalUpdatesGeneration:0, digitalHomeReady:Promise.resolve(), digitalPersonalizedFeed:[],
-      async memberApiFetch(url) { calls.push(url); return Response.json({ items:[], unread_count:0 }); },
+      async memberApiFetch(url, init) {
+        assert.equal(init.credentials,"same-origin");assert.equal(init.cache,"no-store");
+        assert.equal(init.headers.accept,"application/json");
+        calls.push(url); return Response.json({ items:[], unread_count:0 });
+      },
       renderDigitalNews(...args) { rendered.push(args); },
       Promise, Number,
     });
-    assert.deepEqual(calls, ["/api/v1/member/updates/list?limit=10"]);
+    assert.deepEqual(calls, ["/api/member/app/updates?limit=10"]);
     assert.equal(rendered.length, 1);
   });
 
@@ -552,7 +555,7 @@ describe("same-site /member/liff shell", () => {
     assert.match(html, /credits: readCreditWallet/);
     assert.match(html, /history: readCanonicalHistory/);
     assert.match(html, /"my-requests": readCustomerRequests/);
-    assert.match(html, /async function readProfile\(\{ hydrate = true, silent = false \} = \{\}\)/);
+    assert.match(html, /async function readProfile\(\{ hydrate = true, silent = false, diagnosticRetry = false \} = \{\}\)/);
     assert.match(html, /if \(hydrate\) await hydrateMemberHome\(\)/);
     assert.doesNotMatch(html, /await readCouponWallet\(\);\s*await readCreditWallet\(\);/);
     assert.match(html, /recoveryPayload\?\.history_recovery\?\.state/);
@@ -603,16 +606,17 @@ describe("same-site /member/liff shell", () => {
     assert.match(html, /const allowedViews = new Set\(\["history","package","care","jobs","points","credits","coupons"\]\)/);
     assert.match(html, /if \(this\.open\) void loadDigitalUpdates\(\)/);
     assert.match(html, /renderDigitalNews\(digitalPersonalizedFeed, items,/);
-    assert.match(html, /memberApiFetch\("\/api\/v1\/member\/updates\/list\?limit=10"/);
+    assert.match(html, /memberApiFetch\("\/api\/member\/app\/updates\?limit=10"/);
+    assert.doesNotMatch(html, /memberApiFetch\("\/api\/v1\/member\/updates\/list/);
     assert.match(html, /data-feed-view/);
     assert.doesNotMatch(html, /internal_note|provider_transaction_id|slip_url/);
 
     const todayIndex = html.indexOf("MMD TODAY");
     const missionIndex = html.indexOf("MMD MISSION", todayIndex);
-    const rotationIndex = html.indexOf("MMD NOW", missionIndex);
+    const rotationIndex = html.indexOf("MMD NOW", todayIndex);
     const quickIndex = html.indexOf("QUICK ACCESS", rotationIndex);
     const personalMainIndex = html.indexOf('id="personal-main"');
-    assert.ok(todayIndex >= 0 && missionIndex > todayIndex && rotationIndex > missionIndex && quickIndex > rotationIndex && personalMainIndex > todayIndex && personalMainIndex < missionIndex);
+    assert.ok(todayIndex >= 0 && rotationIndex > todayIndex && missionIndex > rotationIndex && quickIndex > missionIndex && personalMainIndex > todayIndex && personalMainIndex < missionIndex);
   });
 
   it("orders MMD NOW updates as MMD UPDATE before EDITORIAL, keeping API order within each group", async () => {
@@ -656,7 +660,7 @@ describe("same-site /member/liff shell", () => {
       active -= 1;
       return url;
     };
-    const { memberApiFetch } = runInNewContext("let memberApiChain = Promise.resolve();\n" + html.slice(start, end) + "\n({ memberApiFetch });", { fetch: fakeFetch, setTimeout, clearTimeout, AbortController, Response, Uint8Array });
+    const { memberApiFetch } = runInNewContext("let memberApiChain = Promise.resolve();\n" + html.slice(start, end) + "\n({ memberApiFetch });", { referenceFetch:createReferenceFetch(fakeFetch), fetch: fakeFetch, setTimeout, clearTimeout, AbortController, Response, Uint8Array });
     const results = await Promise.allSettled([memberApiFetch("a"), memberApiFetch("fail"), memberApiFetch("c")]);
     assert.equal(maxActive, 1);
     assert.deepEqual(order, ["a", "fail", "c"]);
@@ -698,7 +702,7 @@ describe("same-site /member/liff shell", () => {
     assert.match(html, /@media\(min-width:700px\)/);
     assert.match(html, /body:not\(\.app-entered\) main,\s*body\.world-public:not\(\.signup-mode\):not\(\.app-entered\) main,\s*body\.world-private:not\(\.signup-mode\):not\(\.app-entered\) main\{[^}]*width:100%[^}]*max-width:none/);
     assert.match(html, /overflow-x:hidden/);
-    assert.match(html, /\.my-mmd-welcome \.per-letter-copy\{[^}]*max-height:none[^}]*overflow:visible/);
+    assert.doesNotMatch(html, /id="per-letter"/);
     assert.doesNotMatch(html, /line-clamp|-webkit-line-clamp/);
   });
 
@@ -1039,15 +1043,17 @@ describe("signup offers the basic Member package only", () => {
     assert.ok(!html.includes("Elite%20Card.webp") && !html.includes("Red%20Card.webp"));
   });
 
-  it("hands Standard and Premium interest to the existing MMD chat without looping or claiming submission", async () => {
+  it("keeps Private Standard/Premium on the verified server package and payment flow", async () => {
     const html = await (await worker.fetch(new Request("https://mmdbkk.com/member/liff?intent=signup&view=signup"), { LIFF_ID: "2010862595-yT4DCEMc" })).text();
-    assert.match(html, /Standard \/ Premium \/ Private Access/);
+    assert.match(html, /Private Membership/);
     const card = html.match(/<div class="card signup-private">(.*?)<\/div>/s)[1];
-    assert.match(card, /href="https:\/\/lin\.ee\/xRqsALs"/);
-    assert.match(card, /ขอคุยกับเปอร์ สนใจ Standard \/ Premium/);
-    assert.match(card, /ยังไม่ใช่การสมัคร ชำระเงิน หรือเปิดสิทธิ์/);
-    assert.doesNotMatch(card, /miniapp\.line\.me|ส่งเรื่องแล้ว|ได้รับคำขอแล้ว/);
-    assert.doesNotMatch(html, /href="\/sigil\/member\/membership/);
+    assert.match(html, /packageCode of \["standard", "premium"\]/);
+    assert.match(html, /purchasePrivateMembership/);
+    assert.match(html, /\/member\/api\/liff\/package/);
+    assert.match(html, /\/member\/api\/liff\/payment-intent/);
+    assert.match(html, /pathname === "\/sigil\/pay"/);
+    assert.doesNotMatch(card, /lin\.ee|private-review-chat|ขอคุยกับเปอร์/);
+    assert.doesNotMatch(card, /เปิดสิทธิ์/);
   });
 });
 
@@ -1134,13 +1140,14 @@ test("serialized browser startup supplies keepNames helper before progress initi
   assert.ok(prefix.indexOf('const __name =') < prefix.indexOf('const customerLoading ='));
   // Reproduce keepNames instrumentation without providing the Worker's helper
   // as a VM global. Production bundling also inserts calls in nested callbacks.
-  const instrumented = prefix.replace('let generation =', '__name(() => {}, "publish"); let generation =');
+  const instrumented = prefix.replace('let generation =', '__name2(__name(() => {}, "publish"), "publish"); let generation =');
   assert.notEqual(instrumented, prefix);
   const calls = [];
   const context = {window:{fetch:async (url, init) => {calls.push({url,method:init.method});return Response.json({ok:false},{status:401});}},
     document:{getElementById:()=>null},AbortController,Response,Uint8Array,setTimeout,clearTimeout};
   const probe = '\nreturn {fetch, waitFor:customerLoading.waitFor}; })()';
   assert.throws(()=>runInNewContext(instrumented.replace(/  const __name =[^\n]+\n/, '') + probe,context), /__name is not defined/);
+  assert.throws(() => runInNewContext(instrumented.replace('  const __name2 = __name;\n', '') + probe, context), /__name2 is not defined/);
   const browser = runInNewContext(instrumented + probe, context);
   const response = await browser.fetch('/member/api/liff/profile', {method:'GET'});
   assert.equal(response.status,401);
@@ -1306,8 +1313,8 @@ test("native evidence FormData and mutations receive a longer bounded deadline w
 import { CUSTOMER_ICONS_V6 } from '../src/liff-customer-graphics.js';
 import { resolveVerifiedCustomerBrand, createCustomerBrand, renderCustomerBrand, V6_BRAND_ASSETS, CUSTOMER_V6_CSS } from '../src/liff-customer-brand-v6.js';
 
-test('V6 preserves original logo/font bytes and does not distort either aspect ratio',()=>{
- const expected={public:'4084a3ab23756f6090a3a4012f594b8f61ebb64a95ea9759225c01a0fd61985c',private:'ff87e2467cd1c9125bbe9b1e674582f39a5d66c3a1059298ee983dd856f96da7'};
+test('V6 preserves approved Public, SĪGIL Private and font bytes without distorting aspect ratios',()=>{
+ const expected={public:'4084a3ab23756f6090a3a4012f594b8f61ebb64a95ea9759225c01a0fd61985c',private:'48634296ca0751b24d58be42f85d0a1300daea96830f5bffcd5197c35472f04f'};
  for(const [key,value] of Object.entries(V6_BRAND_ASSETS))assert.equal(createHash('sha256').update(Buffer.from(value.split(',')[1],'base64')).digest('hex'),expected[key]);
  const font=CUSTOMER_V6_CSS.match(/data:font\/woff2;base64,([^\)]+)/)[1];assert.equal(createHash('sha256').update(Buffer.from(font,'base64')).digest('hex'),'caf74c95ba957707253e40747d8364c937970df80551ab0766afc073d1fd90d6');
  assert.match(renderCustomerBrand(),/width="256" height="172"/);assert.match(CUSTOMER_V6_CSS,/object-fit:contain;height:auto/);assert.match(CUSTOMER_V6_CSS,/filter:none;transform:none/);
@@ -1376,7 +1383,7 @@ test('welcome reads accept the current backend authority for returning copy with
   const context = {
     AbortController, CONFIG:{welcomeContextEndpoint:'/member/api/liff/welcome-context'},
     setTimeout:()=>1, clearTimeout:()=>{},
-    fetch:async()=>new Response(JSON.stringify(payload), {headers:{'x-mmd-welcome-audience-authority':authority}}),
+    memberApiFetch:async()=>new Response(JSON.stringify(payload), {headers:{'x-mmd-welcome-audience-authority':authority}}),
     applyWorldTheme:(data, _display, source)=>{ brand.reset(); audience = context.resolveWelcomeAudience(data, source); }
   };
   runInNewContext(resolver + reader, context);
@@ -1426,6 +1433,11 @@ test('V6 uses SIGIL only with the Worker projection, irrespective of tier hints'
     assert.equal(resolveVerifiedCustomerBrand(data, 'canonical_member_account_v1'), 'unresolved');
   }
 });
+test('Public Companion audience requires the dedicated Worker brand authority', () => {
+  assert.equal(resolveVerifiedCustomerBrand({brand_audience:'public'}, 'canonical_member_account_v1'), 'public');
+  assert.equal(resolveVerifiedCustomerBrand({brand_audience:'public'}, ''), 'unresolved');
+  assert.equal(resolveVerifiedCustomerBrand({tier:'Standard',brand_audience:'public'}, 'member_profile_resolver'), 'unresolved');
+});
 
 test('late welcome preserves a verified brand while startup remains neutral', async () => {
   const html=await(await shell('/member/liff?intent=status')).text();
@@ -1434,8 +1446,8 @@ test('late welcome preserves a verified brand while startup remains neutral', as
   let resets=0;
   const element={textContent:'',classList:{toggle(){}}};
   const context={profileReady:true,resetCustomerBrand(){resets++;},detectWorld:()=> 'public',resolveWelcomeAudience:()=> 'existing',
-    WELCOME_COPY:{existing:{title:'',subtitle:'',note:'',letter:''}},message:element,introContinue:element,
-    document:{body:{dataset:{},classList:{toggle(){}}},querySelector:()=>element,getElementById:()=>element}};
+    introContinue:element,
+    document:{body:{dataset:{},classList:{toggle(){}}},querySelector(){throw new Error("retired greeting DOM accessed");},getElementById(){throw new Error("retired greeting DOM accessed");}}};
   runInNewContext(html.slice(start,end)+'applyWorldTheme({});',context);
   assert.equal(resets,0);
   context.profileReady=false;
@@ -1445,11 +1457,11 @@ test('late welcome preserves a verified brand while startup remains neutral', as
 
 test('profile reads pass the dedicated Worker brand authority to rendering', async () => {
   const html=await(await shell('/member/liff?intent=status')).text();
-  const start=html.indexOf('async function readProfile('),end=html.indexOf('function requestId()',start);
+  const start=html.indexOf('function setProfileRetry('),end=html.indexOf('function requestId()',start);
   let received;
   const data={member_id:'recMemberA',brand_audience:'sigil'};
   await runInNewContext(html.slice(start,end)+'readProfile({hydrate:false})',{
-    CONFIG:{profileEndpoint:'/member/api/liff/profile'},profileGeneration:0,hideMemberProfile(){},personalMainUI:{load(){},reset(){}},
+    CONFIG:{profileEndpoint:'/member/api/liff/profile'},profileGeneration:0,document:{getElementById(){return null;}},hideMemberProfile(){},personalMainUI:{load(){},reset(){}},
     memberApiFetch:async()=>Response.json({ok:true,data},{headers:{'x-mmd-brand-authority':'canonical_member_account_v1'}}),
     renderProfile(...args){received=args;},renderCustomerContact(){},readQuickMembershipStatus(){},readOwnHistoryPreview(){},hydrateMemberHome(){},Promise
   });
@@ -1457,11 +1469,189 @@ test('profile reads pass the dedicated Worker brand authority to rendering', asy
   assert.equal(resolveVerifiedCustomerBrand(received[0],received[2]),'private');
 });
 
-test('assistant dock activates Home before opening and scrolling to Personal Main',async()=>{
- const html=await(await shell('/member/liff')).text();
- const start=html.indexOf('for (const button of document.querySelectorAll("[data-view]"))');
- const end=html.indexOf('\n\n  function show(text)',start);
- let click;const calls=[];
- runInNewContext(html.slice(start,end),{document:{querySelectorAll:()=>[{addEventListener:(_,handler)=>{click=handler;},hasAttribute:()=>true,getAttribute:()=> 'home'}]},showView:(...args)=>calls.push(args),personalMainUI:{open:()=>calls.push('open')}});
- click();assert.deepEqual(calls,[['home',false],'open']);
+test('assistant dock and sourcing actions open their own view and controller', async () => {
+ const html = await (await shell('/member/liff')).text();
+ const start = html.indexOf('for (const button of document.querySelectorAll("[data-view]"))');
+ const end = html.indexOf('\n\n  function show(text)', start);
+ const cases = [
+  { view: 'home', attribute: 'data-pm-dock', expected: [['home', false], 'assistant'] },
+  { view: 'my-requests', attribute: 'data-by-your-request', expected: [['my-requests', true], 'sourcing'] },
+  { view: 'home', attribute: '', expected: [['home', true]] },
+ ];
+ for (const scenario of cases) {
+  let click;
+  const calls = [];
+  const button = {
+   addEventListener: (_, handler) => { click = handler; },
+   hasAttribute: name => name === scenario.attribute,
+   getAttribute: name => name === 'data-view' ? scenario.view : null,
+  };
+  runInNewContext(html.slice(start, end), {
+   document: { querySelectorAll: () => [button] },
+   showView: (...args) => calls.push(args),
+   personalMainUI: { open: () => calls.push('assistant') },
+   sourcingUI: { open: () => calls.push('sourcing') },
+  });
+  click();
+  assert.deepEqual(calls, scenario.expected);
+ }
+});
+
+
+test("approved HYPE loader lands during a wait, resumes, and never creates percentage progress from timers", () => {
+ let now=0,nextId=0;const queue=new Map(),percentages=[];
+ const setTimeout=(fn,ms)=>{queue.set(++nextId,{at:now+ms,fn});return nextId;};
+ const tick=ms=>{const end=now+ms;for(;;){const next=[...queue].filter(([,v])=>v.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;queue.delete(next[0]);now=next[1].at;next[1].fn();}now=end;};
+ const create=runInNewContext('('+createHypeLoaderMotion.toString()+')',{setTimeout,clearTimeout:id=>queue.delete(id)});
+ const motion=create({onProgress:value=>percentages.push(value)});
+ motion.open();tick(6000);assert.equal(motion.state().phase,'landing');
+ tick(900);assert.equal(motion.state().phase,'standing');
+ tick(2600);assert.equal(motion.state().phase,'flying');
+ assert.deepEqual(percentages,[0]);
+ motion.stall();tick(900);motion.progress(50);assert.equal(motion.state().phase,'flying');
+ assert.equal(motion.progress(25),false);
+ motion.progress(100);assert.equal(queue.size,0);tick(60000);assert.equal(motion.state().phase,'standing');
+ motion.close();assert.equal(queue.size,0);assert.equal(motion.state().phase,'idle');
+ motion.open();assert.equal(motion.state().percent,0);motion.close();
+});
+
+test("approved entry has no demo audience controls and keeps branding on the verified projection", async () => {
+ const html=await (await shell('/member/liff?world=private&audience=sigil')).text();
+ assert.match(html,/data-brand-audience="unresolved"/);
+ assert.match(html,/SĪGIL System/);
+ assert.match(APPROVED_ENTRY_CSS,/linear-gradient\(110deg,#a42138/);
+ assert.doesNotMatch(html,/preview-mode|hypeLoadingPreview|preview-hype|ขั้นตอนถัดไป \+25%/);
+ const loader=html.slice(html.indexOf('<div id="hype-loader"'),html.indexOf('<main>'));
+ assert.doesNotMatch(loader,/hype-loader-text|verification-logo|<svg/);
+ assert.match(loader,/data-confirmed-percent="0">0%/);
+ const script=html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
+ assert.doesNotThrow(()=>new Function(script));
+});
+
+
+test("entry percentage counts between confirmed milestones, pauses, finishes and cancels", () => {
+ let now=0,nextId=0;const queue=new Map(),values=[];
+ const tick=ms=>{const end=now+ms;for(;;){const next=[...queue].filter(([,v])=>v.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;queue.delete(next[0]);now=next[1].at;next[1].fn();}now=end;};
+ const create=runInNewContext('('+createEntryPercentMotion.toString()+')',{setTimeout:(fn,ms)=>{queue.set(++nextId,{at:now+ms,fn});return nextId;},clearTimeout:id=>queue.delete(id)});
+ const counter=create({now:()=>now,onRender:n=>values.push(n)});
+ counter.open();tick(1000);assert.deepEqual(values,[0]);
+ counter.progress(50);tick(300);assert.ok(values.at(-1)>0&&values.at(-1)<50);
+ tick(400);assert.equal(values.at(-1),50);assert.equal(queue.size,0);
+ tick(6000);assert.equal(values.at(-1),50);
+ counter.progress(0);assert.equal(values.at(-1),50);
+ counter.progress(100);tick(192);assert.equal(values.at(-1),100);assert.equal(queue.size,0);
+ assert.ok(values.every((v,i)=>i===0||v>=values[i-1]));
+ counter.open();counter.progress(50);tick(100);counter.close();assert.equal(queue.size,0);
+ const reduced=[];const still=create({reduced:true,onRender:n=>reduced.push(n)});still.open();still.progress(50);assert.deepEqual(reduced,[0,50]);assert.equal(queue.size,0);
+});
+
+test("entry numeric animation survives progress rerenders and leaves error copy visible", () => {
+ let visible=true,onRender,ended=0;const classes=new Set();
+ const label={textContent:'0%',dataset:{}},bar={style:{setProperty(k,v){this[k]=v;}},setAttribute(k,v){this[k]=v;},classList:{toggle(k,v){if(v)classes.add(k);else classes.delete(k);}}};
+ const loader={dataset:{}},flyer={style:{}};
+ const document={body:{classList:{contains:()=>visible}},getElementById:id=>({'hype-loader':loader,'hype-flyer':flyer,'customer-boot-progress':label,'hype-progress':bar}[id])};
+ const install=runInNewContext('('+installApprovedEntryLoading.toString()+')',{document,window:{matchMedia:()=>({matches:false}),addEventListener(){}}});
+ const controller=install(()=>({open(){},close(){},progress(){}}),options=>{onRender=options.onRender;return {open(){onRender(0);},close(){ended++;},progress(n){onRender(n===100?72:25);},paint(){onRender(25);}};});
+ controller.update({overallPending:1,overallPercent:50});assert.equal(label.textContent,'25%');assert.equal(bar['aria-valuenow'],'25');assert.equal(bar.style['--entry-progress'],'25%');
+ label.textContent='50%';controller.update({overallPending:1,overallPercent:0});assert.equal(label.textContent,'25%');
+ label.textContent='รับข้อมูลไม่สำเร็จ';controller.update({overallPending:0,overallError:true});assert.equal(label.textContent,'รับข้อมูลไม่สำเร็จ');assert.ok(ended>0);
+ visible=false;controller.update({overallPending:0});
+});
+
+
+test("member entry omits the fallback greeting while retaining actions and operational notices", async () => {
+ const html=await(await shell('/member/liff?intent=status')).text();
+ const start=html.indexOf('  function render(data) {'),end=html.indexOf('  async function boot(',start);
+ const notices=[],buttons=[],appStatus={textContent:'old greeting',dataset:{}};
+ const context={CONFIG:{intent:'status'},appStatus,show:text=>notices.push(text),allowedIntentIds:new Set(['renew']),
+  actions:{replaceChildren(){buttons.length=0;},append(button){buttons.push(button);}},
+  document:{createElement:()=>({addEventListener(){}})}};
+ runInNewContext(html.slice(start,end)+'render({screen:{key:"start_intent",copy:"old greeting",actions:[{id:"renew",endpoint:"/member/api/liff/intent",label:"ต่ออายุสมาชิก"}]}});',context);
+ assert.equal(appStatus.textContent,'');assert.equal(notices.length,0);assert.equal(buttons.length,1);assert.equal(buttons[0].textContent,'ต่ออายุสมาชิก');
+ runInNewContext('render({screen:{key:"manual_review",copy:"ต้องตรวจสอบข้อมูลก่อน",actions:[]}});',context);
+ assert.deepEqual(notices,['ต้องตรวจสอบข้อมูลก่อน']);assert.equal(buttons.length,0);
+ const showStart=html.indexOf('  function show(text) {'),showEnd=html.indexOf('  function setBusy(',showStart);
+ runInNewContext(html.slice(showStart,showEnd)+'show("เชื่อมต่อไม่สำเร็จ");',{appStatus});
+ assert.equal(appStatus.textContent,'เชื่อมต่อไม่สำเร็จ');
+});
+
+test("renewal member lookup can retry canonical profile without exposing a payment action", async () => {
+ const html=await(await shell('/member/liff?intent=renew')).text();
+ const start=html.indexOf('  function render(data) {'),end=html.indexOf('  async function boot(',start);
+ const buttons=[],notices=[],busyStates=[],hydrations=[];
+ const context={CONFIG:{intent:'renew'},locale:'th',busy:false,
+  actions:{replaceChildren(){buttons.length=0;},append(button){buttons.push(button);}},
+  document:{createElement:()=>({addEventListener(_event,handler){this.handler=handler;}})},
+  show:text=>notices.push(text),setBusy:value=>busyStates.push(value),
+  async readProfile(){return null;},async hydrateMemberHome(){hydrations.push('hydrate');}};
+ runInNewContext(html.slice(start,end)+'render({screen:{key:"renew_member_lookup",copy:"stale configured copy",actions:[{id:"start_payment",endpoint:"/member/api/liff/payment-intent",label:"Pay"}]}});',context);
+ assert.equal(buttons.length,1);
+ assert.equal(buttons[0].textContent,'ตรวจสมาชิกอีกครั้ง');
+ assert.match(notices[0],/ติดต่อเปอร์/);
+ await buttons[0].handler();
+ assert.match(notices.at(-1),/ก่อนชำระเงินหรือส่งสลิป/);
+ assert.deepEqual(hydrations,[]);
+ assert.deepEqual(busyStates,[true,false]);
+ assert.equal(buttons.length,1);
+ context.readProfile=async()=>({member_binding:'a'.repeat(64)});
+ await buttons[0].handler();
+ assert.match(notices.at(-1),/ยืนยันข้อมูลสมาชิกแล้ว/);
+ assert.deepEqual(hydrations,['hydrate']);
+ assert.equal(buttons.length,0);
+});
+
+
+test("unresolved Status Verify submits evidence with its session binding", async () => {
+  const html = await (await shell("/member/liff?intent=status")).text();
+  const start = html.indexOf("  function render(data) {");
+  const end = html.indexOf("  async function boot(", start);
+  assert.ok(start > 0 && end > start);
+  const requests = [];
+  let requestId;
+  const notices = [];
+  const makeElement = tag => ({
+    tag, children: [], value: "",
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren() { this.children = []; },
+    addEventListener(type, handler) { this[type] = handler; },
+    remove() { this.removed = true; },
+  });
+  const actions = makeElement("div");
+  const render = runInNewContext("let busy = false; function setBusy(value) { busy = value; }\n"
+    + html.slice(start, end) + "\nrender", {
+    CONFIG: { intent: "status" }, actions, document: { createElement: makeElement },
+    show: value => notices.push(value),
+    fetch: async (url, options) => {
+      requests.push({ url, method: options.method, credentials: options.credentials, body: JSON.parse(options.body) });
+      return Response.json({ ok: true, data: { state: "review_required", merge_request_id: requestId } });
+    },
+  });
+  const screen = { key: "status_unresolved", actions: [
+    { id: "recovery_evidence", method: "POST", endpoint: "/member/api/liff/recovery" },
+  ] };
+  render({ screen });
+  assert.equal(actions.children.length, 0);
+  render({ screen, recovery_binding: "fixture-session-binding" });
+  const [form] = actions.children;
+  assert.equal(form.children.at(-1).textContent, "Verify");
+  await form.submit({ preventDefault() {} });
+  assert.equal(requests.length, 0);
+  form.children[2].children[0].value = " Fixture ";
+  await form.submit({ preventDefault() {} });
+  assert.equal(form.removed, undefined);
+  assert.match(notices.at(-1), /ยังยืนยันไม่ได้ว่าคำขอเข้าคิว/);
+  requestId = "IMR-0123456789ABCDEF0123";
+  await form.submit({ preventDefault() {} });
+  assert.deepEqual(requests.slice(-1), [{
+    url: "/member/api/liff/recovery", method: "POST", credentials: "same-origin",
+    body: { nickname: "Fixture", recovery_binding: "fixture-session-binding" },
+  }]);
+  assert.equal(form.removed, true);
+  assert.equal(notices.at(-1), "ส่งข้อมูลให้เปอร์ตรวจแล้วครับ · เลขคำขอ " + requestId);
+});
+
+test("normal member profile exposes an explicit Telegram connect action independently of account hydration", async () => {
+  const html = await (await shell("/member/liff?intent=status&world=public")).text();
+  assert.match(html, /id="account"[\s\S]*?id="member-connect-telegram"/);
+  assert.match(html, /fetch\("\/member\/api\/liff\/telegram-bind"/);
 });

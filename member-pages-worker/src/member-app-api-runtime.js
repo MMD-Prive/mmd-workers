@@ -1,6 +1,9 @@
+import { readMemberHistoryPreload, recentServicesFromPreload } from "./member-history-preload.js";
+import { serializeMemberWorlds } from "../../shared/member-worlds.mjs";
 import liffFoundation from "./liff-identity-foundation.js";
 import { fixedTierExpiry } from "./fixed-tier-expiry.js";
-import { readClientBackedHistoryResult } from "./member-app-client-history.js";
+import { readClientBackedHistoryResult, resolveCanonicalClientForLine } from "./member-app-client-history.js";
+import { readOriginalBookingEvidence, mergeOriginalBookingEvidence } from "../../shared/original-booking-evidence.mjs";
 import { handleMemberAppSessionApi, isMemberAppSessionPath } from "./member-app-session.js";
 import { handleMemberAppSessionExtensionApi, isMemberAppSessionExtensionPath } from "./member-app-session-extension.js";
 import {
@@ -187,11 +190,12 @@ function paymentSnapshotFromSession(session = {}) {
   };
 }
 
-async function loadMemberAppSessionState(request, env = {}) {
+async function loadMemberAppSessionState(request, env = {}, {throwOnUnavailable=false} = {}) {
   const store = env.LIFF_IDENTITY_KV;
   const secret = String(env.LIFF_SESSION_SECRET || "");
   const token = cookieValue(request, SESSION_COOKIE);
-  if (!store?.get || secret.length < 32 || !token) return null;
+  if (!token) return null;
+  if (!store?.get || secret.length < 32) { if(throwOnUnavailable)throw Error("session_unavailable"); return null; }
   try {
     const hash = await hmacHex(secret, `session:${token}`);
     const sessionKey = `liff:session:${hash}`;
@@ -200,13 +204,26 @@ async function loadMemberAppSessionState(request, env = {}) {
     const lineUserId = asString(session.line_user_id, 160);
     if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) return null;
     return { store, sessionKey, session, lineUserId };
-  } catch {
+  } catch(error) {
+    if(throwOnUnavailable)throw error;
     return null;
   }
 }
 
-export async function readMemberAppSession(request, env = {}) {
-  const state = await loadMemberAppSessionState(request, env);
+// Server only. Keep the wallet key out of the public member/session DTO.
+export async function readCouponOwner(request, env) {
+  const state = await loadMemberAppSessionState(request, env, {throwOnUnavailable:true});
+  if (!state) return null;
+  const {session, lineUserId} = state;
+  if (!Number.isFinite(Number(session.expires_at)) || session.member_exists !== true ||
+      session.read_grace_only === true || typeof session.member_id !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(session.member_id) || session.member_id.startsWith('CB_QA_') ||
+      session.identity_key !== await hmacHex(env.LIFF_SESSION_SECRET, 'identity:' + lineUserId)) return null;
+  return {memberId:session.member_id, lineUserId, identityHash:session.identity_key};
+}
+
+export async function readMemberAppSession(request, env = {}, options = {}) {
+  const state = await loadMemberAppSessionState(request, env, options);
   if (!state) return null;
   return {
     lineUserId: state.lineUserId,
@@ -228,7 +245,7 @@ export function identityRecoveryStateFromEvidence(session = null, record = null)
   if (session.memberExists === true) return "linked";
 
   const sessionState = normalizedRecoveryStatus(session.identityRecoveryState);
-  if (["linked", "already_linked", "applied"].includes(sessionState)) return "linked";
+  if (["linked", "already_linked", "applied"].includes(sessionState)) return "review_required";
   if (["known_identity", "review_required"].includes(sessionState)) return "review_required";
 
   if (!record || typeof record !== "object") return "auto_resolving";
@@ -237,7 +254,8 @@ export function identityRecoveryStateFromEvidence(session = null, record = null)
   const matchType = normalizedRecoveryStatus(fields.match_type);
   const sourcePath = asString(fields.source_path, 240);
 
-  if (status === "applied") return "linked";
+  // An old merge request is not proof of a current LINE-to-member match.
+  if (status === "applied") return "review_required";
   if (
     status === "review_required"
     && matchType === "not_found"
@@ -297,9 +315,21 @@ function withIdentityRecovery(membership, state) {
   return { ...membership, identity_recovery: { state } };
 }
 
-export async function rememberMemberPaymentSnapshot(request, env = {}, input = {}) {
+export async function rememberMemberPaymentSnapshot(request, env = {}, input = {}, expectedSession = null, expectedSignupSession = null) {
   const state = await loadMemberAppSessionState(request, env);
   if (!state?.store?.put) return false;
+  if (expectedSession && (state.session.read_grace_only === true
+    || expectedSession.readGraceOnly || state.lineUserId !== expectedSession.lineUserId
+    || state.session.member_exists !== true || state.session.member_id !== expectedSession.memberId
+    || state.session.member_profile?.tier !== expectedSession.memberProfile?.tier
+    || state.session.member_profile?.membership_status !== expectedSession.memberProfile?.membership_status
+    || state.session.member_profile?.membership_expires_at !== expectedSession.memberProfile?.membership_expires_at)) return false;
+  if (expectedSignupSession && (state.session.read_grace_only || state.session.superseded_at
+    || state.lineUserId !== expectedSignupSession.line_user_id
+    || state.session.session_id !== expectedSignupSession.session_id
+    || state.session.rotation !== expectedSignupSession.rotation
+    || state.session.liff_intent !== "signup" || state.session.member_exists !== false
+    || state.session.identity_recovery_state || state.session.payment_ref || state.session.payment_intent_session_id)) return false;
   const paymentUrl = canonicalMemberPaymentUrl(input.customerPaymentUrl || input.customer_payment_url);
   const paymentRef = asString(input.paymentRef || input.payment_ref, 220);
   const sessionId = asString(input.sessionId || input.session_id, 220);
@@ -484,7 +514,7 @@ function sameAirtableTable(left, right) {
   return String(left || "").trim().toLowerCase() === String(right || "").trim().toLowerCase();
 }
 
-async function listExactLineAirtableRecords(env = {}, table = "", filterByFormula = "") {
+async function listExactLineAirtableRecords(env = {}, table = "", filterByFormula = "", identity = null) {
   const apiKey = String(env.AIRTABLE_API_KEY || "").trim();
   const baseId = String(env.AIRTABLE_BASE_ID || "").trim();
   if (!apiKey || !baseId || !table || !filterByFormula) return { state: "unavailable", records: [] };
@@ -508,14 +538,17 @@ async function listExactLineAirtableRecords(env = {}, table = "", filterByFormul
         ? await env.AIRTABLE_HTTP.fetch(new Request(url.toString(), init))
         : await fetch(url.toString(), init);
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload || !Array.isArray(payload.records)) {
+      if (!response.ok || !payload || !Array.isArray(payload.records)
+        || (Object.hasOwn(payload, "offset") && (typeof payload.offset !== "string" || !payload.offset.trim()))) {
         return { state: "unavailable", records };
       }
+      if (identity && payload.records.some(record => typeof record?.id !== "string" || !record.id.trim()
+        || record.fields?.[identity.field] !== identity.subject)) return { state: "unavailable", records };
       records.push(...payload.records);
       offset = asString(payload.offset, 512);
       if (!offset) break;
     }
-    return { state: "resolved", records };
+    return { state: offset ? "unavailable" : "resolved", records };
   } catch {
     return { state: "unavailable", records };
   } finally {
@@ -527,18 +560,20 @@ async function listExactLineAirtableRecords(env = {}, table = "", filterByFormul
 // show a verified LINE identity as a genuine new customer. The older staging
 // table remains display/history evidence only; an outage there cannot turn a
 // resolved canonical negative lookup into an indefinite signup block.
-async function readLegacyDisplayResult(env = {}, lineUserId = "") {
+async function readLegacyDisplayResult(env = {}, lineUserId = "", { strictIdentityRecords = false } = {}) {
   if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) {
     return { identityState: "unavailable", historyState: "unavailable", canonicalClientKnown: false, display: null };
   }
 
   const canonicalSource = resolveFastTrustAirtableSource(env);
   const canonicalFormula = fastTrustLineFormula(lineUserId, canonicalSource);
-  const canonical = await listExactLineAirtableRecords(env, canonicalSource.table, canonicalFormula);
+  const canonicalIdentity = strictIdentityRecords ? { field: canonicalSource.lineUserIdField, subject: lineUserId } : null;
+  const canonical = await listExactLineAirtableRecords(env, canonicalSource.table, canonicalFormula, canonicalIdentity);
   const legacyTable = legacyStagingTable(env);
   const legacy = sameAirtableTable(canonicalSource.table, legacyTable)
     ? canonical
-    : await listExactLineAirtableRecords(env, legacyTable, `{line_user_id}=${formulaString(lineUserId)}`);
+    : await listExactLineAirtableRecords(env, legacyTable, `{line_user_id}=${formulaString(lineUserId)}`,
+      strictIdentityRecords ? { field: "line_user_id", subject: lineUserId } : null);
   const canonicalDisplay = sourceUsesLegacyFields(canonicalSource)
     ? displayFromRecords(canonical.records, selectLegacySignal, "line_ofc_legacy_display_only", canonicalSource)
     : displayFromRecords(canonical.records, selectCanonicalDisplaySignal, "line_ofc_canonical_display_only", canonicalSource);
@@ -550,8 +585,27 @@ async function readLegacyDisplayResult(env = {}, lineUserId = "") {
     identityState: canonical.state,
     historyState: legacy.state,
     canonicalClientKnown: canonical.records.some((record) => fastTrustHasCanonicalClient(record, canonicalSource)),
+    canonicalAmbiguous: canonical.records.length > 1,
+    legacyDisplay,
     display: canonicalDisplay || legacyDisplay,
   };
+}
+
+// Checkout requires an affirmative clearance from the account and recovery
+// records. A display fallback or failed read cannot establish a new account.
+// Contact import rows, and the client they link to, are judged by auth-worker: its
+// member resolver flags every one that is more than a LINE chat, and that flag blocks signup.
+export async function hasNoPriorSignupIdentity(env, lineUserId) {
+  if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) return false;
+  const mergeTable = String(env.AIRTABLE_TABLE_IDENTITY_MERGE_REQUESTS || IDENTITY_MERGE_REQUESTS_TABLE).trim();
+  const [legacy, merges] = await Promise.all([
+    readLegacyDisplayResult(env, lineUserId, { strictIdentityRecords: true }),
+    listExactLineAirtableRecords(env, mergeTable, `{line_user_id}=${formulaString(lineUserId)}`),
+  ]);
+  return legacy.identityState === "resolved" && legacy.historyState === "resolved"
+    && !legacyIndicatesPriorMembership(legacy.display)
+    && !legacyIndicatesPriorMembership(legacy.legacyDisplay)
+    && merges.state === "resolved" && merges.records.length === 0;
 }
 
 function identityFromProfile(profile) {
@@ -570,7 +624,7 @@ function identityFromProfile(profile) {
     memberSince: asString(profile.member_since || profile.memberSince, 40) || null,
     primaryChannel: "line",
     avatarUrl: null,
-    memberRef: asString(profile.member_ref || profile.memberRef, 80) || null,
+    memberRef: /^[a-f0-9]{64}$/.test(String(profile.member_binding || '')) ? profile.member_binding : null,
   };
 }
 
@@ -606,6 +660,7 @@ function membershipFromDashboard(data) {
   const level = tier.status === "verified" ? normalizeLevel(tier.value) : "unknown";
   return {
     level,
+    worlds: serializeMemberWorlds(member.worlds),
     couponCardVariant: tier.status === "verified" ? couponCardVariant(tier.value) : null,
     couponCardVerified: tier.status === "verified" && Boolean(couponCardVariant(tier.value)),
     levelVerified: tier.status === "verified" && level !== "unknown",
@@ -671,11 +726,11 @@ function enrichMembership(baseMembership, session, legacy, {
     lifecycle = "expired";
   }
 
-  const fixedExpiry = fixedTierExpiry(membership);
+  const fixedExpiry = session?.memberExists === true && !session.readGraceOnly && !identityLookupUnavailable ? fixedTierExpiry({ ...membership, renewalDueAt: expiry }) : null;
   if (fixedExpiry) {
     expiry = fixedExpiry.expiresAt;
     lifecycle = fixedExpiry.lifecycle;
-    if (membership.status === "expired" || membership.status === "checking") membership.status = "active";
+    if (["active", "expired", "checking"].includes(membership.status)) membership.status = fixedExpiry.lifecycle;
   }
 
   membership.lifecycle = lifecycle;
@@ -842,7 +897,7 @@ function couponState(value) {
   return "checking";
 }
 
-function couponsFromWallet(payload) {
+export function couponsFromWallet(payload) {
   const wallet = asObject(payload.data || payload.wallet || payload);
   const state = couponState(wallet.status || wallet.state || wallet.code_status);
   const code = asString(wallet.code || wallet.personal_code, 64);
@@ -886,11 +941,25 @@ async function legacyEvidenceForRecoveryCheck(request, env) {
   return readLegacyDisplayResult(env, session.lineUserId);
 }
 
+function currentDashboardSession(snapshot, data) {
+  // The resolver may have recovered the member during this very request.
+  // Use only the server dashboard's result for presentation, never for grants.
+  if (!snapshot || snapshot.readGraceOnly || snapshot.memberExists) return snapshot;
+  if (data.identity_recovery?.state === "linked" && data.member) {
+    return { ...snapshot, memberExists: true };
+  }
+  if (data.dashboard_state === "checking" && data.identity_recovery?.state === "review_required") {
+    return { ...snapshot, identityRecoveryState: "review_required" };
+  }
+  return snapshot;
+}
+
 async function adaptDashboard(request, env, delegate) {
-  const sessionSnapshot = await readMemberAppSession(request, env);
+  const before = await readMemberAppSession(request, env);
   const result = await readUpstream(request, env, delegate, "/api/member/dashboard");
   if (!result.ok) return result.response;
   const data = asObject(result.payload.data);
+  const sessionSnapshot = currentDashboardSession(before, data);
   const baseMembership = membershipFromDashboard(data);
   const points = pointsSummaryFromDashboard(data);
   const canonicalHistory = historyFromDashboard(data);
@@ -934,10 +1003,28 @@ async function adaptDashboard(request, env, delegate) {
 async function adaptProfile(request, env, delegate) {
   const sessionSnapshot = await readMemberAppSession(request, env);
   const result = await readUpstream(request, env, delegate, "/member/api/liff/profile");
-  if (!result.ok) return result.response;
+  if (!result.ok) {
+    const response = result.response;
+    if (response.status !== 404 || !sessionSnapshot || sessionSnapshot.memberExists ||
+        sessionSnapshot.memberId || sessionSnapshot.readGraceOnly) return response;
+    const error = await response.clone().json().catch(() => null);
+    if (error?.ok !== false || error.error?.code !== "MEMBER_PROFILE_NOT_FOUND") return response;
+    // Keep the rotated cookie. A verified LINE identity with no member is a
+    // pending app profile. Do not alter the underlying LIFF 404 contract.
+    return responseFrom(new Response(null, { headers: response.headers }), {
+      ...identityFromProfile({}), line_connected: true, match_state: "pending_review",
+      identity_recovery: { state: error.error.review_required === true ? "review_required" : await readIdentityRecoveryState(env, sessionSnapshot) },
+      member_display_name: null, line_display_name: null, membership_worlds: serializeMemberWorlds(null),
+      membership_tier: null, membership_status: null, points_confirmed: null,
+      active_through: null, member_since: null, verified_service_count: null,
+      service_history_summary: { items: [] }, actual_access: "checking",
+    });
+  }
   const profile = asObject(result.payload.data);
   const status = normalizeStatus(profile.membership_status);
-  const matched = (sessionSnapshot?.memberExists === true || Boolean(profile.member_id)) && !["checking", "pending_review"].includes(status);
+  const matched = (sessionSnapshot?.memberExists === true || Boolean(profile.member_id) ||
+    Boolean(sessionSnapshot && !sessionSnapshot.readGraceOnly && identityFromProfile(profile).memberRef))
+    && !["checking", "pending_review"].includes(status);
   const count = asNumber(profile.points_records_count);
   const points = count !== null && Number.isInteger(count) && count >= 0 ? asNumber(profile.points) : null;
   return responseFrom(result.upstream, {
@@ -946,6 +1033,7 @@ async function adaptProfile(request, env, delegate) {
     member_display_name: asString(profile.display_name, 120) || null,
     line_display_name: asString(profile.line_display_name, 120) || null,
     line_connected: true,
+    membership_worlds: serializeMemberWorlds(profile.membership_worlds || profile.customer_360?.membership_worlds),
     membership_tier: matched ? normalizeLevel(profile.tier) : null,
     membership_status: matched ? status : null,
     points_confirmed: matched ? points : null,
@@ -960,9 +1048,10 @@ async function adaptProfile(request, env, delegate) {
 }
 
 async function adaptMembership(request, env, delegate) {
-  const sessionSnapshot = await readMemberAppSession(request, env);
+  const before = await readMemberAppSession(request, env);
   const result = await readUpstream(request, env, delegate, "/api/member/dashboard");
   if (!result.ok) return result.response;
+  const sessionSnapshot = currentDashboardSession(before, asObject(result.payload.data));
   const baseMembership = membershipFromDashboard(asObject(result.payload.data));
   const needsLegacy = Boolean(sessionSnapshot?.lineUserId)
     && (sessionSnapshot.memberExists === false || baseMembership.levelVerified !== true || baseMembership.status === "checking");
@@ -1004,24 +1093,43 @@ async function adaptPoints(request, env, delegate) {
   });
 }
 
+export async function readSessionBookingEvidence(env, sessionSnapshot) {
+  if (!sessionSnapshot?.lineUserId) return { state: "unavailable", items: [] };
+  try {
+    const client = await resolveCanonicalClientForLine(env, sessionSnapshot.lineUserId);
+    if (!client?.id) return { state: "unavailable", items: [] };
+    const lineField = String(env.AIRTABLE_CLIENTS_LINE_USER_ID_FIELD || "line_user_id");
+    if (client.fields?.[lineField] && client.fields[lineField] !== sessionSnapshot.lineUserId) return { state: "unavailable", items: [] };
+    return readOriginalBookingEvidence(env, client.id);
+  } catch { return { state: "unavailable", items: [] }; }
+}
+
 async function adaptHistory(request, env, delegate) {
   const sessionSnapshot = await readMemberAppSession(request, env);
+  const evidence = await readSessionBookingEvidence(env, sessionSnapshot);
+  const withEvidence = items => mergeOriginalBookingEvidence(items, evidence.items);
+  if (sessionSnapshot?.lineUserId && sessionSnapshot?.memberId) {
+    const preload = await readMemberHistoryPreload(env, sessionSnapshot.lineUserId).catch(() => null);
+    const recent = recentServicesFromPreload(preload, sessionSnapshot.memberId);
+    if (recent?.length) return Response.json(withEvidence(recent), { headers: { "cache-control": "no-store" } });
+  }
   const result = await readUpstream(request, env, delegate, "/api/member/dashboard");
   if (!result.ok) return result.response;
   const data = asObject(result.payload.data);
   const items = historyFromDashboard(data);
   if (items.length === 0 && sessionSnapshot?.lineUserId) {
     const linkedHistory = await readClientBackedHistoryResult(env, sessionSnapshot.lineUserId);
-    if (linkedHistory.items.length) return responseFrom(result.upstream, linkedHistory.items);
+    if (linkedHistory.items.length) return responseFrom(result.upstream, withEvidence(linkedHistory.items));
+    if (evidence.items.length) return responseFrom(result.upstream, withEvidence([]));
     if (linkedHistory.state !== "resolved") return responseFrom(result.upstream, { state: "checking", items: [] });
   }
-  if (items.length === 0) {
+  if (items.length === 0 && evidence.items.length === 0) {
     const legacyEvidence = await legacyEvidenceForRecoveryCheck(request, env);
     if (legacyEvidence?.display?.historicalServiceEvidence || legacyEvidence?.historyState === "unavailable") {
       return responseFrom(result.upstream, { state: "checking", items: [] });
     }
   }
-  if (items.length) return responseFrom(result.upstream, items);
+  if (items.length || evidence.items.length) return responseFrom(result.upstream, withEvidence(items));
   const complete = ["verified", "empty"].includes(data.history?.status)
     && ["verified_history", "empty"].includes(data.payment_history?.status);
   return responseFrom(result.upstream, { state: complete ? "resolved" : "checking", items: [] });

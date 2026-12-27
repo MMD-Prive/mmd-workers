@@ -1,3 +1,4 @@
+import { handleSigilNow } from "./sigil-now.js";
 // Published editorial projection only; no shared cache can retain withdrawn posts.
 const COLLECTION = '6ad1c108b1deb34b49019a10';
 const PATHS = new Set(['/api/v1/member/updates/list', '/api/member/app/updates']);
@@ -27,23 +28,38 @@ async function boundedJson(response) {
 }
 export async function listMmdNowItems(env, live) {
   let offset=0;const items=[];
+  if(!env.WEBFLOW_CMS_TOKEN && typeof env.WEBFLOW_CMS_HTTP?.fetch !== 'function') throw Error('cms_not_configured');
   for(let page=0;page<10;page++){
     const endpoint=`https://api.webflow.com/v2/collections/${COLLECTION}/items${live?'/live':''}?limit=100&offset=${offset}`;
-    const request=new Request(endpoint,{headers:{Authorization:`Bearer ${env.WEBFLOW_CMS_TOKEN}`,accept:'application/json'},signal:AbortSignal.timeout(10000),redirect:'error'});
+    const requestHeaders={accept:'application/json'};
+    if(env.WEBFLOW_CMS_TOKEN) requestHeaders.Authorization='Bearer '+env.WEBFLOW_CMS_TOKEN;
+    // Workers does not support redirect:'error'. Keep redirects visible and
+    // let boundedJson reject every non-2xx response without following Location.
+    const request=new Request(endpoint,{headers:requestHeaders,signal:AbortSignal.timeout(10000),redirect:'manual'});
     const response=env.WEBFLOW_CMS_HTTP?.fetch ? await env.WEBFLOW_CMS_HTTP.fetch(request) : await fetch(request);
     const data=await boundedJson(response);if(!Array.isArray(data.items)||!Number.isInteger(data.pagination?.total))throw Error('cms_malformed');
     items.push(...data.items);offset+=data.items.length;if(offset>=data.pagination.total)return items;if(!data.items.length)break;
   }throw Error('cms_incomplete');
 }
-export async function handleMemberUpdates(request, env, readSession) {
-  const respond=(body,status=200)=>Response.json(body,{status,headers:HEADERS});
+export async function handleMemberUpdates(request, env, readSession, readEntitlement) {
+  const respond=(body,status=200)=>{
+    // Fixed vocabulary only: no session, CMS payload, exception text or URL.
+    console.info('member_updates_read', {status, outcome:body.ok === true ? 'published_projection' : body.error.code});
+    return Response.json(body,{status,headers:HEADERS});
+  };
   if(request.method!=='GET')return respond({ok:false,error:{code:'METHOD_NOT_ALLOWED'}},405);
   const session=await readSession(request,env);
   if(!session?.lineUserId || session.memberExists!==true || !session.memberId)return respond({ok:false,error:{code:'MEMBER_SESSION_REQUIRED'}},401);
+  const selectors = new URL(request.url).searchParams;
+  if (selectors.has("world")) {
+    if (selectors.get("world") === "sigil") return handleSigilNow(request,env,session,readEntitlement);
+    if (selectors.getAll("world").length !== 1 || selectors.get("world") !== "public") return respond({ok:false,error:{code:'INVALID_SELECTOR'}},400);
+  }
+  if (selectors.has("cover")) return respond({ok:false,error:{code:'INVALID_SELECTOR'}},400);
   if(!env.WEBFLOW_CMS_TOKEN)return respond({ok:false,error:{code:'CMS_NOT_CONFIGURED'}},503);
   try {
     const [live,staged]=await Promise.all([listMmdNowItems(env,true),listMmdNowItems(env,false)]);
     const n=Number(new URL(request.url).searchParams.get('limit') || 10);const limit=Number.isInteger(n)?Math.max(1,Math.min(20,n)):10;
-    return respond({ok:true,items:projectPublishedUpdates(live,staged,limit),source:'webflow_mmd_now',checked_at:new Date().toISOString()});
+    return respond({ok:true,items:projectPublishedUpdates(live,staged,limit),source:'webflow_mmd_now',audience:'public',checked_at:new Date().toISOString()});
   } catch { return respond({ok:false,error:{code:'CMS_UNAVAILABLE'}},503); }
 }

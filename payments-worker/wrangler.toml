@@ -77,3 +77,7 @@ service = "member-pages-worker"
 binding = "PAY_SESSIONS_KV"
 id = "e0c6b8a0785e462dad6d01f61a893e87"
 preview_id = "8f3ede8e3b0f447ea046cee47c7eef0b"
+
+[[services]]
+binding = "TELEGRAM_ROUTER"
+service = "telegram-worker"

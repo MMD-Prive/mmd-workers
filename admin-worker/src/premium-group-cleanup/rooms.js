@@ -7,6 +7,7 @@
 //   preview  : public channel, view only
 // Anything uncertain is review_required (owner only). Chat ids come from env, never from code.
 import { CAPABILITIES } from "../../../auth-worker/src/member-entitlement-resolver.js";
+import { protectedRoomPolicy } from "../../../auth-worker/src/protected-telegram-room-policy.js";
 import { clean, token } from "../hype-job-daily/util.js";
 
 export const ROOM_STATE = Object.freeze({
@@ -105,16 +106,16 @@ function evaluateRoomBase(room, entitlements = [], { now = Date.now(), promoGrac
     return res(ROOM_STATE.REMOVE_CANDIDATE, ROOM_REASON.TIER_BELOW_ROOM);
   }
 
-  if (room === "black") {
-    if (liveVipClass) return res(ROOM_STATE.OK, ROOM_REASON.ENTITLED);
-    if (hasVipClass) return res(ROOM_STATE.REVIEW, ROOM_REASON.VIP_CLASS_EXPIRED);
-    return res(ROOM_STATE.REMOVE_CANDIDATE, ROOM_REASON.TIER_BELOW_ROOM);
-  }
-
-  if (room === "inner") {
-    if (liveCaps.has(CAPABILITIES.SVIP)) return res(ROOM_STATE.OK, ROOM_REASON.ENTITLED);
-    if (ents.some((e) => e.capability === CAPABILITIES.SVIP)) return res(ROOM_STATE.REVIEW, ROOM_REASON.VIP_CLASS_EXPIRED);
-    return res(ROOM_STATE.REMOVE_CANDIDATE, ROOM_REASON.TIER_BELOW_ROOM);
+  if (room === "black" || room === "inner") {
+    // The owner preview evaluates policy without using Telegram presence as evidence.
+    const active = live.filter(e => e.lifecycle !== "grace");
+    const policy = protectedRoomPolicy({
+      schema_version: "my_mmd_entitlement_resolver_v1",
+      entitlements: ents,
+      access: { new_telegram_grants_allowed: !live.some(e => e.lifecycle === "grace"), new_protected_grants_allowed: active.length > 0 },
+    })[room === "inner" ? "svip" : "black"];
+    if (policy.state === "invite") return res(ROOM_STATE.OK, ROOM_REASON.ENTITLED);
+    return res(ROOM_STATE.REVIEW, policy.reason);
   }
 
   return res(ROOM_STATE.REVIEW, ROOM_REASON.VIP_CLASS_UNVERIFIED);
