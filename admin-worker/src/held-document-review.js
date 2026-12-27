@@ -1,5 +1,4 @@
 import { readCredentialBoundAdminActor, getCredentialBoundAdminLoginCredential } from './credential-bound-admin-session.js';
-import { projectPaymentCustomerRename } from '../../member-dashboard-chat-worker/src/payment-proof-intelligence.mjs';
 
 export const HELD_DOCUMENT_API = '/v1/admin/payments/held-images';
 const PREFIXES = ['line-ofc/held-evidence-review/', 'line-ofc/held-evidence/'];
@@ -177,9 +176,9 @@ async function resolveCustomer(env, uid) {
   try {
     const clients = await query(env, env.AIRTABLE_TABLE_CLIENTS_ID || env.AIRTABLE_TABLE_CLIENTS || 'Clients', `{line_user_id}='${uid}'`, ['line_user_id', 'mmd_client_name']);
     if (clients.length !== 1 || clients[0]?.fields?.line_user_id !== uid) return { ...unknown, identity_state: clients.length > 1 ? 'ambiguous' : 'unresolved' };
-    const rename = projectPaymentCustomerRename(clients[0], uid);
-    // No name-only fallback and no read-repair/profile endpoint calls.
-    const name = rename?.per_rename || '';
+    // Only the single exact LINE match above may supply the saved display name.
+    const saved = clients[0].fields.mmd_client_name;
+    const name = typeof saved === 'string' ? saved.trim() : '';
     // Even a source-bound display field must not disclose a pasted contact or
     // credential in the queue. Dates/normal nicknames remain display-only.
     if (!name || /[\r\n\t<>@]/u.test(name) || /https?:|www\.|\b(?:bearer|authorization|password|secret|token|cookie)\b|\bsk-/iu.test(name)
