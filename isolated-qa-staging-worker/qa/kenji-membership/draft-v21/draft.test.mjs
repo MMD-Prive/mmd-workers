@@ -24,7 +24,7 @@ test('wrong baseline',()=>assert.throws(()=>compose('unreviewed')));
 const html=await (await call()).text();
 test('primary read only',async()=>{
   const r=await call({method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');
-  assert.equal(r.headers.get('X-Kenji-Draft'),'2.3');
+  assert.equal(r.headers.get('X-Kenji-Draft'),'2.4');
   assert.match(r.headers.get('cache-control'),/no-store/);
   assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   assert.doesNotMatch(html,/innerHTML|localStorage|sessionStorage|console\.|href=|https:\/\/api\./);
@@ -243,4 +243,82 @@ test('price follow-up remembers the selected person and never guesses',async()=>
 test('only one signup pitch until an explicit request',async()=>{
   const s=setup();await s.say('มีบริการอะไรบ้าง');
   assert.doesNotMatch(await s.say('สมัคร'),/690|signup22/);
+});
+for(const line of ['แค่ถามเฉยๆ ยังไม่นัด','ยังไม่จองครับ','แค่สอบถามเฉย ๆ','ยังไม่อยากนัด','ยังไม่พร้อมจอง','ไม่ต้องเช็กคิวครับ','ขอแค่ข้อมูลก่อน']) {
+  test('pause a plan: '+line,async()=>{
+    const s=setup();await s.say('สนใจน้องเมฆครับ','svip');
+    assert.match(await s.say(line),/ก่อนได้|สบาย|ไว้พร้อม/);
+    for(const q of ['ครับ','สวัสดีครับ','มีบริการอะไรบ้าง','ไปทานข้าว']) {
+      assert.doesNotMatch(await s.say(q),/690|signup22|คิว|วันไหน|อยาก|สนใจ|กี่โมง/);
+    }
+    assert.match(await s.say('งั้นขอนัดคนนี้วันเสาร์'),/เมฆ.*กี่โมง/);
+  });
+}
+test('answer a price question without reopening a booking',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','member');
+  const r=await s.say('แค่ถามราคาคนนี้ ยังไม่จองนะครับ');
+  assert.match(r,/ราคา|ค่าบริการ/);assert.doesNotMatch(r,/คิว|วันไหน|กี่โมง|ไปไหน|690/);
+});
+test('no automatic pitch after browsing, explicit request can still join',async()=>{
+  const s=setup();assert.match(await s.say('ขอดูก่อนนะครับ'),/profiles/);
+  assert.doesNotMatch(await s.say('มีบริการอะไรบ้าง'),/สนใจ|690|signup22/);
+  assert.match(await s.say('ขอลิงก์สมัครครับ'),/signup22/);
+});
+test('budget after full plan is heard once, updated, recalled on request only',async()=>{
+  const s=setup();await s.say('น้องเมฆวันเสาร์สองทุ่ม','svip');
+  const r=await s.say('งบ 3000 ครับ');assert.match(r,/3,000/);assert.doesNotMatch(r,/คิว|เสาร์|ทุ่ม|วันไหน/);
+  assert.equal(await s.say('งบ 3,000 ครับ'),'งดตอบตามกฎ');
+  assert.match(await s.say('เปลี่ยนงบเป็น 4500'),/4,500/);
+  assert.match(await s.say('งบที่บอกไว้เท่าไหร่'),/4,500/);
+  s.ui.reset.onclick();assert.doesNotMatch(await s.say('งบเท่าไหร่'),/4,500|3,000/);
+});
+test('close without another sales prompt, repeat thanks silently',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','member');
+  assert.match(await s.say('ขอบคุณครับ'),/ยินดี/);
+  assert.equal(await s.say('ขอบคุณมากครับ'),'งดตอบตามกฎ');
+  assert.equal(await s.say('ครับผม'),'งดตอบตามกฎ');
+  assert.match(await s.say('คนนี้กี่บาท'),/เมฆ/);
+});
+test('SVIP tone uses known name, new customers get neutral welcome',async()=>{
+  const talks=[];
+  for(const mode of ['new','svip']){
+    const s=setup();await s.say('ชื่อปอนด์ครับ',mode);
+    talks.push(await s.say('ยังไม่นัดครับ'));
+  }
+  assert.match(talks[1],/คร้าบ.*คุณปอนด์.*ก่อนได้/);assert.doesNotMatch(talks[0],/คร้าบ/);
+});
+test('budget is not a quote and never overrides billing or access guards',async()=>{
+  for(const mode of ['owner','pending','unknown','svip']){
+    const s=setup();assert.doesNotMatch(await s.say('โอนแล้ว งบ 3000 ยังไม่จอง',mode),/3,000|3000|signup22|ผ่านแล้ว/);
+  }
+});
+test('stop after a rejection even when a model was selected, no automatic booking restart',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ');
+  await s.say('ยังไม่สมัครครับ');
+  assert.doesNotMatch(await s.say('คนนี้ล่ะ'),/คิว|วันไหน|สมัครผ่าน|690/);
+  assert.doesNotMatch(await s.say('ยังไม่อยากสมัคร ขอแค่ตัวอย่าง'),/signup22/);
+});
+test('do not claim a budget ceiling from a time or incomplete amount',async()=>{
+  for(const line of ['งบประมาณเท่าไหร่','งบ 3,000-5,000','งบ 3000.50','งบ 3000k','ประมาณ 20:00'])
+    assert.doesNotMatch(await setup().say(line),/งบ.*บาท/);
+});
+test('do not resurrect discarded person or reuse a price for another person',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','svip');await s.say('แค่ถามเฉยๆ');
+  await s.say('ไม่เอาคนนี้แล้ว');
+  assert.doesNotMatch(await s.say('คนนี้กี่บาท'),/เมฆ/);
+});
+test('mixed pause keeps budget and name but does not solicit a booking',async()=>{
+  const s=setup();
+  const r=await s.say('น้องเมฆ งบ 3500 ครับ แค่ถามเฉยๆ ยังไม่นัด','member');
+  assert.match(r,/3,500/);assert.doesNotMatch(r,/คิว|วันไหน|ไปไหน/);
+  assert.match(await s.say('คนนี้กี่บาท'),/เมฆ/);
+});
+test('pause again after resuming and do not restart a plan from an acknowledgement',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','svip');await s.say('ยังไม่นัด');
+  await s.say('ขอนัดวันเสาร์');await s.say('ขอคิดก่อน');
+  assert.doesNotMatch(await s.say('คนนี้ล่ะ'),/วันไหน|กี่โมง|คิว/);
+  await s.say('ขอบคุณครับ');assert.equal(await s.say('🙏'),'งดตอบตามกฎ');
+});
+test('asking about a person in passing does not sell or request details',async()=>{
+  assert.doesNotMatch(await setup().say('คนนี้แค่ถามเฉยๆ ยังไม่จอง'),/ชื่อ|กี่โมง|วันไหน|คิว|690/);
 });
