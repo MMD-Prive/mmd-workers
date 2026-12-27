@@ -152,8 +152,7 @@ export async function renewalClient(pilot=false){
       const facts=review.facts;
       if(facts && review.care.onePlusOne==='review'){
         if(facts.extended) el('one').textContent='พบประวัติเพิ่ม 12 เดือน · รอตรวจประเภทสิทธิ์';
-        else if(facts.joinedBefore===true) el('one').textContent='สมัครก่อนกำหนด · รอตรวจประวัติรับสิทธิ์';
-        else if(facts.joinedBefore===false) el('one').textContent='วันที่สมัครไม่เข้าเกณฑ์';
+        else el("one").textContent="รอตรวจประวัติการรับ CARE BACK";
       }
       if(facts && review.care.premium90==='review'){
         if(facts.payment==='session_review') el('ninety').textContent='รอตรวจการเชื่อมสลิปกับรายการ LINE';
