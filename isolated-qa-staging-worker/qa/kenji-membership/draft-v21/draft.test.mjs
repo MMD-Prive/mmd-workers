@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {draft} from './per-draft-v21.mjs';
+import {draft,draftLogin} from './per-draft-v21.mjs';
 import {compose} from './compose.mjs';
 
 const url='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/kenji/draft-v21';
@@ -64,3 +64,30 @@ test('continuity, single CTA, mode reset',async()=>{
 });
 test('no repeat unless requested',async()=>{const {say}=setup();await say('สมัคร');assert.doesNotMatch(await say('สมัคร'),/signup22/);assert.match(await say('กดตรงไหน'),/signup22/)});
 test('expired session clears history',async()=>{const s=setup();await s.say('สมัคร');s.expire();assert.match(await s.say('สมัคร'),/ตรวจสิทธิ์/);assert.equal(s.messages.length,1)});
+const login = new URL('/member/liff?intent=status&return_to='+encodeURIComponent(new URL(url).pathname),url);
+test('401 opens QA verification in same tab',async()=>{
+  const page=await (await call({token:''})).text();
+  assert.match(page,/target="_self"/);
+  assert.doesNotMatch(page,/_blank|window.open|http-equiv/);
+  assert.equal(new URL(page.match(/href="([^"]+)"/)[1].replace('&amp;','&'),url).href,login.href);
+});
+for (const suffix of ['', '&code=mock&state=mock']) test('fixed return '+suffix,async()=>{
+  const r=draftLogin(new Request(login.href+suffix),env,(req,config,to)=>{
+    assert.equal(config.LINE_LIFF_ID,env.QA_LIFF_ID);
+    return new URL(to,req.url).href;
+  });
+  assert.equal(r,url);
+  assert.equal((await call({u:r})).status,200);
+  assert.equal((await call({u:r,who:null})).status,403);
+  assert.equal((await call({u:r,verify:()=>null})).status,401);
+});
+test('unrelated login paths stay untouched',()=>{
+  for (const u of [url,new URL('/member/liff',url),login.href.replace('draft-v21','other'),login.href.replace('staging','else')])
+    assert.equal(draftLogin(new Request(u),env),null);
+});
+test('deny ambiguous flows and non-QA config',()=>{
+  for(const suffix of ['&return_to=https://example.org','&intent=status','&next=/','&vfinal_parity=1','&switch_account=1'])
+    assert.equal(draftLogin(new Request(login.href+suffix),env).status,400);
+  assert.equal(draftLogin(new Request(login),{}).status,400);
+  assert.equal(draftLogin(new Request(login,{method:'POST'}),env).status,400);
+});

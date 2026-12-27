@@ -131,13 +131,30 @@ function chat(c, respond) {
   window.addEventListener('pagehide',reset);
 }
 
+const room = '/member/kenji/draft-v21';
+const loginPath = '/member/liff?intent=status&return_to=' + encodeURIComponent(room);
+
+export function draftLogin(request, env, render) {
+  const u = new URL(request.url);
+  const p = u.searchParams;
+  if (u.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
+      u.pathname !== '/member/liff' || !p.getAll('return_to').includes(room)) return null;
+  if (request.method !== 'GET' || env.QA_ENABLED !== 'true' ||
+      env.QA_LIFF_ID !== '2012247942-w3oDpgpB' || p.get('intent') !== 'status' ||
+      p.getAll('intent').length !== 1 || p.getAll('return_to').length !== 1 ||
+      p.has('vfinal_parity') || p.has('switch_account') || p.has('next'))
+    return new Response(null,{status:400,headers:{'Cache-Control':'private, no-store'}});
+  // Keep the existing SDK callback and LINE token verification. Never echo a supplied destination.
+  return render(request, {LINE_LIFF_ID:env.QA_LIFF_ID}, room);
+}
+
 export async function draft(request, env, verify, owner) {
   const url = new URL(request.url);
   const headers = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
     'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'};
   const deny = status => {
     if (status === 401 && request.method === 'GET') {
-      return new Response('<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><p>เปิด Kenji QA ด้วยบัญชีหลัก แล้วกลับมาโหลดหน้านี้อีกครั้งในเบราว์เซอร์เดิม</p><a href="/member/liff" target="_blank" rel="noopener">ยืนยันบัญชี QA</a>',{status,headers:{...headers,'Content-Type':'text/html;charset=utf-8'}});
+      return new Response('<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><p>ยืนยัน LINE ด้วยบัญชีหลัก แล้วระบบจะพากลับห้องทดลอง Kenji QA อัตโนมัติ</p><a href="' + loginPath.replace('&','&amp;') + '" target="_self">ยืนยันบัญชี QA</a>',{status,headers:{...headers,'Content-Type':'text/html;charset=utf-8'}});
     }
     return new Response(null,{status,headers});
   };
