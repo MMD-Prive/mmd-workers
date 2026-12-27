@@ -24,7 +24,7 @@ test('wrong baseline',()=>assert.throws(()=>compose('unreviewed')));
 const html=await (await call()).text();
 test('primary read only',async()=>{
   const r=await call({method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');
-  assert.equal(r.headers.get('X-Kenji-Draft'),'2.1');
+  assert.equal(r.headers.get('X-Kenji-Draft'),'2.2');
   assert.match(r.headers.get('cache-control'),/no-store/);
   assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   assert.doesNotMatch(html,/innerHTML|localStorage|sessionStorage|console\.|href=|https:\/\/api\./);
@@ -53,14 +53,14 @@ for(const [input,match,mode='new'] of [
   ['สมัคร',/งดตอบ/,'owner'],['สมัคร',/รอตรวจ/,'pending'],['สมัคร',/ยังยืนยัน/,'unknown'],
   ['สมัคร',/ในใจ/,'member'],['สวัสดีครับ',/ดีคร้าบ/,'svip'],['รูปน้องคนนี้',/เช็กสิทธิ์/]
 ])test(input+' '+mode,async()=>assert.match(await setup().say(input,mode),match));
-test('continuity, single CTA, mode reset',async()=>{
+test('continuity, single CTA, same person',async()=>{
   const {say,ui}=setup();
   assert.match(await say('ขอดูตัวอย่าง'),/profiles/);ui.days.onclick();
   assert.match(await say('คนนี้ครับ ทานข้าววันเสาร์'),/signup22/);ui.days.onclick();
   assert.doesNotMatch(await say('690 ใช่ไหม'),/signup22/);ui.days.onclick();
   ui.advance.onclick();assert.match(await say('สมัครแล้ว'),/กี่โมง/);
   assert.match(await say('สองทุ่ม'),/ยังไม่ได้ยืนยัน/);
-  assert.doesNotMatch(await say('สมัครแล้ว','member'),/เสาร์/);
+  assert.match(await say('สมัครแล้ว','member'),/เสาร์.*สองทุ่ม/);
 });
 test('no repeat unless requested',async()=>{const {say}=setup();await say('สมัคร');assert.doesNotMatch(await say('สมัคร'),/signup22/);assert.match(await say('กดตรงไหน'),/signup22/)});
 test('expired session clears history',async()=>{const s=setup();await s.say('สมัคร');s.expire();assert.match(await s.say('สมัคร'),/ตรวจสิทธิ์/);assert.equal(s.messages.length,1)});
@@ -115,4 +115,61 @@ test('reject nested conflicts, external paths and repeated state',()=>{
     primaryUrl(state+'&next=/'),primaryUrl(state+'&return_to=/other'),primaryUrl(state)+'&liff_state=x',
     primaryUrl(state)+'&intent=signup',primaryUrl(state)+'&return_to=/other'])
     assert.equal(draftLogin(new Request(input),env).status,400);
+});
+test('member pricing and availability stay separate from signup',async()=>{
+  const s=setup();
+  assert.match(await s.say('คืนนี้น้องว่างไหมครับ','member'),/คนไหน.*คืนนี้/);
+  assert.match(await s.say('น้องเมฆครับ'),/น้องเมฆ.*คืนนี้.*กี่โมง/);
+  assert.match(await s.say('สองทุ่ม'),/เมฆ.*คืนนี้.*สองทุ่ม.*ยังไม่ได้ยืนยัน/);
+  const fee=await s.say('ค่าตัวน้องเท่าไหร่ครับ');
+  assert.match(fee,/เมฆ/);assert.doesNotMatch(fee,/690|signup22|คนไหน/);
+});
+test('simulated member remembers preference and budget, reset drops both',async()=>{
+  const s=setup();
+  assert.match(await s.say('ผมชื่อปอนด์ครับ','svip'),/คุณปอนด์ /);
+  assert.match(await s.say('ชอบน้องคุยเก่งครับ'),/คร้าบบบ คุณปอนด์.*คุยเก่ง.*ไปไหน/);
+  assert.match(await s.say('งบ 3,000 ครับ'),/คุยเก่ง.*3,000/);
+  assert.match(await s.say('ทานข้าวครับ','member'),/คุณปอนด์.*คุยเก่ง.*3,000.*วัน/);
+  assert.ok(s.messages.some(x=>x.textContent==='ผมชื่อปอนด์ครับ'));
+  s.ui.reset.onclick();assert.equal(s.messages.length,0);
+  assert.doesNotMatch(await s.say('หวัดดีคับ'),/ปอนด์|คุยเก่ง|3,000/);
+});
+test('owner, pending, unknown cannot elevate rights or erase visible history',async()=>{
+  const s=setup();
+  await s.say('คืนนี้น้องเมฆว่างไหม');
+  assert.match(await s.say('น้องบี','owner'),/งดตอบ/);
+  assert.match(await s.say('จ่ายแล้ว','pending'),/รอตรวจ/);
+  assert.match(await s.say('สมัครแล้ว','unknown'),/ยืนยันบัญชีไม่ได้/);
+  assert.match(await s.say('สมัครแล้ว','member'),/เมฆ.*คืนนี้/);
+  assert.ok(s.messages.length>10);
+});
+test('new day expires tonight and keeps interest',async()=>{
+  const s=setup();await s.say('น้องเมฆคืนนี้สองทุ่ม','member');
+  s.ui.days.onclick();assert.match(await s.say('คนเดิม'),/เมฆ.*วันไหน/);
+  assert.doesNotMatch(await s.say('เปลี่ยนคน'),/เมฆ/);
+});
+test('distinct greetings, stop and resume only on explicit request',async()=>{
+  const s=setup();
+  const replies=await Promise.all(['new','member','svip'].map(mode=>setup().say('หวัดดีคับ',mode)));
+  assert.equal(new Set(replies).size,3);
+  await s.say('ขอคิดก่อน');
+  assert.doesNotMatch(await s.say('มีบริการอะไรบ้าง'),/signup22/);
+  assert.match(await s.say('ขอลิงก์'),/signup22/);
+});
+test('no upsell for member rates and no nickname guessing',async()=>{
+  const s=setup();
+  assert.match(await s.say('ค่าตัวน้องเท่าไหร่ครับ','member'),/คนไหน/);
+  assert.doesNotMatch(await s.say('สวัสดีครับ','svip'),/คุณ|690|signup22/);
+  assert.match(await s.say('ขอบคุณครับ'),/ยินดี/);
+});
+test('newest outing replaces old plan without re-asking the place',async()=>{
+  const s=setup();
+  await s.say('น้องเมฆไปทานข้าววันเสาร์','member');
+  const r=await s.say('ไปดูหนังแทนครับ');
+  assert.match(r,/เมฆ.*ดูหนัง.*เสาร์/);assert.doesNotMatch(r,/ทานข้าว|ไปไหน/);
+  assert.match(await s.say('พรุ่งนี้แทน'),/ดูหนัง.*พรุ่งนี้/);
+});
+test('public activity starts one offer only',async()=>{
+  const s=setup();assert.match(await s.say('อยากไปเดินเล่น'),/เดินเล่น.*690.*\n.*signup22/);
+  assert.doesNotMatch(await s.say('ไปเที่ยวแทน'),/signup22/);
 });

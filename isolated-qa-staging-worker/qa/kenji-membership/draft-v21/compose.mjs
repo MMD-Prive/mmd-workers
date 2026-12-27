@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 export function compose(entry) {
   const hash = createHash('sha256').update(entry).digest('hex');
+  // V2.2 keeps the verified LIFF handoff and room path intact.
+  if (hash === '26ea987327a07a10df2da7b01dcbbb73461fae91c60efff05f8739bc145f4079') return entry;
   const expand = source => source.replace("if(url.pathname==='/member/liff'){\n    const login=draftLogin",
     "if(url.pathname==='/member/liff'||url.pathname==='/member/liff/'){\n    const login=draftLogin");
   if (hash === '754752346037f98ab81c8fb6cc8cc54ff29e11da10e382fd77de885a8386aa93') return expand(entry);
