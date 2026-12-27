@@ -1,5 +1,5 @@
 // Public renewal through the bundled copy that serves the renewal page, not through src/.
-import { registerHooks } from "node:module";
+import { register } from "node:module";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,9 +7,14 @@ import { withSpend } from "./fixtures/renewal-spend.mjs";
 import { applyPublicRenewalPatch, isPublicRenewalPatched } from "../../scripts/member-pages-public-renewal-patch.mjs";
 import { BASELINE } from "../../scripts/member-pages-promotions-patch.mjs";
 
-registerHooks({ resolve: (specifier, context, next) => specifier === "cloudflare:workers"
-  ? { url: "data:text/javascript,export class WorkerEntrypoint{};export class DurableObject{};export const env={};", shortCircuit: true }
-  : next(specifier, context) });
+// Node 20 and 22 both support asynchronous ESM resolution hooks.
+register("data:text/javascript," + encodeURIComponent(`export function resolve(specifier, context, next) {
+  if (specifier === "cloudflare:workers") return {
+    url: "data:text/javascript,export class WorkerEntrypoint{};export class DurableObject{};export const env={};",
+    shortCircuit: true
+  };
+  return next(specifier, context);
+}`), import.meta.url);
 const worker = (await import("../live-baseline/member-pages-worker.js")).default;
 
 const UID = "U1234567890abcdef1234567890abcdef", secret = "test-liff-renewal-card-secret-1234567890", DAY = 86400000;
