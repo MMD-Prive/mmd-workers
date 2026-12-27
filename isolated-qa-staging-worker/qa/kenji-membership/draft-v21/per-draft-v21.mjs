@@ -225,7 +225,26 @@ export function answer(c, state, raw, mode) {
 
 function chat(c, respond) {
   const $ = id => document.getElementById(id);
-  let state = {}, busy = false;
+  let state = {}, busy = false, generation = 0;
+  async function verifyRoom() {
+    const r = await fetch(location.pathname,{method:'HEAD',cache:'no-store',redirect:'error'});
+    if (r.status !== 200 || r.headers.get('X-Kenji-Draft') !== '2.5') throw Error();
+  }
+  function lock() {
+    reset();
+    $('controls').disabled = true;
+    $('status').textContent = 'ตรวจสิทธิ์หรือรุ่นไม่ได้ กรุณาปิดหน้านี้แล้วเปิด QR ล่าสุดอีกครั้ง';
+  }
+  window.addEventListener('pageshow',async () => {
+    const id = ++generation;
+    $('controls').disabled = true;
+    try {
+      await verifyRoom();
+      if (id !== generation) return;
+      $('status').textContent = 'ยืนยัน V2.5 แล้ว · จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE';
+      $('controls').disabled = false;
+    } catch { if (id === generation) lock(); }
+  });
   function bubble(s, type) {
     const el = document.createElement('p');
     el.className = type;
@@ -256,29 +275,37 @@ function chat(c, respond) {
   $('form').onsubmit = async event => {
     event.preventDefault();
     const m = $('text').value.trim();
-    if (!m || busy) return;
+    if (!m || busy || $('controls').disabled) return;
+    const id = generation;
     busy = true;
     $('controls').disabled = true;
     try {
-      const r = await fetch(location.pathname,{method:'HEAD',cache:'no-store',redirect:'error'});
-      if (!r.ok || r.headers.get('X-Kenji-Draft') !== '2.5') throw Error();
+      await verifyRoom();
+      if (id !== generation) return;
       const reply = respond(c,state,m,$('mode').value);
       bubble(m,'user');
       bubble(reply || 'งดตอบตามกฎ',reply ? 'per' : 'note');
       $('text').value = '';
-    } catch {
-      reset();
-      bubble('ตรวจสิทธิ์ไม่ได้ กรุณาเปิด Kenji QA แล้วโหลดใหม่','note');
-    } finally {
-      busy = false;
       $('controls').disabled = false;
       $('text').focus();
+    } catch {
+      if (id === generation) lock();
+    } finally {
+      if (id === generation) busy = false;
     }
   };
-  window.addEventListener('pagehide',reset);
+  window.addEventListener('pagehide',() => {
+    generation++;
+    busy = false;
+    reset();
+    $('controls').disabled = true;
+    $('status').textContent = 'กำลังตรวจสิทธิ์และรุ่น…';
+  });
 }
 
-const room = '/member/kenji/draft-v21';
+const legacy = '/member/kenji/draft-v21';
+const room = '/member/kenji/draft-v25';
+const isRoom = path => path === room || path === legacy;
 const loginPath = 'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=' + encodeURIComponent(room);
 
 export function draftLogin(request, env, render) {
@@ -289,12 +316,13 @@ export function draftLogin(request, env, render) {
   // Primary LIFF redirect wraps the query. Do not rewrite the SDK's URL before init.
   const states = [...p.getAll('liff.state'), ...p.getAll('liff_state')];
   const nested = states.map(value => new URLSearchParams(value.slice(value.indexOf('?') + 1)));
-  if (![p, ...nested].some(q => q.getAll('return_to').includes(room))) return null;
+  if (![p, ...nested].some(q => q.getAll('return_to').some(isRoom))) return null;
   const valid = q => q.getAll('intent').length === 1 && q.get('intent') === 'status' &&
-    q.getAll('return_to').length === 1 && q.get('return_to') === room;
+    q.getAll('return_to').length === 1 && isRoom(q.get('return_to'));
   const direct = p.has('return_to') || p.has('intent');
   const conflict = states.length > 1 || (states.length === 1 && (
     !/^\/?\?/.test(states[0]) || !valid(nested[0]) ||
+    (direct && p.get('return_to') !== nested[0].get('return_to')) ||
     [...nested[0].keys()].some(k => !['intent','return_to'].includes(k))));
   if (request.method !== 'GET' || env.QA_ENABLED !== 'true' ||
       env.QA_LIFF_ID !== '2012247942-w3oDpgpB' || conflict || (direct && !valid(p)) ||
@@ -315,7 +343,7 @@ export async function draft(request, env, verify, owner) {
     return new Response(null,{status,headers});
   };
   if (url.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
-      url.pathname !== '/member/kenji/draft-v21' || url.search || env.QA_ENABLED !== 'true' ||
+      !isRoom(url.pathname) || url.search || env.QA_ENABLED !== 'true' ||
       env.QA_LIFF_ID !== '2012247942-w3oDpgpB') return deny(404);
   if (!['GET','HEAD'].includes(request.method)) return deny(405);
   if ((request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-mmd-qa=/g)||[]).length !== 1) return deny(401);
@@ -326,6 +354,7 @@ export async function draft(request, env, verify, owner) {
     if (who?.id !== 'QA-C' || who.account !== 'primary' ||
         who.fixture !== 'qa-private-line-fixture' || account.fixtureId !== who.fixture) return deny(403);
   } catch { return deny(503); }
+  if (url.pathname === legacy) return new Response(null,{status:302,headers:{...headers,Location:room}});
   const nonce = crypto.randomUUID().replaceAll('-','');
   headers['X-Kenji-Draft']='2.5';
   headers['Content-Type']='text/html;charset=utf-8';
@@ -338,8 +367,8 @@ b{color:#eed393;font-size:19px}small,.note{color:#c7bda9;font-size:13px}fieldset
 #log{flex:1;overflow:auto;padding:8px 0}p{width:fit-content;max-width:95%;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:16px;background:#302f2b;margin:9px 0}
 .user,button[type=submit]{margin-left:auto;background:#f2d692;color:#211a0d}.note{background:none;margin:auto}
 form,nav{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}input,button,select{border:1px solid #554e40;border-radius:12px;background:#252421;color:inherit;padding:9px;font:inherit}input{flex:1;min-width:0}nav button,select{font-size:14px}
-</style><b>Kenji QA · Draft V2.5</b><small>จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE<br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
-<div id="log" role="log"></div><fieldset id="controls"><nav><select id="mode" aria-label="สถานการณ์">
+</style><b>Kenji QA · Draft V2.5</b><small><span id="status" role="status">กำลังตรวจสิทธิ์และรุ่น…</span><br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
+<div id="log" role="log"></div><fieldset id="controls" disabled><nav><select id="mode" aria-label="สถานการณ์">
 <option value="new">ลูกค้าใหม่</option><option value="member">สมาชิก</option><option value="svip">SVIP</option><option value="pending">รอตรวจ</option><option value="unknown">ยืนยันไม่ได้</option><option value="owner">เปอร์รับช่วง</option></select>
 <button id="reset">เริ่มใหม่</button></nav><nav><button id="days">วันถัดไป</button><button id="advance">ยืนยันสมาชิกจำลอง</button></nav>
 <form id="form"><input id="text" placeholder="พิมพ์เป็นลูกค้าจำลอง" autocomplete="off" maxlength="300" aria-label="ข้อความ"><button type="submit">ส่ง</button></form></fieldset>

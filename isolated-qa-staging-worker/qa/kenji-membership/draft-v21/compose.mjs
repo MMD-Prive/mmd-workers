@@ -2,6 +2,13 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 export function compose(entry) {
+  const previous = original(entry);
+  const marker = "if(url.pathname==='/member/kenji/draft-v21')return perDraft";
+  assert.equal(previous.split(marker).length,2);
+  return previous.replace(marker,"if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25')return perDraft");
+}
+
+function original(entry) {
   const hash = createHash('sha256').update(entry).digest('hex');
   // V2.2 keeps the verified LIFF handoff and room path intact.
   if (hash === '26ea987327a07a10df2da7b01dcbbb73461fae91c60efff05f8739bc145f4079') return entry;
