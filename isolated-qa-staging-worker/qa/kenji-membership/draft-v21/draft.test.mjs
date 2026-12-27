@@ -69,7 +69,7 @@ test('401 opens QA verification in same tab',async()=>{
   const page=await (await call({token:''})).text();
   assert.match(page,/target="_self"/);
   assert.doesNotMatch(page,/_blank|window.open|http-equiv/);
-  assert.equal(new URL(page.match(/href="([^"]+)"/)[1].replace('&amp;','&'),url).href,login.href);
+  assert.equal(new URL(page.match(/href="([^"]+)"/)[1].replace('&amp;','&'),url).href,'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=%2Fmember%2Fkenji%2Fdraft-v21');
 });
 for (const suffix of ['', '&code=mock&state=mock']) test('fixed return '+suffix,async()=>{
   const r=draftLogin(new Request(login.href+suffix),env,(req,config,to)=>{
@@ -90,4 +90,29 @@ test('deny ambiguous flows and non-QA config',()=>{
     assert.equal(draftLogin(new Request(login.href+suffix),env).status,400);
   assert.equal(draftLogin(new Request(login),{}).status,400);
   assert.equal(draftLogin(new Request(login,{method:'POST'}),env).status,400);
+});
+const state = '/'+login.search;
+const primaryUrl = value => new URL('/member/liff?liff.state='+encodeURIComponent(value),url);
+for(const source of [primaryUrl(state),primaryUrl(login.search),primaryUrl(state).href.replace('liff.state','liff_state'),login.href.replace('/liff?', '/liff/?')]){
+  test('direct QA LIFF '+source, async()=>{
+    const request=new Request(source);
+    const target=draftLogin(request,env,(r,config,to)=>{
+      assert.equal(r.url,request.url);
+      assert.equal(config.LINE_LIFF_ID,'2012247942-w3oDpgpB');
+      return to;
+    });
+    assert.equal(target,'/member/kenji/draft-v21');
+    assert.equal((await call({u:new URL(target,url),who:null})).status,403);
+    assert.equal((await call({u:new URL(target,url)})).status,200);
+  });
+}
+test('non-draft LIFF requests remain with existing handler',()=>{
+  for(const other of ['/?intent=status','/?return_to=/my-mmd/entry','/?intent=signup&view=signup22'])
+    assert.equal(draftLogin(new Request(primaryUrl(other)),env),null);
+});
+test('reject nested conflicts, external paths and repeated state',()=>{
+  for(const input of [primaryUrl('/other'+login.search),primaryUrl('https://example.org/'+login.search),
+    primaryUrl(state+'&next=/'),primaryUrl(state+'&return_to=/other'),primaryUrl(state)+'&liff_state=x',
+    primaryUrl(state)+'&intent=signup',primaryUrl(state)+'&return_to=/other'])
+    assert.equal(draftLogin(new Request(input),env).status,400);
 });

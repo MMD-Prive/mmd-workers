@@ -132,16 +132,25 @@ function chat(c, respond) {
 }
 
 const room = '/member/kenji/draft-v21';
-const loginPath = '/member/liff?intent=status&return_to=' + encodeURIComponent(room);
+const loginPath = 'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=' + encodeURIComponent(room);
 
 export function draftLogin(request, env, render) {
   const u = new URL(request.url);
   const p = u.searchParams;
   if (u.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
-      u.pathname !== '/member/liff' || !p.getAll('return_to').includes(room)) return null;
+      !['/member/liff','/member/liff/'].includes(u.pathname)) return null;
+  // Primary LIFF redirect wraps the query. Do not rewrite the SDK's URL before init.
+  const states = [...p.getAll('liff.state'), ...p.getAll('liff_state')];
+  const nested = states.map(value => new URLSearchParams(value.slice(value.indexOf('?') + 1)));
+  if (![p, ...nested].some(q => q.getAll('return_to').includes(room))) return null;
+  const valid = q => q.getAll('intent').length === 1 && q.get('intent') === 'status' &&
+    q.getAll('return_to').length === 1 && q.get('return_to') === room;
+  const direct = p.has('return_to') || p.has('intent');
+  const conflict = states.length > 1 || (states.length === 1 && (
+    !/^\/?\?/.test(states[0]) || !valid(nested[0]) ||
+    [...nested[0].keys()].some(k => !['intent','return_to'].includes(k))));
   if (request.method !== 'GET' || env.QA_ENABLED !== 'true' ||
-      env.QA_LIFF_ID !== '2012247942-w3oDpgpB' || p.get('intent') !== 'status' ||
-      p.getAll('intent').length !== 1 || p.getAll('return_to').length !== 1 ||
+      env.QA_LIFF_ID !== '2012247942-w3oDpgpB' || conflict || (direct && !valid(p)) ||
       p.has('vfinal_parity') || p.has('switch_account') || p.has('next'))
     return new Response(null,{status:400,headers:{'Cache-Control':'private, no-store'}});
   // Keep the existing SDK callback and LINE token verification. Never echo a supplied destination.
