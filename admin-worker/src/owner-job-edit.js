@@ -65,10 +65,66 @@ export function assertEditable(data){
   // These jobs carry additional immutable financial components owned by separate workflows.
   if(/\[MMD_MEMBERSHIP_ACTION_V1\]|\[MMD MEMBERSHIP|\[SIGIL Membership/i.test(note))fail('pricing_review_required');
   const p=marker(note,'MMD SERVICE PRICING v1');
-  if(!p||p.discount||!money(p.model_base_payout_thb)||!Array.isArray(p.addons)||!money(p.client_total_amount_thb)||!money(p.model_total_payout_thb)||round(p.client_total_amount_thb+Number(f[S.travel]||0))!==f[S.amount]||p.model_total_payout_thb!==f[S.payout])fail('pricing_review_required');
+  if(!p||p.customer_expenses||p.discount||!money(p.model_base_payout_thb)||!Array.isArray(p.addons)||!money(p.client_total_amount_thb)||!money(p.model_total_payout_thb)||round(p.client_total_amount_thb+Number(f[S.travel]||0))!==f[S.amount]||p.model_total_payout_thb!==f[S.payout])fail('pricing_review_required');
   const oldSummary=marker(note,'SIGIL Pricing v1');if(oldSummary?.discount_thb>0)fail('pricing_review_required');
   return p;
 }
+
+const EXPENSE_KIND='equipment-souvenirs';
+const EXPENSE_LABEL='ค่าอุปกรณ์และของชำร่วย';
+const EXPENSE_AMENDMENT='customer-equipment-expense';
+function expenseBase(data){
+  const f=data.session.fields, j=data.job.fields, note=f[S.note]||f[S.notes]||'';
+  const balance=sessionBalanceView(data.balance,f[S.id]);
+  if(balance.credit_applied_thb||balance.paid_credit_thb||balance.bonus_credit_thb||
+    balance.verified_paid_thb<=0||balance.verified_paid_thb!==balance.verified_deposit_thb||
+    balance.remaining_amount_thb<=0)fail('expense_review_required');
+  if(/cancel|void|refund|complet|closed/i.test(name(f[S.status]))||
+      (f[S.state]&&!['offered','confirmed'].includes(name(f[S.state]))))fail('job_already_started');
+  if(/\[MMD_MEMBERSHIP_ACTION_V1\]|\[MMD MEMBERSHIP|\[SIGIL Membership|\[MMD CUSTOMER EXPENSE v1\]/i.test(note))fail('expense_review_required');
+  const terms=marker(note,'SIGIL Pricing v1'), price=marker(note,'MMD SERVICE PRICING v1'), total=f[S.amount];
+  const gross=price&&Array.isArray(price.addons)&&money(price.client_base_amount_thb)&&price.addons.every(x=>money(x?.client_amount_thb))?round(price.client_base_amount_thb+price.addons.reduce((a,b)=>a+b.client_amount_thb,0)):null;
+  if(!terms||!price||price.customer_expenses!==undefined||!money(total)||total!==j[J.amount]||
+      Number(f[S.travel]||0)!==0||gross!==terms.full_price_thb||terms.net_price_thb!==total||
+      !money(terms.discount_thb)||round(gross-terms.discount_thb)!==total||price.client_total_amount_thb!==total||
+      terms.deposit_due_thb!==balance.verified_deposit_thb||!money(f[S.payout])||!recordId(f[S.model]?.[0]))fail('expense_review_required');
+  return {f,balance,terms,price,total};
+}
+export function projectExpense(data){
+  try{const {f,balance,total}=expenseBase(data);return {label:EXPENSE_LABEL,total,paid:balance.verified_paid_thb,remaining:balance.remaining_amount_thb,model_id:f[S.model][0],model_name:name(f[S.name])};}catch{return null;}
+}
+export async function verifyExpensePayments(env,id,balance,depositRef){
+  let result;
+  try{result=await at(env,'payments',{formula:`{fld2wdhBvc8xrV6y5}="${id}"`,fields:['fldOO6SY49iDw8VBZ','fldvCSwrUW8OMAooS','fldJ7a0Ube9F0bmRy','fldEJ1hmm7KwWuI6q','fldrr9g8ZZjqAbdKQ'],complete:true});}catch{fail('expense_review_required');}
+  const rows=result.records||[], payment=rows[0]?.fields||{};
+  if(result.offset||rows.length!==1||!depositRef||payment.fldOO6SY49iDw8VBZ!==depositRef||
+     name(payment.fldrr9g8ZZjqAbdKQ)!=='deposit'||name(payment.fldJ7a0Ube9F0bmRy)!=='verified'||
+     name(payment.fldEJ1hmm7KwWuI6q)!=='Paid'||payment.fldvCSwrUW8OMAooS!==balance.verified_deposit_thb)fail('expense_review_required');
+  return rows[0].id;
+}
+export function buildCustomerExpense(data,body,actor,now){
+  if(actor.role!=='owner')fail('forbidden',403);
+  const keys=['session_id','revision','request_id','amendment','reason','model_id','expense_thb'];
+  if(Object.keys(body).some(k=>!keys.includes(k))||body.amendment!==EXPENSE_AMENDMENT||
+     !money(body.expense_thb)||body.expense_thb<=0||body.expense_thb>10000||
+     !/^[-\w]{16,80}$/.test(body.request_id||'')||typeof body.reason!=='string'||
+     body.reason.trim().length<3||body.reason.length>300)fail('invalid_edit',400);
+  const {f,balance,terms,price,total}=expenseBase(data);
+  if(body.model_id!==f[S.model][0]||body.session_id!==f[S.id])fail('job_changed_reload');
+  const amount=round(total+body.expense_thb),paid=balance.verified_paid_thb,remaining=round(amount-paid),payout=f[S.payout];
+  const customer_expenses=[{code:EXPENSE_KIND,amount_thb:body.expense_thb}];
+  const pricing={...price,customer_expenses,client_total_amount_thb:amount};
+  const amended={...terms,full_price_thb:round(terms.full_price_thb+body.expense_thb),
+    net_price_thb:amount,deposit_received_thb:paid,balance_thb:remaining,
+    discount_basis_thb:terms.discount_basis_thb??terms.full_price_thb};
+  const audit={request_id:body.request_id,at:now,by:actor.id,reason:body.reason.trim(),amount_thb:body.expense_thb,original_total_thb:total,deposit_unchanged_thb:paid};
+  const notes=src=>'[MMD SERVICE PRICING v1] '+JSON.stringify(pricing)+'\n[SIGIL Pricing v1] '+JSON.stringify(amended)+'\n'+String(src||'').split('\n').filter(x=>!/^\s*\[(MMD SERVICE PRICING v1|SIGIL Pricing v1)\]/.test(x)).join('\n')+'\n[MMD CUSTOMER EXPENSE v1] '+JSON.stringify(audit)+'\n[MMD JOB EDIT v1] '+JSON.stringify(audit);
+  const sessionPatch={[S.amount]:amount,[S.due]:remaining,[S.note]:notes(f[S.note]),[S.notes]:notes(f[S.notes]),[S.customerAck]:null,[S.customerAckIp]:'',[S.ready]:false};
+  const jobPatch={[J.amount]:amount,[J.note]:notes(data.job.fields[J.note])};
+  if(Object.values({...sessionPatch,...jobPatch}).some(x=>typeof x==='string'&&x.length>7000))fail('audit_capacity_reached');
+  return {amount,payout,paid,remaining,pricing,sessionPatch,jobPatch,customerExpense:true};
+}
+
 export function projectJob(data){
   const f=data.session.fields; let blocked=null,p=null;
   try{p=assertEditable(data);}catch(e){blocked=e.message;}
@@ -149,13 +205,14 @@ export async function handleOwnerJobEdit(request,env){
         if(actor.role!=='owner')return reply({ok:false,error:'forbidden'},403);
         return reply({ok:true,proposal:await captainProposal(env,data),revision:await revision(data)});
       }
-      return reply({ok:true,job:projectJob(data),revision:await revision(data)});
+      return reply({ok:true,job:projectJob(data),expense:actor.role==='owner'?projectExpense(data):null,revision:await revision(data)});
     }
     if(request.headers.get('origin')!==u.origin)return reply({ok:false,error:'forbidden_origin'},403);
     if(Number(request.headers.get('content-length')||0)>12000)return reply({ok:false,error:'invalid_edit'},400);
     const raw=await request.text();if(raw.length>12000)fail('invalid_edit',400);
     let body;try{body=JSON.parse(raw);}catch{fail('invalid_edit',400);}
     if(!validSession(body?.session_id)||!recordId(body?.model_id)||!/^[-\w]{16,80}$/.test(body?.request_id||'')||!env.JOB_EDIT_COORDINATOR?.getByName)fail('edit_unavailable',503);
+    if(body.amendment===EXPENSE_AMENDMENT&&actor.role!=='owner')return reply({ok:false,error:'forbidden'},403);
     const edited=await env.JOB_EDIT_COORDINATOR.getByName(body.session_id).fetch(new Request('https://job-edit.internal/edit',{method:'POST',body:JSON.stringify({body,actor:{id:actor.id,role:actor.role}})}));
     if(!edited.ok)return edited;
     let reportStatus='unavailable';

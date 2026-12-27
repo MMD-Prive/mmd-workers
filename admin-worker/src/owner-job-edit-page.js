@@ -1,6 +1,6 @@
 export function renderOwnerJobEdit(){return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>แก้ไขงาน · SĪGIL System</title><style>
 :root{color-scheme:light;font:16px/1.6 system-ui,sans-serif;color:#292b2e;background:#f6f6f4}*{box-sizing:border-box}body{margin:0}main{max-width:780px;margin:auto;padding:24px 18px 80px}a{color:#8c441d}h1{font-size:28px;margin:16px 0 4px}h2{font-size:19px;margin:0 0 12px}p{margin:6px 0 18px}.muted{color:#62656b}section{background:white;padding:22px;border:1px solid #dddeda;border-radius:18px;margin:16px 0}label{display:block;margin:12px 0}input,button{font:inherit;min-height:46px;border-radius:10px;border:1px solid #a3a6aa;padding:10px 12px}input{width:100%;background:white;color:#222}button{cursor:pointer;background:#ffe0c5;color:#56270d;border-color:#dfb08c;font-weight:650}button:disabled{opacity:.55;cursor:default}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.result{display:flex;align-items:center;gap:12px;text-align:left;width:100%;margin:8px 0;background:#fff8f1}.result img,#modelPhoto{width:62px;height:74px;object-fit:cover;border-radius:8px;background:#eee}.chosen{display:flex;gap:15px;align-items:center}.summary{background:#fff5e9;border-color:#e6c09e;font-size:17px}.summary b{font-size:22px}.actions{display:flex;gap:12px;flex-wrap:wrap}.actions button{flex:1}#message{white-space:pre-wrap}progress{width:100%;accent-color:#b55f2c}#loadState{font-size:14px;color:#73502f}dialog{width:calc(100% - 32px);max-width:520px;border:1px solid #ddd;border-radius:18px;padding:24px;color:#222}dialog::backdrop{background:#1117}.history{font-size:14px;border-top:1px solid #ddd;padding:12px 0}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #9c4a1c;outline-offset:3px}[hidden]{display:none!important}@media(max-width:480px){section{padding:16px}.grid{gap:10px}main{padding:16px 12px 60px}h1{font-size:25px}}
-</style></head><body><main><a href="/internal/admin/jobs/all">← งานทั้งหมด</a><h1>แก้ไขงาน</h1><p class="muted">เปลี่ยนน้องและปรับราคาในงานเดิม</p><section id="picker"><h2>เลือกงานที่ต้องการแก้ไข</h2><label>ชื่อลูกค้าหรือน้อง<input id="jobQuery" autocomplete="off"></label><button id="findJobs" type="button">ค้นหางาน</button><div id="jobList"></div></section><details><summary>เปิดด้วยรหัสงาน</summary><form id="lookup"><label>รหัสงาน<input id="session" required autocomplete="off"></label><button>เปิดงาน</button></form></details><div id="loadState" role="status" hidden><progress id="progress" max="100" value="0"></progress><span id="percent">0%</span></div><p id="message" role="status" aria-live="polite"></p><button id="retry" type="button" hidden>ลองใหม่</button><button id="captainAmend" type="button" hidden>ตรวจการเปลี่ยนงานเดิมเป็น EMs20–Zero / Kendo</button><form id="editor" hidden>
+</style></head><body><main><a href="/internal/admin/jobs/all">← งานทั้งหมด</a><h1>แก้ไขงาน</h1><p class="muted">เปลี่ยนน้องและปรับราคาในงานเดิม</p><section id="picker"><h2>เลือกงานที่ต้องการแก้ไข</h2><label>ชื่อลูกค้าหรือน้อง<input id="jobQuery" autocomplete="off"></label><button id="findJobs" type="button">ค้นหางาน</button><div id="jobList"></div></section><details><summary>เปิดด้วยรหัสงาน</summary><form id="lookup"><label>รหัสงาน<input id="session" required autocomplete="off"></label><button>เปิดงาน</button></form></details><div id="loadState" role="status" hidden><progress id="progress" max="100" value="0"></progress><span id="percent">0%</span></div><p id="message" role="status" aria-live="polite"></p><button id="retry" type="button" hidden>ลองใหม่</button><button id="captainAmend" type="button" hidden>ตรวจการเปลี่ยนงานเดิมเป็น EMs20–Zero / Kendo</button><section id="expenseBox" hidden><h2>เพิ่มค่าอุปกรณ์และของชำร่วย</h2><p id="expenseContext" class="muted"></p><label>ยอดเพิ่ม (บาท)<input id="expenseAmount" type="number" min="0.01" max="10000" step="0.01"></label><label>เหตุผล<input id="expenseReason" maxlength="300"></label><button id="expenseReview" type="button">ตรวจยอดก่อนบันทึก</button></section><form id="editor" hidden>
 <section><h2 id="client"></h2><p id="where" class="muted"></p><div class="chosen"><img id="modelPhoto" alt="รูปน้องที่เลือก"><div><strong id="modelName"></strong><div class="muted">น้องที่รับงาน</div></div></div><details><summary>เปลี่ยนน้อง</summary><label>ค้นหาน้องๆและนายแบบ<input id="search" autocomplete="off"></label><button id="searchButton" type="button">ค้นหา</button><div id="results"></div></details></section>
 <section><h2>ราคาลูกค้า</h2><div class="grid"><label>PN<input id="clientBase" type="number" min="0.01" step="0.01" required></label><label>ค่าเดินทาง<input id="travel" type="number" min="0" step="0.01" required></label></div><div id="clientAddons"></div></section>
 <section><h2>ยอดถึงตัวน้อง</h2><div class="grid"><label>PN<input id="modelBase" type="number" min="0.01" step="0.01" required></label><label>ค่าเดินทางน้อง<input id="modelTravel" type="number" min="0" step="0.01" required></label></div><div id="modelAddons"></div></section>
@@ -14,7 +14,7 @@ const $=id=>document.getElementById(id);
 const fmt=v=>Number(v).toLocaleString('th-TH',{maximumFractionDigits:2})+' บาท';
 const labels={mk:'MK',burn:'Burn',live:'Live',group:'Group'};
 const tasks=new Map();
-let job=null,rev='',model=null,addons=[],pending=null,saveLocked=false,retryAction=null;
+let job=null,rev='',model=null,addons=[],pending=null,saveLocked=false,retryAction=null,expense=null;
 const errors={amendment_relationship_unverified:'ยังต้องยืนยันว่า EMs20 อยู่กับ Kendo ก่อนบันทึก การไม่มีข้อมูลอัปโหลดใน MY Partner ไม่ได้แปลว่าไม่มีความสัมพันธ์',amendment_existing_links_require_review:'พบลิงก์ยืนยันเดิม ต้องตรวจว่าหยุดเรียกเก็บได้แล้วก่อนแก้งาน ระบบจะไม่ปิดหรือสร้างลิงก์ให้อัตโนมัติ',amendment_payment_links_require_review:'รายการชำระเดิมยังไม่ตรงยอดรับ 7,500 หรือมีรายการเพิ่มเติม ต้องตรวจสอบก่อน',amendment_evidence_unavailable:'อ่านความสัมพันธ์หรือรายการชำระไม่ได้ จึงยังบันทึกไม่ได้',amendment_evidence_changed:'ต้นทางหรือรายการชำระเปลี่ยนแล้ว กรุณาตรวจใหม่',amendment_settlement_changed:'ยอดรับเดิมเปลี่ยนแล้ว ต้องตรวจยอดใหม่ก่อน',edit_list_incomplete:'โหลดรายการงานยังไม่ครบ กรุณาลองใหม่หรือค้นหาด้วยชื่อลูกค้า',job_changed_reload:'งานนี้มีการเปลี่ยนแปลงแล้ว กรุณาเปิดงานใหม่ก่อนแก้ไข',job_already_started:'งานนี้เริ่มดำเนินการแล้ว กรุณาตรวจรายการกับเปอร์ก่อนปรับยอด',pricing_review_required:'งานนี้มีรายละเอียดราคาเพิ่มเติม ต้องตรวจรายการเดิมก่อนแก้ไข',partner_settlement_review_required:'งานนี้มีข้อตกลง Partner ต้องตรวจส่วนแบ่งก่อนแก้ไข',settlement_review_required:'ยอดใหม่ต่ำกว่ายอดรับเงิน หรือยอดถึงตัวเกินยอดลูกค้า กรุณาตรวจราคา',edit_conflict_requires_review:'พบข้อมูลเปลี่ยนระหว่างบันทึก หยุดไว้ให้ตรวจรายการก่อน กรุณาแจ้งเปอร์',edit_recovery_required:'บันทึกยังไม่ครบ กรุณากดบันทึกซ้ำรายการเดิม หากเปิดหน้าใหม่แล้วกรุณาแจ้งเปอร์พร้อมรหัสงาน',edit_in_progress:'กำลังบันทึกรายการนี้อยู่ กรุณารอสักครู่',unauthorized:'กรุณาเข้าสู่ระบบใหม่',forbidden:'บัญชีนี้ไม่มีสิทธิ์แก้ไขงาน',job_not_unique:'ไม่พบงานที่ตรงเพียงรายการเดียว',model_unavailable:'น้องที่เลือกยังไม่พร้อมสำหรับการผูกงาน กรุณาตรวจรายการ',invalid_amount:'กรุณาตรวจตัวเลขราคาให้ถูกต้อง',invalid_edit:'กรุณาระบุเหตุผลและเลือกน้องให้ครบ',edit_unavailable:'ยังเปิดระบบแก้ไขไม่ได้ กรุณาลองใหม่',audit_capacity_reached:'ประวัติงานนี้มีรายละเอียดมาก กรุณาให้เปอร์ตรวจรายการก่อนแก้ไข'};
 const current=t=>tasks.get(t.key)===t&&!t.cancelled;
 const foreground=()=>[...tasks.values()].some(t=>t.active&&t.key!=='history');
@@ -27,7 +27,7 @@ function sync(){
   $('captainAmend').disabled=active||saveLocked;
   $('review').disabled=active||saveLocked||!job;
   $('retry').disabled=active;
-  for(const root of ['picker','lookup','editor'])for(const el of $(root).querySelectorAll('input,button')){
+  for(const root of ['picker','lookup','editor','expenseBox'])for(const el of $(root).querySelectorAll('input,button')){
     if(el.id!=='review')el.disabled=saveLocked;
   }
 }
@@ -63,6 +63,7 @@ function resetJob(){
   for(const key of ['job','models','history','captain'])cancel(key);
   job=null;model=null;pending=null;rev='';addons=[];
   $('captainAmend').hidden=true;
+  expense=null;$('expenseBox').hidden=true;$('expenseAmount').value='';$('expenseReason').value='';
   $('editor').hidden=true;$('historyBox').hidden=true;
   $('history').replaceChildren();$('results').replaceChildren();
   $('search').value='';$('reason').value='';$('confirm').close();sync();
@@ -77,6 +78,8 @@ async function load(){
     const d=await api(t,'/v1/admin/jobs/edit?session_id='+encodeURIComponent(id));
     if(!current(t)||$('session').value.trim()!==id)return;
     $('captainAmend').hidden=id!=='sess_mw4pp2cg_d5788ca38716eab1';
+    if(d.expense){expense={...d.expense,id,revision:d.revision,client:d.job.client};$('expenseBox').hidden=false;$('expenseContext').textContent=d.job.client+' · '+d.job.model_name+' · ยอดเดิม '+fmt(d.expense.total)+' · รับแล้ว '+fmt(d.expense.paid);}
+    if(d.job.blocked&&expense)return;
     if(d.job.blocked==='credit_settlement_review_required')throw Error('งานนี้ใช้เครดิตแล้ว ต้องตรวจยอดและสิทธิ์ก่อนแก้ราคา');
     if(d.job.blocked)throw Error(errors[d.job.blocked]||'งานนี้ต้องตรวจรายละเอียดก่อนแก้ไข');
     job=d.job;rev=d.revision;
@@ -140,12 +143,12 @@ async function save(){
   try{
     const d=await api(t,'/v1/admin/jobs/edit',body);
     if(!current(t))return;
-    pending=null;saveLocked=false;$('confirm').close();$('editor').hidden=true;
+    pending=null;saveLocked=false;$('confirm').close();$('editor').hidden=true;$('expenseBox').hidden=true;expense=null;
     $('message').textContent='บันทึกแล้ว · '+modelName+' · ยอดลูกค้า '+fmt(d.amount)+(d.partner_cost?' · ต้นทุนรวม Kendo '+fmt(d.partner_cost):' · ยอดถึงตัว '+fmt(d.payout))+' · คงเหลือ '+fmt(d.remaining);
     history(target);
   }catch(e){if(current(t)){
     $('confirm').close();
-    const rejected=['invalid_amount','invalid_edit','model_unavailable','settlement_review_required','job_already_started','pricing_review_required','partner_settlement_review_required','job_changed_reload','forbidden_origin','unauthorized','forbidden','invalid_session','job_not_unique','audit_capacity_reached'].includes(e.code);
+    const rejected=['expense_review_required','invalid_amount','invalid_edit','model_unavailable','settlement_review_required','job_already_started','pricing_review_required','partner_settlement_review_required','job_changed_reload','forbidden_origin','unauthorized','forbidden','invalid_session','job_not_unique','audit_capacity_reached'].includes(e.code);
     if(rejected){saveLocked=false;pending=null;$('message').textContent=e.message;offerRetry(load);return;}
     $('message').textContent=(e.message==='request_timeout'?'ยังยืนยันผลบันทึกไม่ได้':readError(e))+' · กดลองใหม่เพื่อส่งรายการเดิม หากยังไม่สำเร็จ กรุณาแจ้งเปอร์พร้อมรหัสงาน';
     offerRetry(save);
@@ -170,6 +173,7 @@ async function captainPreview(){
   finally{finish(t);}
 }
 $('captainAmend').onclick=captainPreview;
+$('expenseReview').onclick=()=>{if(!expense||saveLocked||foreground()||$('session').value.trim()!==expense.id)return;const value=Number($('expenseAmount').value),reason=$('expenseReason').value.trim();if(!Number.isFinite(value)||value<=0||value>10000||reason.length<3){$('message').textContent='กรอกยอดเพิ่มและเหตุผลก่อนตรวจทาน';return;}const p=expense;job={session_id:p.id,paid:p.paid};model={id:p.model_id,name:p.model_name};pending={session_id:p.id,revision:p.revision,request_id:crypto.randomUUID(),amendment:'customer-equipment-expense',model_id:p.model_id,expense_thb:value,reason};$('confirmText').textContent=p.client+' · '+p.label+' '+fmt(value)+' · รวม '+fmt(p.total+value)+' · รับแล้ว '+fmt(p.paid)+' · คงเหลือ '+fmt(p.remaining+value)+' · มัดจำและค่าตัวเดิมไม่เปลี่ยน';$('save').disabled=false;$('confirm').showModal();};
 
 $('retry').onclick=()=>{if(!foreground()&&retryAction)retryAction();};
 $('findJobs').onclick=findJobs;

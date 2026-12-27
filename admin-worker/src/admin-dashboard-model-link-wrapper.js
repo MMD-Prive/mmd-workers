@@ -3,6 +3,7 @@ import { listPendingModelLineClaims } from "./model-line-link-review.js";
 
 const DASHBOARD_PATH = "/v1/admin/dashboard";
 const MODEL_LINK_HREF = "/internal/admin/model-link";
+const MODEL_ONBOARDING_CONTROL_HREF = "/internal/admin/model-onboarding-control";
 
 export function projectModelLineLinkSummary(result) {
   if (!result || result.ok !== true) {
@@ -29,6 +30,11 @@ export function augmentDashboardWithModelLineLinks(payload, summary) {
   const modelLink = summary || projectModelLineLinkSummary(null);
 
   next.model_line_link = modelLink;
+  next.model_onboarding_control = {
+    title: "การรับสมัครโมเดล",
+    section: "โมเดล & สตูดิโอ",
+    href: MODEL_ONBOARDING_CONTROL_HREF,
+  };
   next.counts = {
     ...(next.counts && typeof next.counts === "object" ? next.counts : {}),
     model_line_links_pending: modelLink.available ? modelLink.waiting : null,
@@ -43,9 +49,21 @@ export function augmentDashboardWithModelLineLinks(payload, summary) {
     model_line_link_source: modelLink.available ? "owner_review_queue" : "unavailable",
   };
 
+  const todos = Array.isArray(next.todos) ? [...next.todos] : [];
+  if (!todos.some((item) => item?.href === MODEL_ONBOARDING_CONTROL_HREF) && todos.length < 4) {
+    todos.push({
+      title: "เปิดหรือพักรับสมัครโมเดล",
+      text: "อ่านและเปลี่ยนสถานะรับใบสมัครใหม่จาก server",
+      href: MODEL_ONBOARDING_CONTROL_HREF,
+      icon: "M",
+      tag: "โมเดล & สตูดิโอ",
+      color: "gold",
+    });
+  }
+  next.todos = todos;
+
   const waiting = modelLink.available ? Number(modelLink.waiting || 0) : 0;
   if (waiting > 0) {
-    const todos = Array.isArray(next.todos) ? [...next.todos] : [];
     const alreadyPresent = todos.some((item) => item?.href === MODEL_LINK_HREF);
     if (!alreadyPresent && todos.length < 4) {
       todos.push({

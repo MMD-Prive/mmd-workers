@@ -28,6 +28,7 @@ jobs:
           node-version: "22"
       - name: Verify schedules, approvals, recipients and durable delivery
         run: |
+          node --test events-worker/legacy-compcard-retirement.test.mjs
           node --check events-worker/src/compcard-daily.js
           node --check release/events-ems16-private-exclusion/build-candidate.mjs
           node --test events-worker/ems16-private-automation.test.mjs

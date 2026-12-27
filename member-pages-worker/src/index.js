@@ -56,6 +56,8 @@ import { handleMemberTelegramBind, isMemberTelegramBindPath } from "./member-tel
 import { handleMedicalVerifiedRequest, isMedicalVerifiedRequestPath } from "./medical-verified-request.js";
 import { queueAuthorityEvent } from "../../shared/posthog-authority-events.mjs";
 import { HISTORY_PREVIEW_PATH, handleMemberHistoryPreview } from "./member-history-preview.js";
+import { handleFirstContact, isFirstContactPath } from "./first-contact.js";
+import { isPreviewHandoffIssuer, issuePreviewHandoff } from "./first-contact-preview-handoff.js";
 
 function queueVerifiedLiffSessionEvent(request, response, env, ctx) {
   if (request.method !== "POST" || !response?.ok) return;
@@ -90,6 +92,8 @@ export { RememberedLoginDevice } from "./liff-remembered-login-device.js";
 export default {
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
+    if (isPreviewHandoffIssuer(url)) return issuePreviewHandoff(request, env);
+    if (isFirstContactPath(url)) return handleFirstContact(request, env);
     if (url.pathname === HISTORY_PREVIEW_PATH) return handleMemberHistoryPreview(request, env);
 
     // TMIB Long Story routes resolve before generic response decorators. Media

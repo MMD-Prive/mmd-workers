@@ -1,3 +1,4 @@
+import { handleProtectedRoomJoin, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
 import { json, safeJson, HttpError } from "../lib/http.js";
 import { requireInternalToken } from "../lib/guard.js";
 import { sendTelegramMessage, telegramNotify, telegramTopics } from "../lib/telegram.js";
@@ -16,6 +17,8 @@ import {
 import { detectHypeTransactionStart, extractHypeTransactionFields, transactionMissingQuestion, transactionModeLabel } from "./hype-transaction-assistant.js";
 import { buildTelegramRouterHealth, HYPE_TELEGRAM_ROUTER_HEALTH_SCHEMA } from "./hype-telegram-router-health.js";
 import { COMPCARD_PHOTO_PATH, COMPCARD_TEXT_PATH, COMPCARD_DESTINATIONS_PATH, handleCompcardPhoto, handleCompcardText, handleCompcardDestinations } from "./compcard-photo.js";
+import { FIRST_CONTACT_LINE_URL, FIRST_CONTACT_PREVIEW_ISSUER, PREVIEW_GENDERS } from "../../shared/first-contact.mjs";
+import { handleJobBoardTelegramStart } from "./job-board-telegram-contact.js";
 
 const LOCK = "telegram-preview-hype-v20260621a-v1-alias";
 const PREVIEW_START = "preview";
@@ -49,6 +52,7 @@ export default {
           ok: true,
           lock: LOCK,
           worker: "telegram",
+          job_board_telegram_contact: { schema: "mmd_job_board_telegram_contact_v1", ready: Boolean(String(env.TELEGRAM_WEBHOOK_SECRET_TOKEN || "").trim()) && typeof env.TELEGRAM_BIND_AUTHORITY?.fetch === "function" },
           preview_channel_configured: Boolean(clean(env.TELEGRAM_PREVIEW_CHANNEL_ID)),
           preview_bot_username: botUsername(env),
           capability_pack: CONCIERGE_CAPABILITY_PACK_VERSION,
@@ -158,6 +162,14 @@ export default {
 
       if (path === COMPCARD_DESTINATIONS_PATH && req.method === "GET") {
         return await handleCompcardDestinations(req, env);
+      }
+
+      if (isPaymentsProofDocumentPath(path) && req.method === "PATCH") {
+        requireInternalToken(req, env, {
+          allowServiceSecrets: ["AUTH_SERVICE_PAYMENTS_TO_TELEGRAM"],
+        });
+        const result = await editPaymentsProofCaption(req, env);
+        return json(result, result.ok ? 200 : 502);
       }
 
       if (isPaymentsProofDocumentPath(path) && req.method === "POST") {
@@ -377,6 +389,35 @@ async function ensureCanonicalTelegramWebhook(env) {
     pending_update_count: Math.max(0, Number(infoResult.result?.pending_update_count) || 0),
     secret_token_enforced: true,
   };
+}
+
+async function editPaymentsProofCaption(req, env) {
+  const botToken = clean(env.TELEGRAM_BOT_TOKEN);
+  const body = await safeJson(req);
+  const chatId = clean(body?.chat_id);
+  const threadId = Number(body?.message_thread_id);
+  const messageId = Number(body?.message_id);
+  const caption = clean(body?.caption);
+  const membershipThread = Number(env.TG_THREAD_PAYMENTS_MEMBERSHIP || env.TG_THREAD_MEMBERSHIP || 20);
+  if (!botToken) return { ok: false, error: "telegram_bot_not_configured" };
+  if (!chatId || chatId !== clean(env.TELEGRAM_CHAT_ID) || threadId !== membershipThread) {
+    return { ok: false, error: "telegram_payment_destination_not_allowed" };
+  }
+  if (!Number.isSafeInteger(messageId) || messageId <= 0 || caption.length > 880 ||
+      !caption.endsWith("เงินเข้าแล้ว ✅")) {
+    return { ok: false, error: "invalid_payment_caption_edit" };
+  }
+  const response = await fetch(`https://api.telegram.org/bot${botToken}/editMessageCaption`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId, caption }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json().catch(() => null);
+  const alreadyEdited = response.status === 400 && /message is not modified/i.test(clean(data?.description));
+  return response.ok && data?.ok === true || alreadyEdited
+    ? { ok: true }
+    : { ok: false, error: "telegram_payment_caption_edit_failed" };
 }
 
 async function sendPaymentsProofDocument(req, env) {
@@ -714,6 +755,7 @@ async function handleKenjiPerCaseCallback(callback, env) {
 
 async function handleTelegramWebhook(update, env) {
   const callback = update.callback_query || null;
+  if (callback && /^fcg\|/.test(clean(callback.data))) return handlePreviewGenderCallback(callback, env);
   if (callback && /^kpc\|/.test(clean(callback.data))) return handleKenjiPerCaseCallback(callback, env);
   if (callback && /^pjc\|/i.test(clean(callback.data))) {
     return handlePartnerJobConfirmCallback(callback, env);
@@ -727,6 +769,8 @@ async function handleTelegramWebhook(update, env) {
 
   const joinRequest = update.chat_join_request || null;
   if (joinRequest) {
+    const protectedJoin = await handleProtectedRoomJoin(joinRequest, env);
+    if (protectedJoin) return protectedJoin;
     // Standard is an owner-review intake only. Do not approve, decline or message anyone.
     const standardId = clean(env.TELEGRAM_STANDARD_GROUP_ID);
     if (standardId && clean(joinRequest.chat?.id) === standardId) {
@@ -783,7 +827,17 @@ async function handleTelegramWebhook(update, env) {
 
   const startArg = parseStartArg(text);
   if (update.message && chatType === "private" && message.from?.is_bot !== true
-    && (startArg.toLowerCase() === PREVIEW_LEAD_ROUTING_START || /^\/start(?:@\w+)?$/i.test(text))) {
+    && startArg.toLowerCase() === PREVIEW_LEAD_ROUTING_START) {
+    const telegram = await sendTelegramMessage({
+      chat_id: chatId,
+      text: hypePreviewLeadRoutingText(true),
+      disable_web_page_preview: true,
+      reply_markup: hypePreviewGenderButtons(env),
+    }, env);
+    return { handled: true, flow: "hype_preview_lead_routing", telegram };
+  }
+  if (update.message && chatType === "private" && message.from?.is_bot !== true
+    && /^\/start(?:@\w+)?$/i.test(text)) {
     const telegram = await sendTelegramMessage({
       chat_id: chatId,
       text: hypePreviewLeadRoutingText(),
@@ -808,6 +862,9 @@ async function handleTelegramWebhook(update, env) {
     };
   }
 
+  if (/^jbt_[A-Za-z0-9_-]{43}$/.test(startArg)) {
+    return handleJobBoardTelegramStart({ update, message, chatId, startArg }, env, sendTelegramMessage);
+  }
   if (/^bind_[A-Za-z0-9_-]{20,60}$/.test(startArg)) {
     return handleTelegramIdentityBindStart({ message, chatId, startArg }, env);
   }
@@ -2152,6 +2209,9 @@ async function handleTelegramIdentityBindStart({ message, chatId, startArg }, en
   }
 
   const connected = status >= 200 && status < 300 && result?.ok === true && result?.telegram_connected === true;
+  if (connected && result.role === "client" && message.chat?.type === "private" && String(chatId) === telegramUserId) {
+    await queueProtectedRoomCheck(env, telegramUserId);
+  }
   const role = result?.role === "model" ? "Model" : "Member";
   const text = connected
     ? `เชื่อม Telegram กับ MMD เรียบร้อยแล้วครับ\n\nสถานะ: ${role} · Telegram Connected ✅\nLINE ยังคงเป็นตัวตนหลักของบัญชีนี้`
@@ -5131,13 +5191,15 @@ function hypeMembershipPromotionLines() {
   ];
 }
 
-function hypePreviewLeadRoutingText() {
+function hypePreviewLeadRoutingText(fromPreview = false) {
   return [
     "สวัสดีครับ ผม HYPE จาก MMD Privé 👋",
     "",
     ...hypeMembershipPromotionLines(),
     "เลือกสมัครใหม่หรือต่ออายุด้านล่างได้เลยครับ",
-    "สนใจดูหนุ่ม ๆ หรือสอบถามบริการ คุยต่อทาง LINE Official ของ MMD ได้ครับ",
+    fromPreview
+      ? "ถ้าต้องการดูนายแบบหรือสอบถามบริการ เลือกเพศของคุณเพื่อไปต่อทาง LINE ได้เลยครับ หรือเลือกไม่ระบุ"
+      : "สนใจดูหนุ่ม ๆ หรือสอบถามบริการ คุยต่อทาง LINE Official ของ MMD ได้ครับ",
   ].join("\n");
 }
 
@@ -5151,6 +5213,50 @@ function hypePreviewLeadRoutingButtons(env) {
       [{ text: "กลับไป Telegram Preview", url: previewChannelUrl(env) }],
     ],
   };
+}
+
+function hypePreviewGenderButtons(env) {
+  const labels = ["ผู้หญิง", "ผู้ชาย", "นอนไบนารี", "อื่น ๆ", "ไม่ระบุ"];
+  const choices = PREVIEW_GENDERS.map((gender, index) => ({ text: labels[index], callback_data: `fcg|${gender}` }));
+  const menu = hypePreviewLeadRoutingButtons(env).inline_keyboard;
+  return { inline_keyboard: [choices.slice(0, 2), choices.slice(2), ...menu.filter((_, index) => index !== 2)] };
+}
+
+async function handlePreviewGenderCallback(callback, env) {
+  const gender = clean(callback.data).slice(4);
+  const chatId = clean(callback.message?.chat?.id);
+  const senderId = clean(callback.from?.id);
+  if (!clean(env.TELEGRAM_WEBHOOK_SECRET_TOKEN) || !PREVIEW_GENDERS.includes(gender)
+    || callback.message?.chat?.type !== "private" || callback.from?.is_bot === true
+    || !/^\d+$/.test(chatId) || chatId !== senderId || !clean(callback.id)) {
+    return { handled: false, flow: "hype_preview_gender_ignored" };
+  }
+  let handoff;
+  try {
+    const response = await env.MEMBER_FIRST_CONTACT?.fetch(new Request(FIRST_CONTACT_PREVIEW_ISSUER, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-mmd-service-binding": "telegram-worker" },
+      body: JSON.stringify({ gender }),
+      signal: AbortSignal.timeout(3000),
+    }));
+    const result = await response?.json();
+    if (response?.ok && result?.ok && /^[a-f0-9]{56,260}$/.test(result.handoff || "")) handoff = result.handoff;
+  } catch {}
+  await callTelegramApiForPreviewIntro("answerCallbackQuery", {
+    callback_query_id: clean(callback.id),
+    ...(handoff ? {} : { text: "เปิดลิงก์ต่อไม่สำเร็จ ลองเลือกอีกครั้งครับ", show_alert: true }),
+  }, env).catch(() => null);
+  if (!handoff) return { handled: true, flow: "hype_preview_handoff_unavailable" };
+
+  const url = new URL(FIRST_CONTACT_LINE_URL);
+  url.searchParams.set("handoff", handoff);
+  const telegram = await sendTelegramMessage({
+    chat_id: chatId,
+    text: "ฝากข้อมูลติดต่อกับ MMD เพื่อดูนายแบบหรือสอบถามบริการต่อได้เลยครับ",
+    disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: [[{ text: "เริ่มต้นกับ MMD", url: url.href }]] },
+  }, env);
+  return { handled: true, flow: "hype_preview_first_contact", delivered: telegram?.ok === true };
 }
 
 function publicUrl(env, path) {

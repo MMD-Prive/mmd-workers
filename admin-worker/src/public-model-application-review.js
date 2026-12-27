@@ -1,3 +1,6 @@
+import { shortlistReview } from "./shortlist-publication.js";
+import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
+import { applicationEligibility, projectApprovedPublicAudience } from "../../sigil-booking-worker/src/public-profiles-catalog.js";
 import { issueModelActivation, resolvePublicCanonicalModel } from "./model-first-time-activation.js";
 
 const PAGE_PATH = "/internal/admin/model-applications";
@@ -87,6 +90,7 @@ export async function handlePublicModelApplicationReviewRequest(request, env = {
 
   if (path === PAGE_PATH) {
     if (method !== "GET" && method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
+    if (url.searchParams.get("view") === "curated-travel" && !isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
     const response = html(renderReviewPage(actor));
     response.headers.set("x-mmd-admin-surface", "public-model-application-review");
     return method === "HEAD" ? new Response(null, { status: 200, headers: response.headers }) : response;
@@ -119,6 +123,22 @@ async function handlePublicModelApplicationApi(request, env, actor, url, path, m
     return json({ ok: true, applications: records.map((record) => normalizeApplication(record, [])) });
   }
 
+  if (path === API_PREFIX + "/shortlist-publication") {
+    if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
+    if (!["GET","POST"].includes(method)) return methodNotAllowed(["GET","POST"]);
+    if (method==="POST") {
+      const denied=enforceSameOrigin(request);
+      if (denied) return denied;
+    }
+    return shortlistReview(request,env,async id=>{
+      const table=env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || 'Models';
+      return airtableRequest(env,airtableUrl(env,encodeURIComponent(table)+'/'+id).toString(),{method:'GET'});
+    });
+  }
+  if (path === API_PREFIX + "/curated-travel" && method === "GET") {
+    if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
+    return travelQueue(env,url.searchParams.get("cursor"));
+  }
   const detail = path.match(/^\/v1\/admin\/model-applications\/(pma_[A-Za-z0-9_-]{8,120})$/);
   if (detail && method === "GET") {
     const application = await findApplicationById(env, detail[1]);
@@ -136,7 +156,7 @@ async function handlePublicModelApplicationApi(request, env, actor, url, path, m
     return json({ ok: true, application: projection });
   }
 
-  const lifecycle = path.match(/^\/v1\/admin\/model-applications\/(pma_[A-Za-z0-9_-]{8,120})\/(delete|restore)$/);
+  const lifecycle = path.match(/^\/v1\/admin\/model-applications\/(pma_[A-Za-z0-9_-]{8,120})\/(delete|restore|travel-publication)$/);
   if (lifecycle && method === "POST") {
     const originError = enforceSameOrigin(request);
     if (originError) return originError;
@@ -195,12 +215,13 @@ export async function handlePublicModelReviewDurableMutation(env, input) {
     const request = new Request(input.url, {
       method: "POST", headers: { origin: input.origin || "", "content-type": "application/json" }, body: input.body,
     });
-    const match = normalizePath(new URL(request.url).pathname).match(/^\/v1\/admin\/model-applications\/(pma_[A-Za-z0-9_-]{8,120})\/(delete|restore|decision|onboarding|role-policy)$/);
+    const match = normalizePath(new URL(request.url).pathname).match(/^\/v1\/admin\/model-applications\/(pma_[A-Za-z0-9_-]{8,120})\/(delete|restore|decision|onboarding|role-policy|travel-publication)$/);
     if (!match) return json({ ok: false, error: "not_found" }, 404);
     const originError = enforceSameOrigin(request);
     if (originError) return originError;
     const [, applicationId, action] = match, actor = input.actor;
-    if (["delete", "restore", "onboarding"].includes(action) && !isPerOwner(actor)) return json({ ok: false, error: "owner_required" }, 403);
+    if (["delete", "restore", "onboarding", "travel-publication"].includes(action) && !isPerOwner(actor)) return json({ ok: false, error: "owner_required" }, 403);
+    if (action === "travel-publication") return await saveTravel(request,env,applicationId);
     if (action === "decision") return await applyDecision(request, env, actor, applicationId);
     if (action === "role-policy") return await applyRolePolicy(request, env, actor, applicationId);
     if (action === "onboarding") return await preparePublicModelOnboarding(request, env, actor, applicationId);
@@ -409,6 +430,120 @@ async function preparePublicModelOnboarding(request, env, actor, applicationId) 
   return json({ ok: true, handoff_status: "ready", next_step: "send_activation_link", activation_url: activation.activation_url, expires_at: activation.expires_at, model_created: created, publishes_model: false });
 }
 
+function travelRow(record) {
+  const F = PUBLIC_MODEL_REVIEW_FIELDS, f = record?.fields || {};
+  const p = parseObject(f[F.payloadJson]), id = f[F.applicationId], links = f[F.canonicalModel];
+  if (!curatedSource(p,id) || selectName(f[F.applicationType]) !== "public_model" ||
+      selectName(f[F.reviewStatus]) !== "accepted" || selectName(f[F.intakeStatus]) !== "approved" ||
+      !Array.isArray(links) || links.length !== 1 || !/^rec[A-Za-z0-9]{14}$/.test(links[0])) return null;
+  const category = jobBoardCategory(p,f[F.category]);
+  if (category === "other") return null;
+  const previous = p.curated_travel_publication || {};
+  const web = applicationEligibility(f);
+  const webReady = !!projectApprovedPublicAudience({...web,public_profile_approved:true});
+  return {id, model:links[0], name:clean(f[F.nickname]), per_rename:previous.model === links[0] && previous.by === "per" ? clean(previous.per_rename) : "",
+    hasConsent:p.consent === true, job:clean(p.job_id), date:p.shortlist_review.finalized_at,
+    category, travel:category === "travel" || (previous.travel === true && previous.model === links[0]),
+    channel:previous.channel || (web.public_profile_approved ? "web" : "r2"), version:previous.at || "",
+    memberReady:p.share_profile_consent === true && p.consent !== false,
+    permission:p.consent === true || (previous.model === links[0] && !!previous.member_permission_ref),
+    asset:p.mmd_member_profile?.asset_id || "", webReady, photos:[]};
+}
+
+function addTravelPhotos(row, record, assets) {
+  const A = PUBLIC_MODEL_ASSET_FIELDS, p = parseObject(record.fields[PUBLIC_MODEL_REVIEW_FIELDS.payloadJson]);
+  for (const {fields:f} of assets) {
+    if (f?.[A.applicationId] !== row.id || !/^pmua_jb_[a-f0-9]{32}$/.test(f[A.assetId]) ||
+        f[A.bucket] !== "mmd-private-public-model-uploads" || selectName(f[A.kind]) !== "photo" ||
+        selectName(f[A.uploadStatus]) !== "attached" || selectName(f[A.reviewStatus]) !== "approved" ||
+        !reviewedPhoto(p, f[A.objectKey], f[A.contentType])) continue;
+    row.photos.push(f[A.assetId]);
+  }
+  return row;
+}
+
+async function travelQueue(env, cursor) {
+  const url = airtableUrl(env, APPLICATIONS_TABLE_ID);
+  url.searchParams.set("returnFieldsByFieldId","true");
+  url.searchParams.set("pageSize","8");
+  url.searchParams.set("filterByFormula","AND(LEFT({application_id},7)='pma_jb_', {public_model_intake_status}='approved')");
+  url.searchParams.set("sort[0][field]","submitted_at");
+  url.searchParams.set("sort[0][direction]","desc");
+  if (cursor) url.searchParams.set("offset", cursor);
+  const data = await airtableRequest(env,url.toString());
+  const rows = (data.records || []).map(record => ({record,row:travelRow(record)})).filter(item => item.row);
+  const assets = [];
+  if (rows.length) {
+    const query = airtableUrl(env,ASSETS_TABLE_ID);
+    query.searchParams.set("returnFieldsByFieldId","true");
+    query.searchParams.set("filterByFormula","OR("+rows.map(({row})=>"{application_id}='"+row.id+"'").join(",")+")");
+    const result = await airtableRequest(env,query.toString());
+    assets.push(...(result.records || []));
+  }
+  return json({ok:true,items:rows.map(({row,record})=>addTravelPhotos(row,record,assets)),next:data.offset || ""});
+}
+
+async function saveTravel(request, env, id) {
+  const body = await request.json().catch(()=>null);
+  if (body?.id !== id || !["member","web","both","r2"].includes(body.channel)) return json({ok:false,error:"invalid_selection"},400);
+  const record = await findApplicationById(env,id), row = travelRow(record);
+  if (!row || row.id !== id || body.model !== row.model || body.version !== row.version ||
+      (body.category !== undefined && body.category !== row.category)) return json({ok:false,error:"reload_required"},409);
+  const F = PUBLIC_MODEL_REVIEW_FIELDS, f = record.fields, p = parseObject(f[F.payloadJson]);
+  // The owner alias belongs to this admission only. Never overwrite the Model or customer-facing name.
+  const rawName = body.per_rename === undefined ? row.per_rename : body.per_rename;
+  if (typeof rawName !== "string" || rawName.length > 80 || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(rawName)) {
+    return json({ok:false,error:"invalid_per_rename"},400);
+  }
+  const perRename = rawName.trim().normalize("NFC");
+  const member = ["member","both"].includes(body.channel), web = ["web","both"].includes(body.channel);
+  const at = new Date().toISOString();
+  // Keep the rendered category as the stale-form guard. A new choice is separate.
+  const choice = body.selected_category;
+  if (choice !== undefined) {
+    if (!member || row.category !== "unknown" || body.category !== "unknown" || row.travel ||
+        !["travel","extreme"].includes(choice) || (choice === "travel") !== (body.confirm_travel === true) ||
+        (choice === "extreme" && body.channel !== "member")) {
+      return json({ok:false,error:"invalid_category_choice"},409);
+    }
+    // Only this admission JSON changes. Never edit the linked Models record.
+    p.mmd_public_model_category = choice;
+  }
+  const category = choice ?? row.category;
+  const extreme = category === "extreme";
+  // Never reinterpret an older Travel approval or change the public site for Extreme.
+  if (extreme && (web || (choice ?? body.category) !== "extreme" || body.confirm_travel === true))
+    return json({ok:false,error:"extreme_member_only"},409);
+  if (!extreme && !row.travel && body.confirm_travel !== true && (body.channel !== "r2" || row.channel === "r2")) return json({ok:false,error:"travel_required"},409);
+  if (web && !row.webReady) return json({ok:false,error:"web_policy_required"},409);
+  const ref = clean(body.permission).slice(0,160) || (p.curated_travel_publication?.model === row.model ? p.curated_travel_publication.member_permission_ref : "");
+  if (member) {
+    if (!row.memberReady || (!row.permission && !ref)) return json({ok:false,error:"member_permission_required"},409);
+    addTravelPhotos(row,record,await listAssetsForApplication(env,id));
+    if (!row.photos.includes(body.asset)) return json({ok:false,error:"approved_photo_required"},409);
+    p.mmd_member_profile = {approved:true,approved_by:"per",approved_at:at,audience:"mmd_members",canonical_model_id:row.model,asset_id:body.asset};
+  } else delete p.mmd_member_profile;
+  p.curated_travel_publication = {model:row.model, per_rename:perRename, by:"per", at, channel:body.channel, category:extreme?"extreme":"travel", travel:!extreme && (row.travel || body.confirm_travel === true),
+    member_permission_ref:member ? ref : ""};
+  const notes = [clean(f[F.notes]),"["+at+"] per · Curated "+(extreme?"Extreme":"Travel")+" · "+row.channel+" → "+body.channel].filter(Boolean).join("\n");
+  await patchApplication(env,record.id,{[F.payloadJson]:JSON.stringify(p),...(extreme?{}:{[F.publicProfileApproved]:web}),[F.notes]:notes});
+  // A transport-level success is not proof of a persisted, matching grant.
+  // Read inside the per-application queue; never retry an ambiguous write.
+  const stored = await findApplicationById(env,id).catch(()=>null);
+  const current = stored && travelRow(stored);
+  const payload = parseObject(stored?.fields?.[F.payloadJson]);
+  const matches = (actual,expected) => Object.entries(expected).every(([key,value])=>actual?.[key]===value);
+  if (!current || stored.id !== record.id || current.id !== id || current.model !== row.model ||
+      current.category !== category || (member && !current.memberReady) ||
+      !matches(payload.curated_travel_publication,p.curated_travel_publication) ||
+      (member ? !matches(payload.mmd_member_profile,p.mmd_member_profile) : payload.mmd_member_profile != null) ||
+      (!extreme && (stored.fields[F.publicProfileApproved] === true) !== web)) {
+    return json({ok:false,error:"save_unverified"},409);
+  }
+  return json({ok:true,verified:true,id,model:current.model,category:current.category,asset:current.asset,
+    channel:current.channel,version:current.version,per_rename:current.per_rename});
+}
+
 async function applyRolePolicy(request, env, actor, applicationId) {
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
@@ -422,6 +557,10 @@ async function applyRolePolicy(request, env, actor, applicationId) {
   const bookingMode = clean(body?.booking_mode || "curated").toLowerCase();
   const credentialStatus = clean(body?.credential_status || "not_required").toLowerCase();
   const publicProfileApproved = body?.public_profile_approved === true;
+  const curatedRow = travelRow(application);
+  if (curatedRow && curatedRow.category !== "extreme" && publicProfileApproved !== (application.fields[PUBLIC_MODEL_REVIEW_FIELDS.publicProfileApproved] === true)) {
+    return json({ok:false,error:"use_curated_travel_review"},409);
+  }
   const credentialNotes = clean(body?.credential_notes).slice(0, 2000);
   if (!BOOKING_MODES.has(bookingMode)) return json({ ok: false, error: "invalid_booking_mode" }, 400);
   if (!CREDENTIAL_STATUSES.has(credentialStatus)) return json({ ok: false, error: "invalid_credential_status" }, 400);
@@ -671,6 +810,11 @@ function normalizeApplication(record, assets) {
       job_id: clean(payload.job_id),
       application_source: clean(payload.application_source || payload.source),
     },
+    ...(payload.application_source === "job_board" && /^jbc_[a-f0-9]{32}$/.test(payload.job_board_transfer_id || "") &&
+        applicationId === `pma_jb_${payload.job_board_transfer_id.slice(4)}` ? {
+      ...(payload.admission_round === "R2" ? { admission_round: "R2" } : {}),
+      curated_continuation: curatedContinuationProjection(payload.curated_continuation),
+    } : {}),
     contact: {
       phone: get(PUBLIC_MODEL_REVIEW_FIELDS.phone, payload.phone),
       line_id: get(PUBLIC_MODEL_REVIEW_FIELDS.lineId, payload.line_id),
@@ -706,6 +850,15 @@ function normalizeAsset(applicationId, record) {
     upload_status: selectName(fields[PUBLIC_MODEL_ASSET_FIELDS.uploadStatus]) || clean(fields[PUBLIC_MODEL_ASSET_FIELDS.uploadStatus]),
     review_status: selectName(fields[PUBLIC_MODEL_ASSET_FIELDS.reviewStatus]),
     url: applicationId && assetId ? `${API_PREFIX}/${encodeURIComponent(applicationId)}/assets/${encodeURIComponent(assetId)}` : "",
+  };
+}
+
+function curatedContinuationProjection(value) {
+  const continuation = parseObject(value), extras = parseObject(continuation.extras);
+  return {
+    future_matching_consent: typeof continuation.future_matching_consent === "boolean" ? continuation.future_matching_consent : null,
+    updated_at: clean(continuation.updated_at).slice(0, 40),
+    extras: Object.fromEntries(Object.entries({ occupation: 160, work_scope: 1500, available_at: 120, note: 1000 }).map(([name, max]) => [name, clean(extras[name]).slice(0, max)])),
   };
 }
 
@@ -745,7 +898,7 @@ function renderReviewPage(actor) {
 <style>
 :root{color-scheme:dark;--bg:#090a0c;--panel:#111318;--panel2:#171a20;--line:#272b33;--text:#f5f6f7;--muted:#9ca3af;--ok:#69d59b;--warn:#f6c65b;--bad:#ff7070;--accent:#e4c36a}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0,#1a1b16 0,#090a0c 34rem);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.wrap{max-width:1120px;margin:auto;padding:22px 16px 110px}.top{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}.eyebrow{font-size:12px;letter-spacing:.14em;color:var(--accent);text-transform:uppercase}.title{font-size:clamp(25px,5vw,40px);font-weight:720;letter-spacing:-.035em;margin:2px 0}.muted{color:var(--muted)}.card{background:rgba(17,19,24,.92);border:1px solid var(--line);border-radius:22px;padding:18px;margin:12px 0;box-shadow:0 18px 60px #0005}.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:14px}.name{font-size:30px;font-weight:720;letter-spacing:-.03em}.chips{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.chip{padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#0c0e12;color:#cbd1d9;font-size:12px}.chip.ok{color:var(--ok);border-color:#29563d}.chip.bad{color:var(--bad);border-color:#5e2d2d}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kv{padding:12px;border-radius:15px;background:var(--panel2);min-height:72px}.k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}.v{font-size:16px;margin-top:3px;word-break:break-word;white-space:pre-wrap}.lead{font-size:19px;line-height:1.55;letter-spacing:-.015em}.photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.photo{position:relative;overflow:hidden;border-radius:17px;background:#0b0c0f;aspect-ratio:4/5;border:1px solid var(--line)}.photo img{width:100%;height:100%;object-fit:cover;display:block}.photo span{position:absolute;left:9px;bottom:9px;padding:5px 8px;border-radius:999px;background:#000a;font-size:11px}.docs{display:grid;gap:8px;margin-top:10px}.doc{display:flex;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:13px;background:#0c0e12;border:1px solid var(--line);color:#e3e6ea;text-decoration:none}.section-title{font-size:18px;font-weight:670;margin:2px 0 12px}details summary{cursor:pointer;color:#d7dbe2}.note{width:100%;min-height:92px;resize:vertical;border-radius:15px;border:1px solid var(--line);background:#0b0d11;color:#fff;padding:12px;font:inherit}.actions{position:fixed;z-index:10;left:0;right:0;bottom:0;padding:10px max(12px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#090a0ce8;backdrop-filter:blur(18px);border-top:1px solid #242830}.action-inner{max-width:1120px;margin:auto;display:flex;gap:8px}.btn{appearance:none;border:0;border-radius:14px;padding:13px 15px;font:650 14px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;background:#242832;color:#fff;flex:1}.btn.approve{background:#e7c76f;color:#16130b}.btn.reject{background:#3b1f23;color:#ffb1b1}.btn:disabled{opacity:.45;cursor:not-allowed}.banner{padding:12px 14px;border-radius:14px;margin:10px 0;background:#17231d;border:1px solid #29563d;color:#a6e7c2}.queue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.q{display:block;text-decoration:none;color:inherit}.q:hover{border-color:#5b5747}.error{color:#ff9d9d}.loading{padding:36px;text-align:center;color:var(--muted)}@media(max-width:760px){.hero{grid-template-columns:1fr}.photos{grid-template-columns:repeat(2,minmax(0,1fr))}.queue{grid-template-columns:1fr}.wrap{padding-top:16px}.action-inner{flex-wrap:wrap}.btn{min-width:30%}}@media(max-width:420px){.grid{grid-template-columns:1fr}.photos{grid-template-columns:1fr 1fr}.btn{padding:12px 8px;font-size:13px}}
 [hidden]{display:none!important}.queue-nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.queue-card .q{display:block;text-decoration:none;color:inherit}.queue-card .card{margin:0}.queue-controls{display:flex;gap:8px;margin-top:12px}.queue-controls .btn{flex:1}.deletion-banner{border-color:var(--bad)}
-</style></head><body><main class="wrap"><div class="top"><div><div class="eyebrow">MMD PRIVÉ · INTERNAL</div><div class="title">Public Model Applications</div><div class="muted">เปิดจาก Telegram แล้วดูข้อมูลจริง รูปจริง และตัดสินใจได้ในหน้าเดียว</div></div><a href="/internal/admin/control-room" class="chip" style="text-decoration:none">Control Room</a></div><nav class="queue-nav" aria-label="รายการใบสมัคร"><a class="chip" href="/internal/admin/model-applications">ใบสมัครทั้งหมด</a><a class="chip" href="/internal/admin/model-applications?view=deleted">ถังขยะ / กู้คืน</a></nav><div id="app" class="loading">กำลังโหลดใบสมัคร…</div></main><div class="actions" id="actions" hidden><div class="action-inner"><button class="btn" data-decision="screening">ขอดูต่อ / กำลังพิจารณา</button><button class="btn reject" data-decision="reject">ไม่รับ</button><button class="btn approve" data-decision="approve">อนุมัติใบสมัคร</button></div></div>
+.travel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,306px),1fr));gap:14px;margin:14px 0}.travel-card{display:grid;grid-template-columns:minmax(88px,36%) minmax(0,1fr);gap:10px 14px;align-content:start;max-width:460px;padding:14px;margin:0;overflow-wrap:anywhere}.travel-photo{position:relative;align-self:start;min-height:90px}.travel-photo img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;object-position:50% 25%;border-radius:10px}.travel-photo button{width:100%;margin-top:6px;cursor:pointer;justify-content:center}.travel-fields{display:grid;gap:6px;min-width:0}.travel-fields a{color:inherit;font-weight:600}.travel-card label{display:block;font-size:13px}.travel-card input:not([type=checkbox]),.travel-card select{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:7px 9px;margin-top:3px;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid #94846b;border-radius:9px}.travel-card option{color:#222;background:#fff}.travel-card option:disabled{color:#999}.travel-card input[type=checkbox]{width:auto;accent-color:#ddb978}.travel-card>label,.travel-card>small,.travel-save{grid-column:1/-1}.travel-save{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}.travel-save button{width:auto;min-width:100px}.travel-card [hidden],#more[hidden]{display:none}</style></head><body><main class="wrap"><div class="top"><div><div class="eyebrow">MMD PRIVÉ · INTERNAL</div><div class="title">Public Model Applications</div><div class="muted">เปิดจาก Telegram แล้วดูข้อมูลจริง รูปจริง และตัดสินใจได้ในหน้าเดียว</div></div><a href="/internal/admin/control-room" class="chip" style="text-decoration:none">Control Room</a></div><nav class="queue-nav" aria-label="รายการใบสมัคร"><a class="chip" href="/internal/admin/model-applications">ใบสมัครทั้งหมด</a><a class="chip" href="/internal/admin/model-applications?view=deleted">ถังขยะ / กู้คืน</a>${isPerOwner(actor)?'<a class="chip" href="?view=curated-travel">Curated Travel · R2</a>':""}</nav><div id="app" class="loading">กำลังโหลดใบสมัคร…</div></main><div class="actions" id="actions" hidden><div class="action-inner"><button class="btn" data-decision="screening">ขอดูต่อ / กำลังพิจารณา</button><button class="btn reject" data-decision="reject">ไม่รับ</button><button class="btn approve" data-decision="approve">อนุมัติใบสมัคร</button></div></div>
 <script>
 const $=s=>document.querySelector(s), app=$('#app'), actions=$('#actions');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -758,12 +911,19 @@ const chip=(text,cls='')=>text?'<span class="chip '+cls+'">'+esc(text)+'</span>'
 async function api(path,init){const r=await fetch(path,{credentials:'same-origin',...init});const d=await r.json().catch(()=>({}));if(!r.ok||d.ok===false){const e=new Error(d.error||('HTTP '+r.status));e.data=d;throw e}return d}
 function statusClass(a){return a.intake_status==='approved'?'ok':a.intake_status==='rejected'?'bad':''}
 function mmdExp(a){const y=Number(a.mmd_experience_years||0),m=Number(a.mmd_experience_months||0);return y||m?(y?y+' ปี ':'')+(m?m+' เดือน':''):'—'}
+function curatedContinuation(a){
+ const c=a.curated_continuation;if(!c)return '';
+ const e=c.extras||{},consent=c.future_matching_consent===true?'ยินยอมให้ติดต่อเรื่องงานครั้งต่อไป':c.future_matching_consent===false?'ไม่ยินยอมให้ติดต่อเรื่องงานครั้งต่อไป':'ยังไม่ตอบคำเชิญ';
+ const round2=a.admission_round==='R2';
+ return '<section class="card"><div class="section-title">'+(round2?'Curated · R2 · ผ่านคัดรอบแรกแล้ว':'Curated Application · ข้อมูลเพิ่มเติม')+'</div>'+(round2?'<p class="muted">ไม่ต้องตรวจใบสมัครรอบแรกซ้ำ</p>':'')+'<div class="banner">'+esc(consent)+'</div><div class="grid">'+[['อาชีพ / ประสบการณ์เพิ่มเติม',e.occupation],['ขอบเขตงานเพิ่มเติม',e.work_scope],['เวลาที่สะดวกเพิ่มเติม',e.available_at],['หมายเหตุจากผู้สมัคร',e.note]].map(x=>'<div class="kv"><div class="k">'+esc(x[0])+'</div><div class="v">'+val(x[1])+'</div></div>').join('')+'</div></section>';
+}
 function render(a){
  const assets=a.assets||[], photos=assets.filter(x=>String(x.content_type||'').startsWith('image/')), docs=assets.filter(x=>!String(x.content_type||'').startsWith('image/'));
  const contact=a.contact||{};
  app.className='';
  app.innerHTML=(a.deleted?'<section class="card deletion-banner" role="status"><div class="section-title">ใบสมัครนี้อยู่ในถังขยะ</div><div>ข้อมูลและรูปยังอยู่ครบ กู้คืนก่อนดำเนินการต่อ</div></section>':'')+'<section class="card hero"><div><div class="eyebrow">'+esc(a.application_id)+'</div><div class="name">'+val(a.nickname)+'</div><div class="chips">'+chip(a.public_model_category)+chip(a.status,statusClass(a))+chip(a.review_status)+chip(a.intake_status,statusClass(a))+'</div><div class="muted">ส่งเมื่อ '+val(a.submitted_at)+'</div></div><div class="grid"><div class="kv"><div class="k">Age</div><div class="v">'+val(a.age)+'</div></div><div class="kv"><div class="k">Height / Weight</div><div class="v">'+(a.height_cm?esc(a.height_cm)+' cm':'—')+' / '+(a.weight_kg?esc(a.weight_kg)+' kg':'—')+'</div></div><div class="kv"><div class="k">Location</div><div class="v">'+val(a.location)+'</div></div><div class="kv"><div class="k">Occupation / Background</div><div class="v">'+val(a.occupation)+'</div></div></div></section>'+
  (a.intake_status==='approved'?'<section class="card"><div class="section-title">ขั้นต่อไป · MY MODEL</div><div class="muted">'+(a.handoff_status==='linked'?'ยืนยัน LINE แล้ว · พร้อมเข้า MY MODEL':'เตรียมประวัติ Model และลิงก์ให้เจ้าของใบสมัครยืนยัน LINE')+'</div><button id="prepareOnboarding" class="btn approve" style="margin-top:12px">เตรียมเข้า MY MODEL / ออกลิงก์ LINE</button><div id="onboardingResult"></div></section>':'')+
+ curatedContinuation(a)+
  '<section class="card"><div class="section-title">แนะนำตัว / ภาพรวม</div><div class="lead">'+val(a.intro)+'</div></section>'+
  (a.display_name?'<section class="card"><div class="section-title">MY MODEL · ขอบเขตใบสมัคร</div><div class="grid"><div class="kv"><div class="k">ชื่อที่แสดง</div><div class="v">'+esc(a.display_name)+'</div></div><div class="kv"><div class="k">Public client gender</div><div class="v">'+val(a.public_client_gender)+'</div></div><div class="kv"><div class="k">Private opt in</div><div class="v">'+(a.private_opt_in?'เปิด · '+val(a.private_client_gender):'ปิด')+'</div></div><div class="kv"><div class="k">ภาษา</div><div class="v">'+list(a.languages)+'</div></div><div class="kv"><div class="k">วิดีโอคอล LINE</div><div class="v">'+val(a.video_call_preference)+'</div></div><div class="kv"><div class="k">เวลาที่สะดวก (กรุงเทพ)</div><div class="v">'+val(a.preferred_at_bangkok)+'</div></div></div></section>':'')+
  (a.per_only_remark?'<section class="card"><div class="section-title">หมายเหตุผลงานเดิม · พี่เปอร์เท่านั้น</div><div class="lead">'+esc(a.per_only_remark)+'</div></section>':'')+
@@ -844,6 +1004,153 @@ async function decide(decision,a,linkedModelId=''){
    } else alert('บันทึกไม่สำเร็จ: '+e.message);
  }finally{actions.querySelectorAll('button').forEach(b=>b.disabled=false)}
 }
+function verifiedTravelSave(result,body){
+ const member=['member','both'].includes(body.channel);
+ return result?.ok===true && result.verified===true && result.id===body.id && result.model===body.model &&
+   result.category===(body.selected_category??body.category) && result.channel===body.channel && result.asset===(member?body.asset:'') &&
+   typeof result.version==='string' && Number.isFinite(Date.parse(result.version)) && result.version!==body.version;
+}
+async function shortlistCards(host,cursor=''){
+ const endpoint='/v1/admin/model-applications/shortlist-publication';
+ const data=await api(endpoint+'?cursor='+encodeURIComponent(cursor));
+ if(!data.ok||!Array.isArray(data.items))throw Error('load');
+ const grid=document.createElement('div');grid.className='travel-grid';host.append(grid);
+ const labels={approved:'อนุมัติ MY MMD แล้ว',pending:'รอตรวจตัวตนหรือยืนยันใหม่ · ยังไม่เผยแพร่',withdrawn:'ถอนแล้ว',new:'ยังไม่ได้อนุมัติ'};
+ for(const row of data.items){
+   const card=document.createElement('form');card.className='card travel-card';
+   card.innerHTML='<div class="travel-photo"><img loading="lazy" alt="รูป Shortlist"><button class="chip" type="button">เปลี่ยนรูป</button></div>'+
+    '<div class="travel-fields"><strong></strong><small></small><label>หมวด<select required name="category"><option value="">เลือกประเภท</option><option value="travel">Travel</option><option value="extreme">Extreme</option></select></label>'+
+    '<label>หลักฐานอนุญาตให้สมาชิกดูรูป<input required name="permission" maxlength="160" autocomplete="off"></label></div>'+
+    '<div class="travel-save"><span role="status"></span><button type="button" class="chip">ถอน</button><button type="submit" class="btn approve">อนุมัติ MY MMD</button></div>';
+   grid.append(card);
+   const [next,withdraw,save]=card.querySelectorAll('button'),status=card.querySelector('[role=status]');
+   const form=card.elements;
+   card.querySelector('strong').textContent=row.name;
+   card.querySelector('small').textContent=row.verified?'ตรวจทะเบียน Models แล้ว':row.linked?'ยังตรวจทะเบียน Models ไม่ผ่าน':'ยังไม่ผูก Models · ต้องยืนยันอีกครั้งหลังจับคู่';
+   if(!row.verified)save.textContent='บันทึกรอตรวจตัวตน';
+   form.category.value=row.category||'';
+   let i=Math.max(0,row.photos.indexOf(row.photo));
+   const image=card.querySelector('img');
+   function show(){
+     save.disabled=true;
+     if(!row.photos.length){image.alt='ไม่มีรูปที่ผ่านการตรวจ';return}
+     image.onload=()=>{save.disabled=false};
+     image.onerror=()=>{save.disabled=true;status.textContent='ตรวจรูปไม่ได้'};
+     image.src=endpoint+'?'+new URLSearchParams({presentation:row.presentation,candidate:row.candidate,photo:row.photos[i]});
+   }
+   next.hidden=row.photos.length<2;
+   next.onclick=()=>{i=(i+1)%row.photos.length;show();status.textContent='ยังไม่ได้บันทึก'};
+   card.oninput=()=>{status.textContent='ยังไม่ได้บันทึก'};
+   function update(){withdraw.hidden=!row.version||row.state==='withdrawn';status.textContent=labels[row.state]}
+   update();show();
+   async function submit(action){
+     if(card.dataset.busy)return;
+     card.dataset.busy='1';
+     const body={action,presentation:row.presentation,candidate:row.candidate,revision:row.revision,fingerprint:row.fingerprint,verified:row.verified,
+       version:row.version,category:form.category.value,photo:row.photos[i],permission:form.permission.value};
+     for(const field of form)field.disabled=true;
+     try{
+       const result=await api(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+       if(result.ok!==true||!result.version||!labels[result.state])throw Error('unverified');
+       row.version=result.version;row.state=result.state;form.permission.value='';update();
+     }catch{status.textContent='ยืนยันผลไม่ได้ กรุณาโหลดใหม่'}
+     finally{delete card.dataset.busy;for(const field of form)field.disabled=false;save.disabled=!image.naturalWidth}
+   }
+   card.onsubmit=e=>{e.preventDefault();if(!save.disabled)submit('approve')};
+   withdraw.onclick=()=>submit('withdraw');
+ }
+ if(data.next){
+   const more=document.createElement('button');more.textContent='ดู Shortlist เพิ่ม';host.append(more);
+   more.onclick=async()=>{more.disabled=true;try{await shortlistCards(host,data.next);more.remove()}catch{more.disabled=false}};
+ }else if(!host.querySelector('form'))host.append('ยังไม่มีรายการ Shortlist ที่ตรวจสอบได้');
+}
+async function travelView(cursor=''){
+ actions.hidden=true;
+
+ const labels={r2:'เก็บใน R2',member:'MY MMD',web:'เว็บไซต์',both:'เว็บไซต์ + MY MMD'};
+ if(!cursor){app.className='';app.innerHTML='<h2>Curated Travel Models &amp; Extreme Models</h2><div id="application-grid" class="travel-grid"></div><button class="btn" id="more">ดูเพิ่ม</button>'}
+ const grid=$('#application-grid');
+ if(!cursor){
+   const section=document.createElement('section');
+   section.innerHTML='<h3>Curated Shortlist · MY MMD</h3><p>เลือกทีละคน การอนุมัติไม่เปลี่ยนผลจ้างงาน</p>';
+   grid.before(section);
+   shortlistCards(section).catch(()=>section.append('โหลด Shortlist ไม่สำเร็จ'));
+ }
+ let data;
+ try{data=await api('/v1/admin/model-applications/curated-travel?cursor='+encodeURIComponent(cursor));if(!Array.isArray(data.items))throw Error('load')}
+ catch(err){if(cursor)throw err;grid.textContent='โหลดคิว R2 ไม่สำเร็จ';return}
+ for(const row of data.items){
+   const card=document.createElement('form');card.className='card travel-card';
+   const choices=Object.entries(labels).map(([key,label])=>{
+     const blocked=(['web','both'].includes(key)&&(!row.webReady||row.category==='extreme'))||(['member','both'].includes(key)&&(!row.memberReady||!row.photos.length));
+     return '<option value="'+key+'" '+(row.channel===key?'selected ':'')+(blocked?'disabled':'')+'>'+label+'</option>';
+   }).join('');
+   card.innerHTML='<div class="travel-photo">'+(row.photos.length?'<img loading="lazy" alt="รูปผู้สมัคร">':'ไม่มีรูปที่ใช้ได้')+
+     (row.photos.length>1?'<button type="button" class="chip" data-switch></button>':'')+'</div>'+
+     '<div class="travel-fields"><a href="?application_id='+encodeURIComponent(row.id)+'">'+esc(row.name)+'</a>'+
+     '<label>Per Rename<input name="per_rename" maxlength="80" autocomplete="off" placeholder="ชื่อใน Admin"></label>'+
+     '<label>ช่องทาง<select name="channel">'+choices+'</select></label></div>'+
+     '<label class="travel-confirm">ประเภทนายแบบ<select name="classification"><option value="">เลือกประเภทก่อนบันทึก</option><option value="travel">Travel</option><option value="extreme">Extreme · MY MMD เท่านั้น</option></select></label>'+
+     '<label class="travel-ref">อ้างอิงการอนุญาตให้สมาชิกดูรูป<input name="permission" maxlength="160" placeholder="ช่องทางและวันที่ได้รับอนุญาต"></label>'+
+     '<small class="muted" data-note></small><div class="travel-save"><span role="status"></span><button class="btn approve" type="submit">บันทึก</button></div>';
+   const form=card.elements, msg=card.querySelector('[role=status]'), next=card.querySelector('[data-switch]');
+   const save=card.querySelector('[type=submit]'), note=card.querySelector('[data-note]');
+   form.per_rename.value=row.per_rename||'';
+   function showCategory(){
+     const selected=row.travel?'travel':row.category;
+     card.querySelector('.travel-fields a').textContent=(selected==='extreme'?'Extreme · ':selected==='travel'?'Travel · ':'')+row.name;
+   }
+   showCategory();
+   let index=Math.max(0,row.photos.indexOf(row.asset));
+   function showPhoto(){
+     if(!row.photos.length)return;
+     card.querySelector('img').src='/v1/admin/model-applications/'+encodeURIComponent(row.id)+'/assets/'+encodeURIComponent(row.photos[index]);
+     if(next)next.textContent='เปลี่ยนรูป '+(index+1)+'/'+row.photos.length;
+   }
+   function sync(){
+     const member=['both','member'].includes(form.channel.value);
+     const unclassified=row.category==='unknown'&&!row.travel;
+     card.querySelector('.travel-confirm').hidden=!unclassified;
+     const extreme=row.category==='extreme'||(unclassified&&form.classification.value==='extreme');
+     for(const key of ['web','both'])form.channel.querySelector('[value="'+key+'"]').disabled=extreme||!row.webReady;
+     card.querySelector('.travel-ref').hidden=!member||row.permission;
+     const notes=[];
+     if(member)notes.push('MY MMD ใช้รูปที่แสดง');
+     if(!row.webReady)notes.push('เว็บยังไม่ผ่านเงื่อนไขเผยแพร่');
+     else if(['web','both'].includes(form.channel.value))notes.push('เว็บใช้รูปสาธารณะที่อนุมัติแล้ว');
+     if(!row.memberReady||!row.photos.length)notes.push('MY MMD ยังขาดสิทธิ์หรือรูป');
+     note.textContent=notes.join(' · ');note.hidden=!notes.length;
+   }
+   if(next)next.onclick=()=>{index=(index+1)%row.photos.length;showPhoto();msg.textContent='ยังไม่ได้บันทึก'};
+   card.oninput=card.onchange=()=>{msg.textContent='ยังไม่ได้บันทึก';sync()};
+   showPhoto();sync();grid.append(card);
+   card.onsubmit=async e=>{
+     e.preventDefault();if(save.disabled)return;
+     const d=new FormData(card),channel=d.get('channel');
+     if(!channel){msg.textContent='เลือกช่องทางก่อนบันทึก';return}
+     const needsCategory=row.category==='unknown'&&!row.travel&&(channel!=='r2'||row.channel==='r2');
+     const choice=needsCategory?d.get('classification'):undefined;
+     if(needsCategory&&!choice){msg.textContent='เลือก Travel หรือ Extreme ก่อนบันทึก';return}
+     if(choice==='extreme'&&channel!=='member'){msg.textContent='Extreme กรุณาเลือกช่องทาง MY MMD เท่านั้น';return}
+     const member=['member','both'].includes(channel);
+     if(member&&!row.permission&&!d.get('permission').trim()){msg.textContent='กรอกหลักฐานการอนุญาตก่อนบันทึก';return}
+     const body={id:row.id,model:row.model,version:row.version,category:row.category,selected_category:member?choice:undefined,confirm_travel:choice==='travel',channel,asset:row.photos[index],permission:member?d.get('permission'):'',per_rename:d.get('per_rename')};
+     for(const field of form)field.disabled=true;
+     msg.textContent='กำลังบันทึก…';
+     try{
+       const result=await api('/v1/admin/model-applications/'+row.id+'/travel-publication',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+       if(!verifiedTravelSave(result,body))throw new Error('save_unverified');
+       row.category=result.category;showCategory();row.version=result.version;row.channel=result.channel;row.travel=row.travel||body.confirm_travel;row.asset=result.asset;row.permission=member||row.hasConsent;
+       form.per_rename.value=result.per_rename;form.permission.value='';sync();msg.textContent='บันทึกแล้ว · '+labels[channel];
+     }catch(err){
+       const messages={invalid_category_choice:'ตรวจประเภทนายแบบและช่องทางอีกครั้ง',save_unverified:'ยังยืนยันผลบันทึกไม่ได้ กรุณาโหลดหน้าใหม่เพื่อตรวจรายการก่อนบันทึกซ้ำ',approved_photo_required:'กรุณาเลือกรูปที่ผ่านการตรวจแล้ว',invalid_per_rename:'ตรวจชื่อ Per Rename อีกครั้ง',reload_required:'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่',member_permission_required:'กรอกหลักฐานการอนุญาตก่อนบันทึก'};
+       msg.textContent=messages[err.message]||'บันทึกไม่ได้ กรุณาโหลดข้อมูลใหม่';
+     }finally{for(const field of form)field.disabled=false}
+   }
+ }
+ const more=$('#more');more.hidden=!data.next;more.onclick=async()=>{more.disabled=true;try{await travelView(data.next)}catch{more.textContent='ลองโหลดอีกครั้ง'}finally{more.disabled=false}};
+ if(!grid.children.length&&!data.next)grid.textContent='ยังไม่มีผู้สมัครในคิวนี้';
+}
 async function loadQueue(){
  actions.hidden=true;
  const d=await api('/v1/admin/model-applications?limit=30'+(deletedView?'&view=deleted':''));
@@ -851,7 +1158,7 @@ async function loadQueue(){
  app.innerHTML='<h2 class="section-title">'+(deletedView?'ถังขยะ · กู้คืนใบสมัคร':'ใบสมัครทั้งหมด')+'</h2><div class="queue">'+(rows.length?rows.map(a=>'<article class="card queue-card"><a class="q" href="?application_id='+encodeURIComponent(a.application_id)+'"><div class="eyebrow">'+esc(a.application_id)+'</div><div class="section-title" style="margin-top:6px">'+val(a.nickname)+'</div><div class="chips">'+chip(a.public_model_category)+chip(a.status,statusClass(a))+chip(a.deleted?'อยู่ในถังขยะ':a.intake_status,statusClass(a))+'</div><div class="muted">'+val(a.age)+' ปี · '+val(a.height_cm)+' cm · '+val(a.location)+'</div></a>'+(canManageApplications?'<div class="queue-controls"><button class="btn '+(a.deleted?'':'reject')+'" data-lifecycle="'+esc(a.application_id)+'">'+(a.deleted?'กู้คืนใบสมัคร':'Delete · ลบใบสมัคร')+'</button></div>':'')+'</article>').join(''):'<div class="card muted">'+(deletedView?'ไม่มีใบสมัครในถังขยะ':'ยังไม่มีใบสมัคร Public Model')+'</div>')+'</div>';
  app.querySelectorAll('[data-lifecycle]').forEach(button=>{const a=rows.find(row=>row.application_id===button.dataset.lifecycle);button.onclick=()=>changeDeletion(a)});
 }
-(async()=>{try{if(id){if(!/^pma_[A-Za-z0-9_-]{8,120}$/.test(id))throw new Error('invalid application_id');const d=await api('/v1/admin/model-applications/'+encodeURIComponent(id));render(d.application)}else await loadQueue()}catch(e){app.className='card error';app.textContent='เปิดใบสมัครไม่ได้: '+e.message}})();
+(async()=>{try{if(params.get('view')==='curated-travel')await travelView();else if(id){if(!/^pma_[A-Za-z0-9_-]{8,120}$/.test(id))throw new Error('invalid application_id');const d=await api('/v1/admin/model-applications/'+encodeURIComponent(id));render(d.application)}else await loadQueue()}catch(e){app.className='card error';app.textContent='เปิดใบสมัครไม่ได้: '+e.message}})();
 </script></body></html>`;
 }
 

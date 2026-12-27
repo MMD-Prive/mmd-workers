@@ -83,6 +83,7 @@ function env() {
         const table = decodeURIComponent(url.pathname.split("/").at(-1));
         const formula = url.searchParams.get("filterByFormula") || "";
 
+        if (table === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
         if (table === PAYMENT_PROOF_TABLE) {
           if (formula.includes("mmd_historical_slip_backfill_v1")) {
             return Response.json({ records: historical });

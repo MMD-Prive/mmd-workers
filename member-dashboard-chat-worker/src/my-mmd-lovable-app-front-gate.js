@@ -1,3 +1,4 @@
+import {jobPanel,continueJob} from './owned-job-history.mjs';
 import {isGwsAlbumsPage,gwsAlbumsPage} from './my-mmd-gws-albums.mjs';
 import { myMmdWebflowPage } from './my-mmd-webflow-page.mjs';
 import { isEmsAlbumsPage, emsAlbumsPage } from "./my-mmd-ems-albums.mjs";
@@ -379,7 +380,7 @@ function applyPresentationAssetCache(headers, pathname = "") {
   return headers;
 }
 
-async function proxyLovablePage(request) {
+export async function proxyLovablePage(request, fetcher = globalThis.fetch) {
   if (!new Set(["GET", "HEAD"]).has(request.method)) {
     return new Response("Method Not Allowed", {
       status: 405,
@@ -390,7 +391,7 @@ async function proxyLovablePage(request) {
   const upstreamUrl = presentationUrlForPage(request);
   let upstream;
   try {
-    upstream = await globalThis.fetch(new Request(upstreamUrl, {
+    upstream = await fetcher(new Request(upstreamUrl, {
       method: request.method,
       headers: presentationRequestHeaders(request),
       redirect: "follow",
@@ -425,7 +426,7 @@ async function proxyLovablePage(request) {
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
 }
 
-async function proxyLovableAsset(request) {
+export async function proxyLovableAsset(request, fetcher = globalThis.fetch) {
   if (!new Set(["GET", "HEAD"]).has(request.method)) {
     return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   }
@@ -433,7 +434,7 @@ async function proxyLovableAsset(request) {
   const upstreamUrl = presentationUrlForAsset(request);
   let upstream;
   try {
-    upstream = await globalThis.fetch(new Request(upstreamUrl, {
+    upstream = await fetcher(new Request(upstreamUrl, {
       method: request.method,
       headers: presentationRequestHeaders(request),
       redirect: "follow",
@@ -522,6 +523,7 @@ function liffAuthBridgeTarget(request) {
     return `/api/member/app/private-preview/resume?g=${encodeURIComponent(grant)}`;
   }
   if (!intent || intent === "unknown" || intent === "status") return "";
+  if (intent === 'continue_payment' && view === 'job_history') return '/my-mmd/payments?view=job_history';
   if (intent === "continue_payment") return (url.searchParams.get('view') || stateParams.get('view')) === 'blackcard' ? '/my-mmd/payments/blackcard' : '/my-mmd/payments';
   return "";
 }
@@ -656,7 +658,20 @@ export default {
     if (isMyMmdPrivateTeaserViewerPath(request)) return myMmdPrivateTeaserViewerPage(request);
     if (isMyMmdAssetPath(path)) return proxyLovableAsset(request);
     if (/^\/my-mmd\/(?:points\/?|[^/]+\.(?:png|webp|jpg|jpeg|gif|svg|ico|js|css))$/.test(path)) return proxyLovablePage(request);
-    if (path === "/my-mmd/payments" || path === "/my-mmd/payments/") return proxyLovablePage(request);
+    if (path === "/my-mmd/payments" || path === "/my-mmd/payments/") {
+      const url = new URL(request.url);
+      if (url.search === '?view=job_history') {
+        if(request.method==='POST')return continueJob(request,env);
+        if(request.method!=='GET')return new Response(null,{status:405});
+        url.search='';
+        const panel=await jobPanel(new Request(url,{headers:request.headers}),env);
+        return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ประวัติชำระเงิน · MY MMD</title><body style="margin:0;background:#191714;color:#f8edda;font:17px system-ui"><main data-mmd-app="2027"><p><a style="color:inherit" href="/my-mmd/">← MY MMD</a></p>'+
+          (panel||'<p>กรุณาเปิด MY MMD ด้วยบัญชี LINE ที่ใช้จองเพื่อตรวจรายการครับ</p>')+'</main></body></html>',
+          {headers:{'content-type':'text/html;charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer',
+            'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://mmdbkk.com/sigil/pay"}});
+      }
+      return proxyLovablePage(request);
+    }
     if (/^\/my-mmd\/(menu\/?|albums\/ems\/[^/]+\/?)$/.test(path)) return proxyLovablePage(request);
     // Home links from Verify must enter the same Worker app as direct LIFF.
     // This navigation grants no identity or entitlement; the shell validates both.

@@ -229,7 +229,7 @@ function paymentPayload(body, session, meta) {
   const pricing = noteSnapshot(note, PRICING_MARKER);
   const basis = pricing.deposit_basis_thb;
   const deposit = pricing.deposit_due_thb;
-  const grossPolicy = ["public_model_v1", "private_model_v1"].includes(pricing.deposit_policy);
+  const grossPolicy = ["public_model_v1", "private_model_v1", "private_model_v2"].includes(pricing.deposit_policy);
   const serviceAmount = grossPolicy
     ? amountThb - Number(fieldValue(session, SESSION_FIELDS.travelFeeThb) || 0)
     : basis;

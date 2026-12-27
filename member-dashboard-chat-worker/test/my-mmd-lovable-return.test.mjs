@@ -14,7 +14,7 @@ test('current profile renders verified data locally and fails closed without red
  for(const [status,payload,expected] of [[200,{ok:true,data:{membership_status:'review_required'}},1],[401,{ok:false},0],[503,{ok:false,error:{code:'MEMBER_PROFILE_REFRESH_UNAVAILABLE'}},0],[200,{ok:false},0],[200,null,0]]){
   const redirects=[],reads=[],renders=[];
   await runInNewContext(code+'\nreadProfile({hydrate:false,silent:true})',{
-   profileGeneration:0,hideMemberProfile(){},clearMemberProfile(){},CONFIG:{profileEndpoint:'/member/api/liff/profile'},
+   profileGeneration:0,hideMemberProfile(){},clearMemberProfile(){},setProfileRetry(){},CONFIG:{profileEndpoint:'/member/api/liff/profile'},
    memberApiFetch:async(url,opts)=>{reads.push({url,opts});return Response.json(payload,{status});},
    window:{location:{replace:url=>redirects.push(url)}},renderProfile:data=>renders.push(data),
    renderCustomerContact(){},personalMainUI:{load(){}},readQuickMembershipStatus(){},readOwnHistoryPreview(){},
@@ -73,7 +73,7 @@ test('explicit coupon still redirects only after server-verified profile',async(
  for(const status of [200,401,503]){
   const redirects=[];
   await runInNewContext(code+'\nreadProfile({hydrate:false,silent:true})',{
-   profileGeneration:0,hideMemberProfile(){},clearMemberProfile(){},CONFIG:{profileEndpoint:'/member/api/liff/profile'},
+   profileGeneration:0,hideMemberProfile(){},clearMemberProfile(){},setProfileRetry(){},CONFIG:{profileEndpoint:'/member/api/liff/profile'},
    memberApiFetch:async()=>Response.json({ok:status===200,data:{}},{status}),
    window:{location:{replace:url=>redirects.push(url)}},renderProfile(){throw Error('explicit bridge must not hydrate');},
   });

@@ -82,3 +82,39 @@ test('search replaces Webflow submit with lookup controls: click, Enter and Esca
   assert.deepEqual(calls,['ตั้ว','โป้','']);
 });
 
+
+test('member title clears stale inline white fill including nested Webflow text',()=>{
+  const protect=fn('protectMemberHeading','function installOwnerPresentation');
+  const node=()=>({style:{setProperty(k,v,priority){this[k]=[v,priority]}}});
+  const child=node(),title={...node(),querySelectorAll:()=>[child],setAttribute(k,v){this[k]=v}};
+  child.style.setProperty('-webkit-text-fill-color','#fff','important');
+  protect({querySelector:()=>title});
+  assert.equal(title['data-contrast-preserve'],'');
+  for(const el of [title,child]){
+    for(const key of ['color','-webkit-text-fill-color'])assert.deepEqual(el.style[key],['#252b32','important']);
+  }
+  assert.doesNotThrow(()=>protect({querySelector:()=>null}));
+});
+
+test('membership keeps late workspace controls out of the results and leaves other pages alone',()=>{
+  const rules=source.match(/html body:has\(#mmdMemberIntelligence\) :is\(#mmdK,([^}]+)\}/)?.[1];
+  assert.ok(rules);
+  for(const selector of ['.mmd-aiops-btn','[data-mmd-owner-mode-pill]','.mmd-owner-mode-pill'])assert.ok(rules.includes(selector));
+  assert.match(rules,/position:static!important/);
+  assert.match(rules,/flex-wrap:wrap!important/);
+  assert.doesNotMatch(rules,/display:none/);
+  assert.doesNotMatch(source,/#mmdMemberIntelligence\{[^}]*padding:[^}]*150px/);
+});
+
+test('collapsed evidence controls show the active filter without changing it',()=>{
+  let label={};
+  const buttons=['all','pending'].map((recoveryFilter,i)=>({dataset:{recoveryFilter},textContent:['ทั้งหมด','ทั้งหมดที่ต้องทำ'][i],setAttribute(k,v){this[k]=v}}));
+  const state={recoveryFilter:'pending'};
+  const sync=fn('syncRecoveryFilterUi','function ensureIdentityReadinessUi',{document:{querySelectorAll:()=>buttons},byId:()=>label,state,clean});
+  sync();
+  assert.equal(label.textContent,'ตัวกรอง · ทั้งหมดที่ต้องทำ');
+  state.recoveryFilter='all';
+  sync();
+  assert.equal(label.textContent,'ตัวกรอง · ทั้งหมด');
+  assert.equal(buttons[1]['data-active'],'false');
+});

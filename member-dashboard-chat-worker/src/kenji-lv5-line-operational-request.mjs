@@ -6,6 +6,7 @@ import {
 } from "./index.js";
 import {
   isKenjiLv5LineOperationalCandidate,
+  parseKenjiLv5LineIntent,
   resolveKenjiLv5LineOperationalDecision,
 } from "./kenji-lv5-line-operational.mjs";
 import {
@@ -300,11 +301,10 @@ export async function tryHandleKenjiLv5LineOperationalRequest(request, env = {},
   if (runtime?.ok !== true || controls.all_kenji_mutations === true) return null;
   const replyAllowed = isLineReplyAllowed(env, controls);
 
-  const accumulator = await accumulateKenjiLineBookingDraft({ env, event, currentIntent }).catch(() => null);
-  const operationalCandidate = isKenjiLv5LineOperationalCandidate(event, currentIntent)
-    || accumulator?.accepted === true
-    || accumulator?.active === true;
-  if (!operationalCandidate) return null;
+  const paymentSlip = currentIntent === "payment_slip" && parseKenjiLv5LineIntent(event, currentIntent)?.type === "payment_slip";
+  const booking = paymentSlip ? null : await accumulateKenjiLineBookingDraft({ env, event, currentIntent }).catch(() => null);
+  const accumulator = booking?.accepted === true ? booking : null;
+  if (!accumulator && !isKenjiLv5LineOperationalCandidate(event, currentIntent)) return null;
 
   const preCapture = await captureIncompleteDepositDraft(env, event, currentIntent, accumulator)
     .catch(() => ({ attempted: true, executed: false, status: "booking_intent_capture_failed" }));

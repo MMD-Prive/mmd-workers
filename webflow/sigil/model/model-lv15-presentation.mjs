@@ -218,7 +218,7 @@ export function installModelLv15(doc = document, {consoleOnly = false,localTartR
       const url = privateWorld && servedRoom
         ? '/sigil/model/dashboard-assets/sigil-review-logo.png' : privateWorld
         ? 'https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6a0798f3b04827b18da9c500_LOGO%20SIGIL%20small.webp'
-        : 'https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6a8ea257c27c93043f03e65c_04-mmd-prive-compact-m-symbol-gold.webp';
+        : 'https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8/assets/brand/mmd-2027-champagne-gold.svg';
       if (logo.getAttribute('src') !== url) logo.src = url;
       logo.alt = privateWorld ? 'SĪGIL System' : 'MMD Privé';
     }

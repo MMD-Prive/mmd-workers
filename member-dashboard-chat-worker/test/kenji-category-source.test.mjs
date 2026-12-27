@@ -31,8 +31,7 @@ test('only current exact commands bypass operational routing in category mode',(
 function io(overrides={}){const sent=[];return {sent,continuity:async()=>({available:true}),runtime:async()=>runtime,owner:async()=>({ok:true,active:false}),send:async(e,t,s,b)=>{assert(categoryReplyTransportAllowed(e,t,s,b));sent.push(s);return {ok:true,status:200}},...overrides};}
 
 test('membership URI grant binds exact command, text, token and canonical destination',()=>{
- for(const suffix of ['status&view=overview','renew&view=package']){
-  const uri='https://miniapp.line.me/2010862595-yT4DCEMc/?intent='+suffix;
+ for(const uri of ['https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22','https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package']){
   const d={intent:'approved_command',reply_source:'category_checkpts',cta_route:uri,text:'เปิด My MMD → '+uri};
   const env=withCategoryReplyGrant({KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'},'fixture',d);
   const b=membershipUriButton(d);
@@ -67,7 +66,7 @@ test('checkpts reads only signed identity from canonical binding, not historical
     const body=await request.json();calls++;assert.equal(body.line_user_id,'U'+'1'.repeat(32));assert.equal(body.intent,'membership_status');
     return Response.json({ok:true,authority:'my_mmd_entitlement_resolver_v1',identity_status:'resolved',membership:{level:'private_premium',label:'Premium',lifecycle:'active',expire_at:'2027-01-01'},points:{status:'verified',active_points:120}});
   }}};
-  const x=io();const r=await runApprovedCategoryTurn(e,event('เช็กสมาชิกของฉัน'),runtime,x);assert.equal(calls,1);assert.equal(r.delivered,true);assert.match(r.decision.text,/Premium/);assert.doesNotMatch(r.decision.text,/Points|120|CTA:/);assert.equal(r.decision.cta_route,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview');
+  const x=io();const r=await runApprovedCategoryTurn(e,event('เช็กสมาชิกของฉัน'),runtime,x);assert.equal(calls,1);assert.equal(r.delivered,true);assert.match(r.decision.text,/Premium/);assert.doesNotMatch(r.decision.text,/Points|120|CTA:/);assert.equal(r.decision.cta_route,'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
 });
 test('package uses verified catalog and does not grant membership',async()=>{
   const e={...env,MEMBER_PAGES_WORKER:{fetch:async request=>{
@@ -157,8 +156,8 @@ test('post announcement promo uses neutral approved navigation at Bangkok bounda
     assert.equal(r.delivered,true);assert.match(r.decision.text,/ตรวจข้อเสนอและสิทธิ์ล่าสุด/);assert.doesNotMatch(r.decision.text,/31 ต.ค.|สิ้นสุด|วันสุดท้าย|เพิ่ม.*เดือน/);
   }
 });
-test('November category turn delivers canonical three-cohort announcement and CTA once',async()=>{
-  for(const date of ['2026-11-01T00:00:00+07:00','2026-11-30T23:59:59.999+07:00']){
+test('Early November category turn preserves the three-cohort announcement and CTA once',async()=>{
+  for(const date of ['2026-11-01T00:00:00+07:00','2026-11-24T23:59:59.999+07:00']){
     const now=Date.parse(date),x=io({now});
     const r=await runApprovedCategoryTurn(env,{...event('มีโปรอะไร'),timestamp:now},runtime,x);
     assert.equal(r.delivered,true);assert.equal(x.sent.length,1);
@@ -168,6 +167,22 @@ test('November category turn delivers canonical three-cohort announcement and CT
     assert.equal(url.origin,'https://miniapp.line.me');assert.equal(url.searchParams.get('intent'),'signup');
     assert.equal(url.searchParams.get('view'),'signup');assert.equal(url.searchParams.get('world'),'private');
     assert.doesNotMatch(r.decision.text,/วันนี้วันสุดท้าย|31 ต.ค.|คุณได้รับสิทธิ์แล้ว/);
+  }
+});
+test('November Phase 2 category turn sends one dated status reply without stale offers or media',async()=>{
+  for (const date of ['2026-11-25T00:00:00+07:00','2026-11-26T12:00:00+07:00','2026-11-30T23:59:59.999+07:00']) {
+    const now=Date.parse(date),x=io({now});
+    const result=await runApprovedCategoryTurn(env,{...event('มีโปรอะไร'),timestamp:now},runtime,x);
+    assert.equal(result.delivered,true);
+    assert.equal(x.sent.length,1);
+    assert.match(result.decision.text,/6 YEARS CARE BACK · PHASE 2/);
+    assert.match(result.decision.text,/30 พ.ย. 2569/);
+    assert.doesNotMatch(result.decision.text,/180 วัน|6 เดือน|รับเพิ่ม|66 คะแนน|คุณได้รับสิทธิ์แล้ว/);
+    const url=new URL(result.decision.text.split(' → ').at(-1));
+    assert.equal(url.origin,'https://miniapp.line.me');
+    assert.equal(url.searchParams.get('intent'),'status');
+    assert.equal(url.searchParams.get('view'),'overview');
+    assert.doesNotMatch(JSON.stringify(x.sent),/originalContentUrl|previewImageUrl|"type":"image"/);
   }
 });
 test('promo switch off stays silent without disabling explicit commands',async()=>{

@@ -4,7 +4,7 @@ export function mountNotificationReview(root){
   const el=(tag,value)=>{const node=document.createElement(tag);if(value)node.textContent=value;return node;};
   root.append(el('h2','ตรวจผลการส่ง Telegram'));
   const lanes=el('select');lanes.setAttribute('aria-label','ประเภทการแจ้งเตือน');
-  for(const [value,label] of [['model-payout-instructions','ข้อมูลบัญชี'],['model-travel-owner','แจ้งไปผิดที่'],['customer-aftercare-owner','อนุมัติจบงาน / รีวิว'],['model-reconfirm-overdue-owner','ยังไม่รับทราบงาน · เตือนเปอร์ 19:00']]){
+  for(const [value,label] of [['model-payout-instructions','ข้อมูลบัญชี'],['model-travel-owner','แจ้งไปผิดที่'],['model-completion-owner','นายแบบแจ้งแยกย้าย'],['customer-aftercare-owner','อนุมัติจบงาน / รีวิว'],['model-reconfirm-overdue-owner','ยังไม่รับทราบงาน · เตือนเปอร์ 19:00']]){
     const option=el('option',label);option.value=value;lanes.append(option);
   }
   const refresh=el('button','รีเฟรช'),status=el('p'),rows=el('div'),next=el('button','หน้าถัดไป');

@@ -108,6 +108,36 @@ function validCurrentPointsArithmetic(fields, points, amount) {
     && points === Math.floor(pool / 100) && Number.isSafeInteger(after) && after === pool % 100;
 }
 
+// Pending rows are display-only and never enter spend or available lots.
+export function pendingPointsForDisplay(records, payments, clientId) {
+  const refs = new Map(), keys = new Map(), byPayment = new Map();
+  for (const {fields:f} of records) {
+    const ref = clean(f.payment_ref), key = clean(f.idempotency_key);
+    refs.set(ref, (refs.get(ref) || 0) + 1);
+    keys.set(key, (keys.get(key) || 0) + 1);
+  }
+  for (const row of payments) {
+    const ref = clean(row.fields["Payment Reference"]);
+    byPayment.set(ref, byPayment.has(ref) ? null : row);
+  }
+  let total = 0;
+  for (const row of records) {
+    const f = row.fields;
+    if (status(f.transaction_status || f.status) !== "pending" || f.reversed_at) continue;
+    const ref = clean(f.payment_ref), key = clean(f.idempotency_key);
+    const payment = byPayment.get(ref), proof = payment?.fields;
+    const amount = numeric(f.eligible_amount_thb ?? f.amount_thb), pts = numeric(f.points);
+    if (!ref || refs.get(ref) !== 1 || !key || keys.get(key) !== 1 || isHistoricalPointsRecord(row)
+        || !payment || !ownedByClient(payment, clientId)
+        || !clean(f.session_id) || clean(f.session_id) !== clean(proof.session_id)
+        || status(proof["Payment Status"]) !== "paid" || status(proof["Verification Status"]) !== "verified"
+        || !(amount > 0) || numeric(proof.Amount) !== amount || !Number.isSafeInteger(pts) || pts < 0
+        || !validCurrentPointsArithmetic(f, pts, amount) || !Number.isSafeInteger(total + pts)) return null;
+    total += pts;
+  }
+  return total;
+}
+
 export function guardPointsDisplaySources(records = [], payments = [], { clientId = "", sessions = [] } = {}) {
   const byRef = new Map();
   for (const row of payments) {

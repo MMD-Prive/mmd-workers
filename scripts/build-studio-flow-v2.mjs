@@ -24,13 +24,13 @@ export async function buildStudioFlowPackage() {
     load('studio-flow-v2.css'), load('studio-flow-v2.js'), load('studio-flow-renderer-v2.js'),
     load('auto-card-inbox.html'), load('auto-card-inbox.css'), load('auto-card-inbox.js'),
   ]);
-  const pages = {};
+  const backfill = await load('studio-backfill.js'); const pages = {};
   for (const [stage, ids] of Object.entries(STUDIO_WEBFLOW_PAGES)) {
     let markup = renderStudioPage(stage);
     if (stage === 'upload') markup = markup.replace('<div id="sfAutoInboxSlot" class="sf-details-body"></div>', `<div id="sfAutoInboxSlot" class="sf-details-body">${inboxHtml}</div>`);
     const head = `<meta name="robots" content="noindex,nofollow"><meta name="studio-flow-version" content="2"><style id="studio-flow-v2-css">${fonts}\n${stage === 'upload' ? inboxCss : ''}\n${STUDIO_READABLE_CSS}\n${css}\n${isolation}</style>`;
     const embed = markup + '\n' + script('studio-flow-v2-controller', controller);
-    const footer = script('studio-flow-v2-renderer', renderer) + (stage === 'upload' ? script('mmd-auto-card-inbox-js-v1', inboxJs) : '') + aiOps;
+    const footer = script('studio-flow-v2-renderer', renderer) + (stage === 'upload' ? script('studio-backfill', backfill) + script('mmd-auto-card-inbox-js-v1', inboxJs) : '') + aiOps;
     for (const [location, content] of Object.entries({ head, embed, footer })) {
       if (content.length > 50000) throw new Error(`${stage}.${location} exceeds Webflow custom-code limit`);
     }

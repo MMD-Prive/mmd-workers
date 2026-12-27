@@ -1,3 +1,5 @@
+import { serializeLiffBrowserFunction } from './liff-browser-function.js';
+import { renderModelSourcingFields, createModelSourcingUI } from './liff-model-sourcing.js';
 import { renderMemberBooking, createMemberBookingUI, MEMBER_BOOKING_CSS } from './liff-member-booking.js';
 import { renderApprovedEntry, renderApprovedLoader, createHypeLoaderMotion, createEntryPercentMotion, installApprovedEntryLoading } from "./liff-approved-entry.js";
 import { resolveEmsAlbumReturnTarget } from '../../shared/ems-album-navigation.mjs';
@@ -315,6 +317,29 @@ ${MY_MMD_VERIFICATION_CSS}
 ${MY_MMD_SIGIL_PRIVATE_CSS}
   ${MY_MMD_LIFF_LV15_CSS}
 ${MEMBER_BOOKING_CSS}
+
+/* Public signup presentation */
+body.signup-mode.world-public { background:#f7f1ea; color:#35262a; }
+body.signup-mode.world-public main { background:#f7f1ea; color:#35262a; }
+body.signup-mode.world-public .mark { color:#7a273c; }
+body.signup-mode.world-public .title { color:#512234; }
+body.signup-mode.world-public .sub { color:#675458; }
+body.signup-mode.world-public .signup-hero { background:#fffaf5; border-color:#dfc9c3; box-shadow:0 12px 32px rgba(91,37,53,.08); }
+body.signup-mode.world-public .signup-hero::before, body.signup-mode.world-public .signup-hero::after { border-color:#e8d6d2; }
+body.signup-mode.world-public .signup-crest { border-color:#c8a8a1; color:#702b3f; box-shadow:none; }
+body.signup-mode.world-public .signup-hero-copy span, body.signup-mode.world-public .signup-hero-copy strong { color:#64273a; }
+body.signup-mode.world-public .signup-hero-copy p, body.signup-mode.world-public .signup-note, body.signup-mode.world-public .signup-period { color:#675458; }
+body.signup-mode.world-public .signup-steps li { background:#fffaf5; border-color:#e6d6d0; color:#675458; }
+body.signup-mode.world-public .signup-steps b, body.signup-mode.world-public .signup-section-heading h2 { color:#702b3f; }
+body.signup-mode.world-public .signup-section-heading span { color:#675458; }
+body.signup-mode.world-public .signup-package, body.signup-mode.world-public .signup-private { background:#fffaf5 !important; border-color:#e1d0c9; box-shadow:0 8px 24px rgba(91,37,53,.06); }
+body.signup-mode.world-public .signup-package::before { background:#812f46; }
+body.signup-mode.world-public .signup-package-top strong, body.signup-mode.world-public .signup-price .value, body.signup-mode.world-public .signup-private strong { color:#552337; }
+body.signup-mode.world-public .signup-package-top span, body.signup-mode.world-public .signup-price small { color:#72565a; border-color:#dfc9c3; }
+body.signup-mode.world-public .signup-package button, body.signup-mode.world-public .signup-line-entry { background:#70263b; color:#fff; box-shadow:none; }
+body.signup-mode.world-public .signup-loading { color:#675458; border-color:#d9c2ba; }
+body.signup-mode.world-public .signup-footer { color:#675458; border-color:#dfc9c3; }
+body.signup-mode.world-public :focus-visible { outline:3px solid #a0495f; outline-offset:3px; }
 </style>
 </head>
 <body class="${config.intent === "signup" ? "signup-mode app-entered " : "context-resolving "}world-${config.world}" data-world="${config.world}" data-mmd-liff-digital="v3" data-mmd-liff-compact="v4" data-mmd-graphics="v6" data-brand-audience="unresolved" data-mmd-liff-level="15">
@@ -385,14 +410,14 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     <div id="customer-no-booking" class="customer-booking-empty" hidden>${customerGraphic("no-current-booking")}ยังไม่มีงานปัจจุบันที่ยืนยันแล้วครับ</div>
 
     <section id="digital-tmib-story" class="digital-design-slot" aria-label="TMIB Story" hidden><span class="digital-eyebrow">TMIB STORY</span><strong id="digital-tmib-story-title"></strong><p id="digital-tmib-story-note"></p></section>
-    <section class="digital-quick" aria-label="Quick access"><div class="digital-sectionline"><h2 style="font-size:12px;letter-spacing:.1em">QUICK ACCESS</h2><span style="font-size:9px;color:var(--digital-muted)">MY MMD</span></div><div class="digital-quick-grid"><button type="button" data-view="package"><i>${customerIcon("icon-profile")}</i>Member</button><button type="button" data-view="points"><i>✦</i>Points</button><button type="button" data-view="credits"><i>▤</i>Wallet</button><button type="button" data-view="coupons"><i>▣</i>Coupons</button><button type="button" data-view="jobs"><i>↗</i>งานของฉัน</button><button type="button" data-view="history"><i>≡</i>ประวัติ</button><button type="button" data-view="history" data-payment-history><i>▤</i>การชำระเงิน</button><button type="button" data-view="account"><i>○</i>โปรไฟล์</button></div></section>
+    <section class="digital-quick" aria-label="Quick access"><div class="digital-sectionline"><h2 style="font-size:12px;letter-spacing:.1em">QUICK ACCESS</h2><span style="font-size:9px;color:var(--digital-muted)">MY MMD</span></div><div class="digital-quick-grid"><button type="button" data-view="my-requests" data-by-your-request><i aria-hidden="true">＋</i>By Your Request</button><button type="button" data-view="package"><i>${customerIcon("icon-profile")}</i>Member</button><button type="button" data-view="points"><i>✦</i>Points</button><button type="button" data-view="credits"><i>▤</i>Wallet</button><button type="button" data-view="coupons"><i>▣</i>Coupons</button><button type="button" data-view="jobs"><i>↗</i>งานของฉัน</button><button type="button" data-view="history"><i>≡</i>ประวัติ</button><button type="button" data-view="history" data-payment-history><i>▤</i>การชำระเงิน</button><button type="button" data-view="account"><i>○</i>โปรไฟล์</button></div></section>
     <div class="digital-data-cache" aria-hidden="true">
       <strong id="profile-name">สมาชิก MMD</strong><span id="profile-email">—</span><span id="profile-phone">—</span>
       <div id="member-details" class="detail-grid hidden"><div id="expiry-card" class="card hidden"><strong id="profile-expiry">—</strong></div><div id="payment-card" class="card hidden"><strong id="profile-payment">—</strong></div></div>
       <div id="points-card"></div><strong id="home-package">—</strong><p id="home-package-note"></p><div id="next-job"></div><div id="history"></div>
     </div>
     </section>
-    <section id="account" class="panel digital-view" aria-label="Profile"><div class="card"><h2>โปรไฟล์ของคุณ</h2><div id="digital-account" aria-live="polite"></div></div><button type="button" data-view="home">กลับ MMD NOW</button></section>
+    <section id="account" class="panel digital-view" aria-label="Profile"><div class="card"><h2>โปรไฟล์ของคุณ</h2><div id="digital-account" aria-live="polite"></div></div><div class="card"><h2>Telegram</h2><button type="button" id="member-connect-telegram">Connect Telegram</button><p id="member-connect-telegram-status" role="status"></p></div><button type="button" data-view="home">กลับ MMD NOW</button></section>
     <section id="points" class="panel digital-view" aria-label="Points">
       <div class="card" id="history-preview-card"><h2>ประวัติและคะแนนประมาณการ</h2><p>ข้อมูลยังแสดงไม่ครบ</p><p id="history-preview-notice" class="sub">ยอดประวัติเบื้องต้น อยู่ระหว่างตรวจสอบ</p><strong id="history-preview-points" class="value">—</strong><p id="history-preview-amount" class="sub"></p><p class="sub">ประมาณการจากประวัติงานที่บันทึก · ทุก 100 บาท = 1 คะแนน · ก่อนหักหรือหมดอายุ · ยังใช้แลกหรือยืนยันสิทธิ์ไม่ได้</p></div>
       <div class="card">${customerGraphic("points-ledger")}<h2 data-copy="pointsTitle">⭐ Points</h2><strong id="points-total" class="value points">—</strong><p id="points-rate" class="sub"></p><p id="points-expiry" class="sub"></p></div>
@@ -460,9 +485,9 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
         </div>
       </details>
       <details class="card details digital-request-block">
-        <summary><span><small>YOUR REQUEST</small><strong>อยากให้ MMD ตามหาใคร</strong></span></summary>
+        <summary><span><small>BY YOUR REQUEST</small><strong>ขอให้เราช่วยหาโมเดล</strong></span></summary>
         <div class="digital-request-body"><p class="form-note">อัปโหลดรูปที่คุณมีได้สูงสุด 3 รูป (JPG, PNG หรือ WebP) เพื่อให้ทีมตามหาเป็นการภายใน รูปจะไม่ขึ้นหน้า Public หรือโปรไฟล์โมเดลโดยอัตโนมัติ</p><p id="your-request-quota" class="form-note">โควตาเดือนนี้: กำลังตรวจสอบ…</p>
-          <form id="your-request-form" class="form-stack"><label>ชื่อนายแบบ<input id="requested-model-name" type="text" maxlength="120" required></label><label>ลิงก์โซเชียล (ได้สูงสุด 3 ลิงก์)<textarea id="requested-model-social" maxlength="500" placeholder="https://..."></textarea></label><label>สนใจงานแบบไหน<select id="requested-model-audience"><option value="public">งานทั่วไป (Public)</option><option value="private">งาน Private</option></select></label><label>ทำไมอยากให้ MMD ตามหา<textarea id="requested-model-reason" maxlength="1800" required></textarea></label><label>รูปอ้างอิง (ไม่บังคับ)<input id="requested-model-evidence" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><button type="submit">ส่ง Your Request</button></form>
+          <form id="your-request-form" class="form-stack">${renderModelSourcingFields()}<label>ชื่อนายแบบ<input id="requested-model-name" type="text" maxlength="120" required></label><label>ลิงก์โซเชียล (ได้สูงสุด 3 ลิงก์)<textarea id="requested-model-social" maxlength="500" placeholder="https://..."></textarea></label><label>สนใจงานแบบไหน<select id="requested-model-audience"><option value="public">งานทั่วไป (Public)</option><option value="private">งาน Private</option></select></label><label>ทำไมอยากให้ MMD ตามหา<textarea id="requested-model-reason" maxlength="1800" required></textarea></label><label>รูปอ้างอิง (ไม่บังคับ)<input id="requested-model-evidence" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><button type="submit">ส่งคำขอ</button></form>
           <div id="your-request-status" class="form-note" role="status" aria-live="polite"></div>
         </div>
       </details>
@@ -485,12 +510,12 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   // Bundled functions can use a second name helper when symbols collide.
   const __name2 = __name;
   const CONFIG = ${safeConfig};
-  const entryLoading = (${installApprovedEntryLoading.toString()})(${createHypeLoaderMotion.toString()}, ${createEntryPercentMotion.toString()});
-  const renderLoadingProgress = ${renderCustomerProgress.toString()};
-  const flowDiagnostic = (${createFlowDiagnosticSender.toString()})(window.fetch.bind(window));
-  const referenceFetch = (${createReferenceFetch.toString()})(window.fetch.bind(window));
+  const entryLoading = (${serializeLiffBrowserFunction(installApprovedEntryLoading)})(${serializeLiffBrowserFunction(createHypeLoaderMotion)}, ${serializeLiffBrowserFunction(createEntryPercentMotion)});
+  const renderLoadingProgress = ${serializeLiffBrowserFunction(renderCustomerProgress)};
+  const flowDiagnostic = (${serializeLiffBrowserFunction(createFlowDiagnosticSender)})(window.fetch.bind(window));
+  const referenceFetch = (${serializeLiffBrowserFunction(createReferenceFetch)})(window.fetch.bind(window));
   const loaderVisibility = new Map();
-  const customerLoading = (${createCustomerProgress.toString()})({ diagnostic:flowDiagnostic, render: (panel, state) => {
+  const customerLoading = (${serializeLiffBrowserFunction(createCustomerProgress)})({ diagnostic:flowDiagnostic, render: (panel, state) => {
     renderLoadingProgress(panel, state); entryLoading.update(state);
     const kind = panel === 'history-panel' ? 'history' : panel === 'digital-news-progress' ? 'updates' : null;
     const node = kind && document.getElementById('customer-progress-' + panel);
@@ -501,16 +526,20 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     }
   }, request: window.fetch.bind(window) });
   const fetch = customerLoading.fetch;
-  const loadDoubleMomentCard = ${loadDoubleMomentCard.toString()};
+  const loadDoubleMomentCard = ${serializeLiffBrowserFunction(loadDoubleMomentCard)};
   const CANONICAL_POINTS_PATH = "/my-mmd/points";
   const appStatus = document.getElementById("app-status");
   const introContinue = document.getElementById("intro-continue");
-  const resolveVerifiedCustomerBrand = ${resolveVerifiedCustomerBrand.toString()};
-  const customerBrand = (${createCustomerBrand.toString()})(document.getElementById("customer-brand-v6"));
-  const resetCustomerBrand = () => customerBrand.reset();
-  const accountUI = (${createAccountView.toString()})(document.getElementById("digital-account"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());
-  const memberBookingUI = (${createMemberBookingUI.toString()})(document.getElementById("member-booking"), memberApiFetch, () => profileReady ? currentMemberRef : "", CONFIG.bookingModel, CONFIG.bookingScope);
-  const personalMainUI = (${createPersonalMainUI.toString()})(document.getElementById("personal-main"), memberApiFetch);
+  const resolveVerifiedCustomerBrand = ${serializeLiffBrowserFunction(resolveVerifiedCustomerBrand)};
+  const customerBrand = (${serializeLiffBrowserFunction(createCustomerBrand)})(document.getElementById("customer-brand-v6"));
+  function setNowHeading(audience) {
+    const title = document.getElementById("digital-news-title");
+    if (title) title.innerHTML = audience === "private" ? "<small>SĪGIL UPDATE</small>SĪGIL NOW" : "<small>MMD UPDATE</small>MMD NOW";
+  }
+  const resetCustomerBrand = () => { setNowHeading("unresolved"); customerBrand.reset(); };
+  const accountUI = (${serializeLiffBrowserFunction(createAccountView)})(document.getElementById("digital-account"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());
+  const memberBookingUI = (${serializeLiffBrowserFunction(createMemberBookingUI)})(document.getElementById("member-booking"), memberApiFetch, () => profileReady ? currentMemberRef : "", CONFIG.bookingModel, CONFIG.bookingScope);
+  const personalMainUI = (${serializeLiffBrowserFunction(createPersonalMainUI)})(document.getElementById("personal-main"), memberApiFetch);
   const logoutButton = document.getElementById("member-logout");
   const actions = document.getElementById("actions");
   const signupLineEntry = document.getElementById("signup-line-entry");
@@ -525,6 +554,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   const customerProfileForm = document.getElementById("customer-profile-form");
   const yourRequestForm = document.getElementById("your-request-form");
   const yourRequestStatus = document.getElementById("your-request-status");
+  const sourcingUI = (${serializeLiffBrowserFunction(createModelSourcingUI)})(yourRequestForm);
   const locale = CONFIG.language || "th";
   const copy = {
     th: { mark:"MMD Privé · MY MMD", title:"My MMD", subtitle:"พื้นที่สมาชิกแบบดิจิทัลใน LINE ของ MMD", navProfile:"ภาพรวม", navHome:"👤 HOME", navPoints:"⭐ POINTS", navCredits:"💳 CREDIT", navPackage:"📦 PACKAGE", navJobs:"💼 JOBS", navHistory:"🧾 HISTORY", navCare:"🎁 CARE", memberLabel:"สมาชิก", contactLabel:"ข้อมูลติดต่อ", emailLabel:"อีเมล", phoneLabel:"เบอร์โทร", tierLabel:"ระดับสมาชิก", pointsLabel:"คะแนนที่ใช้งานได้", expiryLabel:"สมาชิกใช้ได้ถึง", paymentLabel:"สถานะการชำระ", historyLabel:"History · Last 1 Year", pointsTitle:"⭐ Points", pointsHistoryLabel:"รายการคะแนน", creditWalletLabel:"MY MMD CREDIT", creditWalletTitle:"💳 เครดิตบริการของฉัน", creditChecking:"กำลังตรวจสอบเครดิตบริการของคุณครับ", creditAvailableLabel:"ใช้ได้", creditReservedLabel:"จองไว้", creditUsedLabel:"ใช้แล้ว", creditRecentLabel:"รายการล่าสุด", creditEmpty:"ยังไม่มีเครดิตบริการที่ยืนยันแล้วสำหรับบัญชีนี้ครับ", creditVerified:"แสดงเฉพาะเครดิตที่ยืนยันแล้ว", creditExpiry:"ใช้ได้ถึง", packageTitle:"📦 Package", packageHistoryLabel:"ประวัติแพ็กเกจ", jobsTitle:"💼 Jobs", requestsLabel:"คำขอล่าสุด", mmsLabel:"MMS prebookings", historyTitle:"🧾 History", paymentHistoryLabel:"ประวัติการชำระ", careLabel:"6 Years · Care Back", careTitle:"Personal Care-Back Privilege", careIntro:"ผมจะช่วยตรวจสอบสิทธิ์ CARE BACK ให้ก่อนครับ คูปองส่วนตัวจะเปิดหลังส่งคำอวยพรถึง MMD สำเร็จ", careButton:"ตรวจสิทธิ์ CARE BACK", wishPlaceholder:"ฝากคำอวยพรวันเกิดให้ MMD ได้ที่นี่ครับ", wishSubmit:"ส่งคำอวยพรให้ MMD", ready:"ผมเตรียมข้อมูลที่ยืนยันได้ของคุณไว้แล้วครับ", checking:"ผมกำลังตรวจสอบข้อมูลของคุณครับ", checkingPoints:"กำลังตรวจสอบคะแนนของคุณครับ", pointsRate:"ทุก 100 บาท = 1 คะแนน", expiring:"คะแนนใกล้หมดอายุ", empty:"ยังไม่มีรายการที่ยืนยันได้ในช่วงนี้ครับ", careLoading:"กำลังตรวจสอบสิทธิ์", careRetry:"ลองตรวจสอบอีกครั้ง", wishEmpty:"กรุณาเขียนคำอวยพรก่อนส่งครับ", wishSaving:"กำลังเก็บคำอวยพร", wishError:"ตอนนี้ยังเก็บคำอวยพรไม่ได้ครับ กรุณาลองใหม่อีกครั้ง", wishRetry:"ลองส่งอีกครั้ง", careChecked:"สิทธิ์ CARE BACK ของคุณถูกตรวจแล้ว ส่งคำอวยพรถึง MMD สำเร็จเพื่อเปิดคูปองส่วนตัว 10% ครับ", wishDone:"MMD ได้รับคำอวยพรของคุณแล้วครับ", wishPending:"ระบบกำลังยืนยันการบันทึกคำอวยพรเดิมอย่างปลอดภัย กรุณากลับมาตรวจสอบอีกครั้งครับ", wishReview:"ข้อมูลนี้ยังต้องตรวจสอบก่อนครับ ผมจะเก็บเส้นทางของคุณไว้อย่างปลอดภัย", couponReady:"ส่งคำอวยพรเพื่อเปิดคูปอง", claimMessage:"ผมจะอัปเดตสิทธิ์ตามสถานะสมาชิกและการยืนยันที่เกี่ยวข้องครับ", careCheckedButton:"ตรวจสิทธิ์ CARE BACK แล้ว", careResumedButton:"อัปเดตสิทธิ์ CARE BACK แล้ว", promoLoading:"กำลังตรวจสอบสิทธิ์ CARE BACK อย่างปลอดภัยครับ" },
@@ -551,7 +581,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   const secondaryReads = new Map();
 
   document.documentElement.lang = locale === "zh" ? "zh-CN" : locale;
-  const resolveTrustedWelcomeWorldInBrowser = (${resolveTrustedWelcomeWorld.toString()});
+  const resolveTrustedWelcomeWorldInBrowser = (${serializeLiffBrowserFunction(resolveTrustedWelcomeWorld)});
   function detectWorld(data, authority) {
     return resolveTrustedWelcomeWorldInBrowser(data, authority);
   }
@@ -689,6 +719,29 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     }
     void boot({ existingProfileChecked: true });
   }
+  const telegramConnect = document.getElementById("member-connect-telegram");
+  telegramConnect?.addEventListener("click", async () => {
+    if (telegramConnect.disabled) return;
+    const status = document.getElementById("member-connect-telegram-status");
+    telegramConnect.disabled = true;
+    status.textContent = "กำลังตรวจการเชื่อมบัญชี…";
+    try {
+      const response = await fetch("/member/api/liff/telegram-bind", {
+        method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json" },
+        body: "{}", signal: AbortSignal.timeout(12000)
+      });
+      const result = await response.json();
+      if (response.status === 401) { status.textContent = "กรุณายืนยัน LINE ใน MY MMD แล้วลองอีกครั้ง"; return; }
+      if (response.status === 409) { status.textContent = "พบข้อมูลบัญชีที่ต้องตรวจสอบ กรุณาติดต่อ MMD"; return; }
+      if (!response.ok || result.ok !== true) throw new Error("bind_unavailable");
+      if (result.telegram_connected === true) { status.textContent = "เชื่อมบัญชี Telegram แล้ว"; return; }
+      const url = new URL(result.connect_url);
+      if (url.origin !== "https://t.me" || !/^bind_[A-Za-z0-9_-]{20,60}$/.test(url.searchParams.get("start") || "")) throw new Error("invalid_bind_link");
+      status.textContent = "กด Start ใน Telegram เพื่อยืนยันบัญชี";
+      window.location.assign(url.href);
+    } catch { status.textContent = "เปิด Telegram ไม่สำเร็จ กรุณาลองอีกครั้ง"; }
+    finally { telegramConnect.disabled = false; }
+  });
   introContinue?.addEventListener("click", enterApp);\n  logoutButton?.addEventListener("click", async () => {
     if (logoutButton.disabled) return;
     logoutButton.disabled = true;
@@ -765,6 +818,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       showView(button.getAttribute("data-view"), !assistant);
       if (button.getAttribute("data-view") === "history" && button.hasAttribute("data-payment-history")) document.getElementById("payment-history")?.closest("details")?.setAttribute("open", "");
       if (assistant) personalMainUI.open();
+      if (button.hasAttribute("data-by-your-request")) sourcingUI.open();
     });
   }
 
@@ -797,6 +851,9 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
         && url.pathname === "/sigil/pay" && !url.hash && keys.length === 1 && keys[0] === "t" && Boolean(url.searchParams.get("t")) ? url.href : "";
     } catch { return ""; }
   }
+
+  // Back from the payment page restores a used session: open a fresh one.
+  window.addEventListener("pageshow", (event) => { if (event.persisted && CONFIG.intent === "signup") window.location.reload(); });
 
   async function purchasePrivateMembership(packageCode) {
     if (busy) return;
@@ -853,6 +910,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       });
       const payload = await response.json().catch(() => null);
       if (response.status === 401) { show("กรุณาเปิดหน้าสมัครผ่าน Rich Menu ใน LINE อีกครั้งเพื่อยืนยันตัวตนครับ"); return; }
+      if (payload?.error?.code === "SIGNUP_ACCOUNT_CHECK_REQUIRED") { show("บัญชี LINE นี้มีข้อมูลเดิมในระบบครับ ยังไม่มีการเก็บเงิน กรุณาทักแชต LINE ของ MMD เพื่อให้ตรวจก่อนสมัคร"); return; }
       const url = response.ok && payload?.ok === true && payload?.official_verification_required === true
         && payload?.entitlement_granted === false ? verifiedCheckoutUrl(payload.customer_payment_url) : "";
       if (!url) { show("ตอนนี้ยังเปิดหน้าชำระเงินไม่ได้ครับ กรุณาลองอีกครั้ง"); return; }
@@ -940,6 +998,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     }
     if (!response.ok || payload.ok !== true) {
       if (payload.data) render(payload.data);
+      else if (payload?.error?.code === "SIGNUP_ACCOUNT_CHECK_REQUIRED") show("บัญชี LINE นี้มีข้อมูลเดิมในระบบครับ ยังไม่มีการเก็บเงิน กรุณาทักแชต LINE ของ MMD เพื่อให้ตรวจก่อนสมัคร");
       else showTemporaryError("HTTP " + response.status + " · " + safeDiagnosticCode(payload?.error?.code));
       return null;
     }
@@ -1197,6 +1256,13 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     digitalPersonalizedFeed = [];
     digitalUpdatesGeneration++;
     digitalUpdatesPending = null;
+    digitalUpdatesLoaded = false;
+    const staleNews = document.getElementById("digital-news-feed");
+    if (staleNews) staleNews.textContent = "";
+    const staleNewsCount = document.getElementById("digital-unread");
+    if (staleNewsCount) { staleNewsCount.hidden = true; staleNewsCount.textContent = ""; }
+    const staleNewsDetails = document.getElementById("digital-news-disclosure");
+    if (staleNewsDetails) staleNewsDetails.open = false;
     hydrateDigitalHome.generation = (hydrateDigitalHome.generation || 0) + 1;
     hydrateDigitalMission.generation = (hydrateDigitalMission.generation || 0) + 1;
     loadRenewalCard.generation = (loadRenewalCard.generation || 0) + 1;
@@ -1389,10 +1455,10 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     try {
       evidenceState = await uploadRequestEvidence(document.getElementById("requested-model-evidence").files);
       const request_id = pendingRequestId("your_request");
-      const { response, payload } = await requestJson({ request_id, request_type:"your_request", model_name:document.getElementById("requested-model-name").value, model_social:document.getElementById("requested-model-social").value, audience:document.getElementById("requested-model-audience").value, reason:document.getElementById("requested-model-reason").value, evidence_ids:evidenceState.ids });
+      const { response, payload } = await requestJson({ request_id, request_type:"your_request", ...sourcingUI.details(), model_social:document.getElementById("requested-model-social").value, audience:document.getElementById("requested-model-audience").value, evidence_ids:evidenceState.ids });
       if (!response.ok || payload?.ok !== true) { if (terminalClientError(response)) { clearPendingRequest("your_request"); clearEvidenceState(evidenceState.storageKeys); } throw Object.assign(new Error("request_failed"), { status: response.status, code: payload?.error?.code }); }
       clearPendingRequest("your_request"); clearEvidenceState(evidenceState.storageKeys);
-      yourRequestForm.reset(); yourRequestStatus.textContent = "MMD รับคำขอแล้วครับ ทีมจะตรวจสอบเป็นการภายใน"; await readCustomerRequests();
+      yourRequestForm.reset(); sourcingUI.reset(); yourRequestStatus.textContent = "ได้รับคำขอแล้วครับ เปอร์จะตรวจรายละเอียดและติดต่อกลับ"; await readCustomerRequests();
     } catch (error) { yourRequestStatus.textContent = error?.status === 429 ? "ครบโควตา 4 คนของเดือนนี้แล้วครับ" : "ตอนนี้ยังส่งคำขอไม่ได้ครับ กรุณาลองใหม่อีกครั้ง"; }
     finally { button.disabled = false; }
   });
@@ -1595,6 +1661,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   function digitalFeedCategory(item, personalized = false) {
     if (personalized) return "FOR YOU";
     const raw = String(item?.category || item?.tag || "").trim().toUpperCase();
+    if (raw === "SIGIL UPDATE") return "SĪGIL UPDATE";
     if (/EDITORIAL|TMIB|CITY|ACADEMY|MMS|BEHIND/.test(raw)) return "EDITORIAL";
     return "MMD UPDATE";
   }
@@ -1764,10 +1831,15 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       try {
         await digitalHomeReady;
         if (generation !== digitalUpdatesGeneration) return;
-        const response = await memberApiFetch("/api/member/app/updates?limit=10", { credentials:"same-origin", cache:"no-store", headers:{ accept:"application/json" } });
+        const privateNow = document.body?.dataset?.brandAudience === "private";
+        const response = privateNow
+          ? await memberApiFetch("/api/member/app/updates?limit=10&world=sigil", { credentials:"same-origin", cache:"no-store", headers:{ accept:"application/json" } })
+          : await memberApiFetch("/api/member/app/updates?limit=10", { credentials:"same-origin", cache:"no-store", headers:{ accept:"application/json" } });
         const body = await response.json().catch(() => null);
         if (generation !== digitalUpdatesGeneration) return;
         if (!response.ok || body?.ok === false || !Array.isArray(body?.items)) throw new Error("updates_unavailable");
+        if (privateNow && body.audience !== "sigil") throw new Error("updates_unavailable");
+        if (!privateNow && body.audience === "sigil") throw new Error("updates_unavailable");
         const items = body.items;
         const unread = Number(body.unread_count ?? body.unreadCount ?? 0);
         renderDigitalNews(digitalPersonalizedFeed, items, Number.isInteger(unread) ? unread : 0);
@@ -1795,6 +1867,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     applyWorldTheme(data, authority);
     const verifiedAudience = customerBrand.render(resolveVerifiedCustomerBrand(data, brandAuthority));
     personalMainUI.setAudience(verifiedAudience);
+    setNowHeading(verifiedAudience);
     currentMemberRef = /^[a-f0-9]{64}$/.test(String(data?.member_binding || "")) ? data.member_binding : "";
     const view = data && typeof data.customer_360 === "object" ? data.customer_360 : legacyCustomerView(data);
     const member = view.member || {};
@@ -1916,7 +1989,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       priceBox.hidden = false;
       if (offer.promotion_label) { promo.textContent = String(offer.promotion_label); promo.hidden = false; }
       note.textContent = "กดแล้วไปหน้าชำระเงินใน LINE ต่อทันที · สิทธิ์จะอัปเดตหลัง MMD ตรวจสอบการชำระเรียบร้อยแล้ว";
-      if (offer.promotion_ends_before) note.textContent += " · โปรประกาศถึง " + renewalDate(new Date(Date.parse(offer.promotion_ends_before) - 1).toISOString()) + " โดยยึดวันชำระที่ยืนยันแล้ว";
+      if (offer.promotion_ends_before) note.textContent += " · โปรประกาศถึง " + renewalDate(new Date(Date.parse(offer.promotion_ends_before) - 1).toISOString());
       action.textContent = "ชำระ " + new Intl.NumberFormat("th-TH").format(offer.amount_thb) + " บาท →";
       action.hidden = false;
       action.onclick = () => purchaseRenewal(String(offer.package_code || ""));
@@ -1926,6 +1999,17 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
         document.getElementById("digital-needs-action").onclick = () => showView("package");
         needs.hidden = false;
       }
+    } else if (offer.status === "pending_verification") {
+      document.getElementById("renewal-title").textContent = "รอตรวจสอบสิทธิ์ต่ออายุ";
+      addRow("ใช้ได้ถึง (ปัจจุบัน)", renewalDate(offer.current_expires_at));
+      note.textContent = "ยังตรวจยอดใช้บริการ 365 วันล่าสุดไม่ได้ จึงยังไม่แสดงราคาครับ";
+    } else if (offer.status === "signup_terms" && Number.isInteger(offer.applicable_price_thb)) {
+      document.getElementById("renewal-title").textContent = "ใช้ราคาและเงื่อนไขสมัครใหม่";
+      addRow("ใช้ได้ถึง (ปัจจุบัน)", renewalDate(offer.current_expires_at));
+      addRow("ยอดใช้บริการ 365 วันล่าสุด", new Intl.NumberFormat("th-TH").format(offer.service_spend_365_thb) + " บาท");
+      addRow("ราคาสมัครใหม่", new Intl.NumberFormat("th-TH").format(offer.applicable_price_thb) + " บาท");
+      addRow("อายุสมาชิก", String(offer.membership_years) + " ปี");
+      note.textContent = "ยอดใช้บริการยังไม่ถึงเกณฑ์ราคาต่ออายุครับ กรุณาติดต่อในแชต LINE ก่อนชำระ";
     } else if (offer.status === "signup_instead") {
       document.getElementById("renewal-title").textContent = "สมัครสมาชิกใหม่";
       note.textContent = "สมาชิกหมดอายุเกิน 1 ปีนับเป็นการสมัครใหม่ครับ";
@@ -2361,6 +2445,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       button.textContent = label;
       button.addEventListener("click", async () => {
         if (busy) return;
+        if (id === "signup" && CONFIG.intent !== "signup") { window.location.assign("/member/liff?intent=signup&view=signup"); return; }
         setBusy(true);
         try { await call(endpoint, { liff_intent: id }); }
         catch { show("ตอนนี้ระบบตรวจสอบข้อมูลชั่วคราวยังไม่พร้อมครับ กรุณาลองใหม่อีกครั้ง"); }
@@ -2516,4 +2601,5 @@ function shellHeaders(extra = {}) {
     ...extra,
   };
 }
+
 

@@ -289,6 +289,34 @@ test("same canonical Client prefers the newest valid date suffix", async () => {
   }
 });
 
+test("the latest owner rename wins even when it corrects the signup date backwards", async () => {
+  const acceptedRename = (id, perRename, recordedAt) => ({
+    ...kongIndex,
+    id,
+    fields: {
+      ...kongIndex.fields,
+      preferred_name: perRename,
+      confidence: "owner_confirmed",
+      last_synced_at: recordedAt,
+    },
+  });
+  const restore = installResolverMock([
+    acceptedRename("recSyntheticEarlier", "ก้อง Premium 28 กย 69", "2026-12-08T00:00:00Z"),
+    acceptedRename("recSyntheticLatest", "ก้อง Premium 12 กย 68", "2026-12-09T00:00:00Z"),
+  ]);
+  try {
+    const result = await resolvePerRenameAlias(env, "ก้อง");
+    assert.equal(result.state, "resolved");
+    assert.equal(result.record.per_rename, "ก้อง Premium 12 กย 68");
+    assert.equal(result.record.per_rename_date_iso, "2025-09-12");
+    assert.equal(result.record.member_since_candidate_iso, "2025-09-12");
+    assert.equal(result.record.tier, "");
+    assert.equal(result.record.membership_status, "");
+  } finally {
+    restore();
+  }
+});
+
 test("exact LINE display does not hide other broad Per Rename canonical choices", async () => {
   const exactLineDisplay = {
     ...kongIndex,

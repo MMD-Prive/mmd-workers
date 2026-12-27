@@ -692,11 +692,17 @@ export default {
     return currentWorker.fetch(request, env, ctx);
   },
   async scheduled(event, env = {}, ctx) {
-    if (await handlePaymentNotificationTick(event, env, drainOpsNotificationOutbox)) return;
+    if (await handlePaymentNotificationTick(event, env, drainOpsNotificationOutbox)) {
+      // Re-read images the slip reader never answered for, with a longer wait
+      // than a live webhook can afford. Evidence only: nothing is settled.
+      const reread = runLineSlipEvidenceMaintenance(env, { health: false, heldLimit: 3, extractorTimeoutMs: 90000 }).catch(() => null);
+      if (typeof ctx?.waitUntil === "function") ctx.waitUntil(reread); else await reread;
+      return;
+    }
     // Recovery floor for LINE payment evidence: retry undelivered HYPE/Ops
     // notifications and reprocess held evidence candidates even when LINE is
     // quiet. It never settles payments and never blocks the rich-menu job.
-    const maintenance = runLineSlipEvidenceMaintenance(env, {}).catch(() => null);
+    const maintenance = runLineSlipEvidenceMaintenance(env, { extractorTimeoutMs: 90000 }).catch(() => null);
     const photoModeAudit = observeSvipPhotoRevealMode(env, "scheduled_hourly_reconcile").catch(() => null);
     if (typeof ctx?.waitUntil === "function") {
       ctx.waitUntil(maintenance);

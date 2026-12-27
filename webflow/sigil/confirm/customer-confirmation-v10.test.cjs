@@ -123,3 +123,54 @@ for (const [state, options] of Object.entries({
     if (state.endsWith("token")) assert.deepEqual(ui.calls, []);
   });
 }
+
+for (const deposit of [0, 900]) {
+  test(`Curated ${deposit}-baht deposit confirms the job while the closing balance is deferred`, async t => {
+    const ui = await setup(t, {
+      payment: { stage: deposit ? "final" : "full", collection_pending: true, accepting_payment: false },
+      details: {
+        curated_payment_terms: { deposit_amount_thb: deposit, balance_due_when: "after_work" },
+        ...(deposit ? { balance_summary: { verified_deposit_thb: deposit } } : {}),
+      },
+    });
+    const confirm = ui.w.document.querySelector("[data-c-deferred-confirm]");
+    assert.equal(confirm.hidden, false);
+    assert.equal(ui.pay.hidden, true);
+    confirm.click();
+    await settle();
+    assert.deepEqual(ui.calls.at(-1), { endpoint: "ack", body: {
+      t: token, expected_role: "customer", confirmation_revision: "revision-fixture",
+    } });
+    assert.equal(confirm.hidden, true);
+    assert.deepEqual(ui.navigation, []);
+  });
+}
+
+test("Member keeps a zero discount visible without a stale promo label or reason", async t => {
+  for (const pricing of [
+    { full_price_thb: 10000, net_price_thb: 10000, discount_thb: 0 },
+    { net_price_thb: 10000, discount_thb: 0 },
+    { full_price_thb: 10000, net_price_thb: 10000 }
+  ]) {
+    const { w } = await setup(t, { details: { pricing: {
+      ...pricing, discount_mode: "percent", discount_kind: "promotion", discount_reason: "old"
+    } } });
+    const q = attr => w.document.querySelector("[data-c-" + attr + "]");
+    assert.equal(q("full").textContent, "฿10,000");
+    assert.equal(q("full").parentElement.hidden, false);
+    assert.equal(q("discount").parentElement.hidden, false);
+    assert.equal(q("discount").parentElement.querySelector("span").textContent, "ส่วนลด");
+    assert.equal(q("discount").textContent, "ไม่มีส่วนลด");
+    assert.equal(q("discount-note").hidden, true);
+    assert.equal(q("net").textContent, "฿10,000");
+  }
+});
+
+test("Member preserves percentage, reason and before price and never treats missing data as zero", async t => {
+  const { w } = await setup(t, { details: { pricing: { full_price_thb: 10000, net_price_thb: 8000,
+    discount_thb: 2000, discount_percent: 20, discount_mode: "percent", discount_reason: "Promo" } } });
+  assert.equal(w.document.querySelector("[data-c-discount]").textContent, "20% · -฿2,000");
+  assert.equal(w.document.querySelector("[data-c-discount-note]").textContent, "Promo");
+  const empty = await setup(t, { details: { pricing: { net_price_thb: 8000 } } });
+  assert.equal(empty.w.document.querySelector("[data-c-discount]").textContent, "—");
+});

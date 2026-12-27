@@ -623,7 +623,7 @@
   const taxonomy = Object.freeze({
     private: "Private", public: "Public", exclusive: "Exclusive", standard: "Standard",
     premium: "Premium", vip: "VIP", straight: "Straight", gay: "Gay", pn: "PN",
-    mk: "MK", burn: "Burn", kiss: "Kiss", live: "Live"
+    mk: "MK", gg: "GG", pk: "PK", burn: "Burn", kiss: "Kiss", live: "Live"
   });
 
   function workType(value) {
@@ -633,7 +633,7 @@
   function renderPayoutBreakdown(card, payout, source, amount) {
     if (!card) return;
     let list = card.querySelector("[data-m-payout-breakdown]");
-    const items = Array.isArray(source) ? source.slice(0, 6).map((item) => ({
+    const items = Array.isArray(source) ? source.slice(0, 8).map((item) => ({
       label: str(item?.label).slice(0, 40), amount_thb: Number(item?.amount_thb),
       standard_amount_thb: item?.standard_amount_thb == null ? null : Number(item.standard_amount_thb),
       job_adjustment_thb: item?.job_adjustment_thb == null ? null : Number(item.job_adjustment_thb),

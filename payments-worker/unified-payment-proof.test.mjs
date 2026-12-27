@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canonicalProofLinks, canonicalProofRecordFields, canonicalWebJobContext, enrichUnifiedConfirmVerify, handleUnifiedPaymentIntent, handleUnifiedSlipEvidence, paymentProofStoragePrefix, paymentProofTelegramRoute, stablePaymentRef, telegramDeliveryAuditNote } from "./unified-payment-proof.js";
+import { canonicalProofLinks, canonicalProofRecordFields, canonicalWebJobContext, enrichUnifiedConfirmVerify, handleUnifiedPaymentIntent, handleUnifiedSlipEvidence, paymentProofStoragePrefix, paymentProofTelegramRoute, stablePaymentRef, telegramDeliveryAuditNote, withinDeadline } from "./unified-payment-proof.js";
 import { createConfirmTokenRecord, signConfirmToken } from "./index.js";
 import legacySlipWorker from "./index.with-slip-evidence.js";
 import { membershipTermForPackage } from "./reviewed-proof.js";
@@ -441,4 +441,14 @@ test("Premium reconciler never adds a third year to an already canonical result"
   assert.equal(data.membership_expire_at, "2028-09-11T00:00:00.000Z");
   assert.equal(data.membership_term, "2_years");
   assert.equal(writes.length, 0);
+});
+
+test("slow or failing proof precheck cannot hold back the slip notice", async () => {
+  const fallback = () => ({ status: "unavailable", official_verification_required: true });
+  const started = Date.now();
+  const hung = await withinDeadline(new Promise(() => {}), 30, fallback);
+  assert.deepEqual(hung, fallback());
+  assert.ok(Date.now() - started < 1000);
+  assert.deepEqual(await withinDeadline(Promise.reject(new Error("airtable_down")), 1000, fallback), fallback());
+  assert.deepEqual(await withinDeadline(Promise.resolve({ status: "exact" }), 1000, fallback), { status: "exact" });
 });

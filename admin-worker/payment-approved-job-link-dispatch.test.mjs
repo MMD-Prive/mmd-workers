@@ -138,16 +138,42 @@ test("deposit approval sends each confirmation URL to the correct verified LINE 
       assert.equal(call.headers.get("x-internal-token"), "admin-telegram-test");
     }
     assert.equal(telegram.body.message_thread_id, 22);
-    assert.match(telegram.body.text, /ชำระเงินผ่านแล้ว · 2 ลิงก์พร้อมใช้/);
+    assert.match(telegram.body.text, /เงินเข้าแล้ว ✅<\/b> · 2 ลิงก์พร้อมใช้/);
     assert.match(telegram.body.text, /ลิงก์ลูกค้า/);
     assert.match(telegram.body.text, /https:\/\/miniapp\.line\.me\/2010862595-yT4DCEMc/);
     assert.match(telegram.body.text, /ลิงก์โมเดล/);
     assert.match(telegram.body.text, /https:\/\/miniapp\.line\.me\/2010864854-N34SgCqq/);
     assert.match(telegram.body.text, /ส่งผิดคนไม่ได้/);
+    assert.match(telegram.body.text, /ลิงก์สำรอง \(เว็บ\)/);
+    assert.match(telegram.body.text, /job-confirmation\?t=member-secret/);
+    assert.match(telegram.body.text, /job-model\?t=model-secret/);
     assert.match(telegram.body.text, /Customer LINE: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Model LINE: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Customer Telegram: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Model Telegram: <b>sent<\/b>/);
+    assert.doesNotMatch(telegram.body.text, /My Partner/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Partner jobs add the My Partner dashboard link to the Ops notice only, without any token", async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    const request = input instanceof Request && !init ? input : new Request(input, init);
+    calls.push({ url: request.url, body: await request.json() });
+    return Response.json({ ok: true });
+  };
+  try {
+    const record = sessionRecord();
+    record.fields.fldxyZ7S3tjF8chGR = JSON.stringify({ source_kind: "partner", partner_name: "Kendo" });
+    await dispatchApprovedJobLinks(envFor(record), { session_id: "sess_approved_1", payment_stage: "deposit", payment_ref: "pay_approved_1" });
+    const telegramCalls = calls.filter((call) => call.url === "https://telegram.example/internal/send");
+    const ops = telegramCalls.find((call) => String(call.body.chat_id) === "-1003546439681");
+    assert.match(ops.body.text, /My Partner · Kendo/);
+    assert.match(ops.body.text, /partner\/dashboard\?session_id=sess_approved_1/);
+    for (const call of telegramCalls.filter((c) => c !== ops)) assert.doesNotMatch(call.body.text, /partner\/dashboard/);
   } finally {
     globalThis.fetch = original;
   }
@@ -448,4 +474,76 @@ test("a cancelled job stops an outstanding link notification without sending", a
     assert.equal(result.delivery_status, "manual_review");
     assert.equal(result.retry_queued, false);
   } finally { globalThis.fetch = original; }
+});
+
+
+test("payment confirmation prefers the existing Telegram binding and checks the bot receipt", async (t) => {
+  const env = envFor(sessionRecord());
+  const requests = [];
+  env.TELEGRAM_ROUTER = { async fetch(request) {
+    const body = await request.json();
+    requests.push({ url: request.url, token: request.headers.get("x-internal-token"), body });
+    return Response.json({ ok: true, telegram: { ok: body.chat_id !== env.TELEGRAM_CHAT_ID } });
+  } };
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(String(input), "https://api.line.me/v2/bot/message/push");
+    return Response.json({ ok: true });
+  });
+  const outcome = await dispatchApprovedJobLinks(env, {
+    session_id: "sess_approved_1",
+    payment_stage: "deposit",
+    payment_ref: "pay_router_receipt_fixture",
+  });
+  assert.equal(outcome.dispatched, false);
+  assert.equal(outcome.customer_line_sent, true);
+  assert.equal(outcome.model_line_sent, true);
+  assert.equal(requests.length, 3);
+  for (const call of requests) {
+    assert.equal(call.url, "https://telegram-worker/telegram/internal/send");
+    assert.equal(call.token, "admin-telegram-test");
+  }
+  const ops = requests.find(({ body }) => body.chat_id === env.TELEGRAM_CHAT_ID).body;
+  assert.match(ops.text, /ลิงก์ลูกค้า/);
+  assert.match(ops.text, /ลิงก์โมเดล/);
+});
+
+test("customer LINE proceeds with a linked Client while model selection is pending", async (t) => {
+  const record = sessionRecord();
+  delete record.fields[SESSION_FIELDS.modelUrl];
+  delete record.fields[SESSION_FIELDS.canonicalModel];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const request = new Request(input, init);
+    calls.push({url: request.url, body: await request.json()});
+    return Response.json({ok: true});
+  });
+  const context = {session_id: "sess_approved_1", payment_stage: "deposit", payment_ref: "pay_wait_model"};
+  const result = await dispatchApprovedJobLinks(envFor(record), context);
+  assert.equal(result.customer_line_sent, true);
+  assert.equal(result.model_url_present, false);
+  assert.equal(result.model_line_status, "model_link_pending");
+  assert.equal(result.retry_required, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.to, record.fields[SESSION_FIELDS.customerLineUserId]);
+  assert.match(calls[1].body.text, /รอผูกโมเดล/);
+  assert.doesNotMatch(JSON.stringify(calls), /model-secret/);
+
+  record.fields[SESSION_FIELDS.customerLineUserId] = "U99999999999999999999999999999999";
+  const blocked = await dispatchApprovedJobLinks(envFor(record), context);
+  assert.equal(blocked.status, "customer_line_unresolved");
+  assert.equal(calls.length, 2);
+});
+
+test("Curated full payment after the job does not resend booking confirmations", async () => {
+  const record = sessionRecord();
+  record.fields.fldEcDkF7CH9VixWM = '[SIGIL Pricing v1] ' + JSON.stringify({
+    deposit_policy: "curated_agreed_v1", deposit_due_thb: 0, net_price_thb: 9500,
+    balance_due_when: "after_work",
+  });
+  const result = await dispatchApprovedJobLinks({
+    ...envFor(record), LINE_SLIP_EVIDENCE: memoryR2(),
+  }, { session_id: "sess_approved_1", payment_stage: "full", payment_ref: "closing_payment" });
+  assert.equal(result.status, "not_applicable");
+  assert.equal(result.dispatched, false);
+  assert.equal(result.retry_queued, false);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkReconfirmFreshness,revisionAuditLine,reconfirmSnapshot} from './src/model-reconfirm-freshness.js';
-import {runModelReconfirmSweep,buildReconfirmSchedule} from './src/model-reconfirm-runtime.js';
+import {runModelReconfirmSweep,runShortNoticeModelReconfirm,buildReconfirmSchedule} from './src/model-reconfirm-runtime.js';
 import {memoryR2} from '../shared/test/payment-memory-r2.mjs';
 const NOW=Date.parse('2026-10-03T13:00:00Z');
 const record=()=>({id:'recWT7FLsJrf1eH6G',fields:{session_id:'sess_fixture',session_state:'confirmed',job_date:'2026-10-04',start_time:'2026-10-04T10:45:00.000Z',end_time:'2026-10-04T12:15:00.000Z',location_name:'Fixture Hotel', 'Canonical Model':['recMODELAAAAAAAAAA'], Client:['recCLIENTAAAAAAAAA'], notes:'history',paid_received_sum:30000,customer_amount_due_thb:0}});
@@ -50,3 +50,28 @@ for(const kind of ['cancelled','completed','reschedule','ack','duplicate','offli
  const h=harness(t,options);await runModelReconfirmSweep(env,{now:NOW});assert.equal(h.deliveries.length,0);assert.equal(h.patches.length,0);
 });
 test('same isolate concurrent sweeps are serialized and LINE retries use stable revision key',async t=>{const h=harness(t,{lineFailure:true});const [a,b]=await Promise.all([runModelReconfirmSweep(env,{now:NOW}),runModelReconfirmSweep(env,{now:NOW})]);assert.equal(b.reason,'reconfirm_sweep_in_progress');await runModelReconfirmSweep(env,{now:NOW+60000});assert.equal(h.keys[0],h.keys[1]);assert.equal(h.keys.length,2);});
+
+test('short-notice job uses T−90, bypasses D−1 and sends one alert with the Bangkok start time', async t => {
+  const h = harness(t);
+  const start = Date.parse(h.r.fields.start_time);
+  const due = start - 90 * 60_000;
+  h.r.fields.model_ack_at = new Date(due - 60_000).toISOString();
+  await runModelReconfirmSweep(env, { now: due - 60_000 });
+  assert.equal((await runShortNoticeModelReconfirm(env, { now: due - 60_000 })).notified, 0);
+  assert.equal(h.deliveries.length, 0);
+  assert.equal((await runShortNoticeModelReconfirm(env, { now: due })).notified, 1);
+  assert.equal((await runShortNoticeModelReconfirm(env, { now: due + 60_000 })).notified, 0);
+  await runModelReconfirmSweep(env, { now: due + 60_000 });
+  assert.equal(h.deliveries.length, 1);
+  assert.match(h.deliveries[0].messages[0].text, /17:45 น\./);
+  assert.equal(h.r.fields.reconfirm_followup_status, 'short_notice_sent');
+});
+
+test('short-notice job confirmed inside T−90 reminds immediately but a started job never sends', async t => {
+  const h = harness(t);
+  const start = Date.parse(h.r.fields.start_time);
+  h.r.fields.model_ack_at = new Date(start - 61 * 60_000).toISOString();
+  assert.equal((await runShortNoticeModelReconfirm(env, { now: start })).notified, 0);
+  assert.equal((await runShortNoticeModelReconfirm(env, { now: start - 60 * 60_000 })).notified, 1);
+  assert.equal(h.deliveries.length, 1);
+});

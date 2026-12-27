@@ -1,3 +1,4 @@
+import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import { hasKenjiProfilePriceText } from "../../shared/kenji-profile-price-text.mjs";
 import { restrictedReplyCategories } from './kenji-reply-category-gate.mjs';
 import { careBackOctoberReply } from './kenji-care-back-october.mjs';
@@ -12,6 +13,7 @@ import {
   handleKenjiConversationShadowReceipt,
   KenjiShadowReceipt,
 } from "./kenji-line-shadow-receipt.mjs";
+import { readOneUseCanary } from "./kenji-one-use-canary.mjs";
 import { generateKenjiModelReply, KENJI_TOTAL_DEADLINE_MS } from "./kenji-model-policy.js";
 import { runKenjiFolderHistoryAssessment } from "./kenji-folder-history-adapter.mjs";
 import { buildProtectedCapabilityReply, decideKenjiCapability, KENJI_CAPABILITIES } from "./kenji-capability-policy.js";
@@ -20,7 +22,7 @@ import { fetchKenjiCanonicalPublishedKnowledge } from "./kenji-canonical-knowled
 import { resolveKenjiLineContinuity, writeKenjiLineMatrixTurn } from "./kenji-line-continuity-runtime.mjs";
 import { aggregateKenjiLineTurn, prepareKenjiLineWebhookBatch } from "./kenji-line-turn-aggregation.mjs";
 import { CHECKPTS_INTAKE, isCheckptsShortcut } from "./checkpts-command.mjs";
-import { kenjiIntakeEventKey, trackKenjiLineIntake } from "./kenji-line-intake-receipt.mjs";
+import { KENJI_LINE_INTAKE_RECEIPTS, kenjiIntakeEventKey, trackKenjiLineIntake } from "./kenji-line-intake-receipt.mjs";
 import { readKenjiPerTakeover } from "./kenji-per-case.mjs";
 import { buildKenjiLineConversationHistory, recordDeliveredKenjiLineReply } from "./kenji-line-conversation-history.mjs";
 import { KENJI_CONTEXTUAL_SHADOW_INTERNALS } from "./kenji-line-contextual-understanding-shadow.mjs";
@@ -45,6 +47,7 @@ import {
 } from "./internal-kenji-recommendation-shadow-smoke.mjs";
 export { KenjiModelIdempotency, KenjiShadowReceipt };
 
+import { receiveMembershipNotice, NOTICE_RPC } from "../../shared/owner-membership-line.mjs";
 const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
 import { isEmsAlbumCommand, emsAlbumNavigationReply, emsAlbumQuickReply } from '../../shared/ems-album-navigation.mjs';
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
@@ -60,7 +63,7 @@ const MEMBER_LIFF_PREFIX = "/member/api/liff/";
 const MEMBER_SHOP_API_PREFIX = "/member/api/shop/";
 const MEMBER_LIFF_SHELL_PATHS = new Set(["/member/liff", "/member/liff/"]);
 const MEMBER_DASHBOARD_API_PATHS = new Set(["/api/member/dashboard", "/api/member/dashboard/"]);
-const MEMBER_PAYMENTS_API_PATHS = new Set(["/v1/member/payments", "/v1/member/payments/"]);
+const MEMBER_PAYMENTS_API_PATHS = new Set(["/v1/member/payments", "/v1/member/payments/", "/v1/member/payments/care-back-renewal"]);
 const MEMBER_LIFF_ID = "2010862595-yT4DCEMc";
 const MEMBER_SIGNUP_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=signup&view=signup`;
 const PRIVATE_MEMBER_SIGNUP_URL = MEMBER_SIGNUP_URL;
@@ -464,6 +467,8 @@ function isPerContinuityRequest(text = "") {
 }
 
 export function inferLineIntent(text = "", event = {}) {
+  const navigation = richMenuNavigation(event);
+  if (navigation && (navigation.menu !== "private" || navigation.button > 0)) return "rich_menu_navigation";
   const normalized = normalizeLookup(text);
   if (!normalized) {
     if (event?.type === "follow") return "new_follow";
@@ -781,11 +786,16 @@ export async function requestKenjiRuntimeStatus(env = {}) {
     if (!response.ok) return closed;
     const payload = await response.json().catch(() => null);
     if (!payload || payload.ok !== true || !payload.controls || typeof payload.controls !== "object") return closed;
+    if (restrictedReplyCategories(env) && !["line_oa_auto_reply","all_kenji_mutations"]
+      .every(k=>typeof payload.controls[k] === "boolean")) return closed;
     return {
       ok: true,
       controls: {
         line_oa_auto_reply: payload.controls.line_oa_auto_reply === true,
-        model_keyword_auto_reply: payload.controls.model_keyword_auto_reply === true,
+        // An absent model control blocks AI, not independent deterministic commands.
+        model_keyword_auto_reply: restrictedReplyCategories(env)
+          ? payload.controls.model_keyword_auto_reply !== false
+          : payload.controls.model_keyword_auto_reply === true,
         all_kenji_mutations: payload.controls.all_kenji_mutations === true,
       },
     };
@@ -1073,7 +1083,7 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
   }
 
   if (intent === "care_back_dates") {
-    return `${prefix}CARE BACK Phase 1 สิ้นสุดวันที่ 31 สิงหาคม 2026 และ Phase 2 เปิดวันที่ 1 กันยายน–31 ตุลาคม 2026 ครับ ทั้งสองช่วงใช้นโยบายสิทธิ์เดียวกัน และการเข้าร่วมในช่วงต่อเวลาไม่สร้างสิทธิ์ซ้ำครับ`;
+    return `${prefix}CARE BACK Phase 1 สิ้นสุดวันที่ 31 สิงหาคม 2026 และ Phase 2 เปิดวันที่ 1 กันยายน–31 ธันวาคม 2026 เวลา 23:59 น. ตามเวลาไทย ครับ ทั้งสองช่วงใช้นโยบายสิทธิ์เดียวกัน และการเข้าร่วมในช่วงต่อเวลาไม่สร้างสิทธิ์ซ้ำครับ`;
   }
 
   if (intent === "care_back_current_member") {
@@ -1557,10 +1567,13 @@ export async function deliverLineText(env = {}, lineUserId, text, options = {}) 
   if (!token) return { ok: false, error: "line_token_missing" };
   if (!to) return { ok: false, error: "line_user_id_missing" };
   if (!safeText) return { ok: false, error: "line_text_missing" };
+  if (options.noticeKey && text !== safeText) return { ok: false, error: "copy_changed" };
 
   const response = await fetch(LINE_PUSH_URL, {
     method: "POST",
+    ...(options.noticeKey ? { redirect: "manual" } : {}),
     headers: {
+      ...(options.noticeKey ? { "X-Line-Retry-Key": options.noticeKey } : {}),
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
@@ -1571,6 +1584,14 @@ export async function deliverLineText(env = {}, lineUserId, text, options = {}) 
     }),
   });
 
+  if (options.noticeKey) {
+    const body = response.status === 200 ? await response.json().catch(() => null) : null;
+    const sent = body?.sentMessages;
+    return {
+      ok: response.ok, status: response.status, requestId: response.headers.get("x-line-request-id"),
+      accepted: Array.isArray(sent) && sent.length === 1 && typeof sent[0]?.id === "string" && !!sent[0].id.trim(),
+    };
+  }
   if (!response.ok) {
     return { ok: false, error: "line_push_failed", status: response.status };
   }
@@ -1769,6 +1790,8 @@ async function findExistingLineEvent(env = {}, eventId = "", inboxId = "", optio
     return null;
   }
   const payload = await response.json().catch(() => ({}));
+  if (restrictedReplyCategories(env) && options.throwOnUnavailable && (!Array.isArray(payload?.records) || payload.offset ||
+      payload.records.some(row=>!row?.id))) throw new Error("invalid_inbox_lookup");
   return Array.isArray(payload?.records) ? payload.records[0] || null : null;
 }
 
@@ -1864,12 +1887,16 @@ export async function getLineOwnerTakeoverState(env = {}, lineUserId = "", conti
     }
 
     const inboxPayload = await inboxResponse.json().catch(() => ({}));
+    if (restrictedReplyCategories(env) && !Array.isArray(inboxPayload?.records)) return {ok:false};
     const inboxActive = Array.isArray(inboxPayload?.records) && inboxPayload.records.length > 0;
     if (inboxActive) return { ok: true, active: true, reason: "console_processing", source: "console_inbox" };
     if (matrixHandoff) return { ok: true, active: true, reason: "matrix_handoff", source: "conversation_matrix" };
 
     if (controlsResponse) {
       const controlsPayload = await controlsResponse.json().catch(() => ({}));
+      if (restrictedReplyCategories(env) && (!Array.isArray(controlsPayload?.records) ||
+          controlsPayload.records.some(row=>!["active","paused","released","resumed"].includes(asString(row?.fields?.control_status).toLowerCase()))))
+        return {ok:false};
       const latest = Array.isArray(controlsPayload?.records) ? controlsPayload.records[0] : null;
       const status = asString(latest?.fields?.control_status).toLowerCase();
       if (["active", "paused"].includes(status)) return { ok: true, active: true, reason: `control_${status}`, source: "conversation_control" };
@@ -1947,7 +1974,7 @@ async function claimPricingHandoff(env, event) {
   }
 }
 
-async function claimKenjiModelEvent(env = {}, event = {}) {
+export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake} = {}) {
   if (event?.deliveryContext?.isRedelivery === true) return { eligible: false, deduped: true, reason: "line_redelivery" };
   const eventId = getStableLineMessageId(event);
   if (!eventId) return { eligible: false, deduped: false, reason: "stable_message_id_missing" };
@@ -1957,6 +1984,14 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
   if (!cohort.valid) return { eligible: false, deduped: false, reason: "model_canary_config_malformed", canary_eligible: false, rate_limited: false };
   const userHash = await sha256Hex(lineUserId);
   if (!cohort.hashes.has(userHash)) return { eligible: false, deduped: false, reason: "model_canary_not_eligible", canary_eligible: false, rate_limited: false };
+
+  const canaryDeadline = readOneUseCanary(env);
+  if (canaryDeadline !== null && (!canaryDeadline || cohort.hashes.size !== 1 ||
+      !currentIntake || event?.source?.type !== "user" ||
+      !Number.isFinite(Number(event?.timestamp)) || Number(event.timestamp) < canaryDeadline - 300_000 ||
+      Number(event.timestamp) >= canaryDeadline)) {
+    return { eligible: false, deduped: false, reason: "model_one_use_canary_ineligible" };
+  }
 
   // Console Inbox eligibility is resolved before the atomic DO claim so an
   // event rejected before model eligibility does not consume model quota.
@@ -1968,7 +2003,14 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
       signal: inboxController.signal,
       throwOnUnavailable: true,
     });
-    if (existing?.id) return { eligible: false, deduped: true, reason: "message_id_processed", canary_eligible: true, rate_limited: false };
+    if (currentIntake) {
+      // Seed records intake before choosing a reply. Only this request's newly
+      // persisted row may proceed to the existing atomic model claim.
+      if (currentIntake.deduped !== false || currentIntake.skipped ||
+          currentIntake.inbox_id !== `line_${eventId}` || !existing?.id || existing.id !== currentIntake.id) {
+        return { eligible: false, deduped: false, reason: "model_intake_not_confirmed" };
+      }
+    } else if (existing?.id) return { eligible: false, deduped: true, reason: "message_id_processed", canary_eligible: true, rate_limited: false };
   } catch (_) {
     return { eligible: false, deduped: false, reason: "line_inbox_dedupe_unavailable", canary_eligible: true, rate_limited: false };
   } finally {
@@ -1996,12 +2038,13 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
     const request = env.KENJI_MODEL_DEDUPE.get(objectId).fetch("https://kenji-model-dedupe.internal/claim", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key, quota_key: userHash, quota_limit: quotaLimit, quota_window: quotaWindow, quota_window_seconds: quotaWindowSeconds }),
+      body: JSON.stringify({ key, quota_key: userHash, quota_limit: quotaLimit, quota_window: quotaWindow, quota_window_seconds: quotaWindowSeconds, canary_deadline: canaryDeadline ?? undefined }),
       signal: dedupeController.signal,
     });
     const response = await Promise.race([request, timeout]);
-    dedupeController.abort("kenji_model_dedupe_complete");
+    // Aborting a fetch can invalidate the response stream in workerd.
     const result = await response.json().catch(() => ({}));
+    dedupeController.abort("kenji_model_dedupe_complete");
     if (!response.ok || result?.ok !== true) return { eligible: false, deduped: false, reason: "model_dedupe_unavailable", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
     if (result.claimed !== true) return { eligible: false, deduped: true, reason: "message_id_claimed", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
     if (result.quota_allowed !== true) return { eligible: false, deduped: false, reason: "model_quota_exceeded", canary_eligible: true, rate_limited: true, quota_window: quotaWindowSeconds };
@@ -2010,7 +2053,7 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
     return { eligible: false, deduped: false, reason: error?.code === "MODEL_DEDUPE_TIMEOUT" ? "model_dedupe_timeout" : "model_dedupe_unavailable", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
   }
 
-  return { eligible: true, deduped: false, reason: "", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
+  return { eligible: true, deduped: false, reason: "", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds, canaryDeadline };
 }
 
 async function requestLineCardCampaignLeadClaim(env = {}, key = "", action = "claim", claimToken = "") {
@@ -2176,7 +2219,8 @@ async function writeLineEventToConsoleInbox(env = {}, event = {}, profile = null
     return { skipped: true, reason: "airtable_env_missing", deduped: false };
   }
 
-  const existing = await findExistingLineEvent(env, eventId, inboxId, { signal: options.signal });
+  const strict = restrictedReplyCategories(env) && Boolean(env[KENJI_LINE_INTAKE_RECEIPTS]);
+  const existing = await findExistingLineEvent(env, eventId, inboxId, { signal: options.signal, throwOnUnavailable: strict });
   if (existing?.id) return { id: existing.id, deduped: true, inbox_id: existing.fields?.inbox_id };
 
   const record = buildConsoleInboxRecord(event, profile, intent, metadata);
@@ -2192,6 +2236,8 @@ async function writeLineEventToConsoleInbox(env = {}, event = {}, profile = null
 
   if (!response.ok) return { skipped: true, reason: "airtable_write_failed", status: response.status, deduped: false };
   const payload = await response.json().catch(() => ({}));
+  if (strict && ["inbox_id","line_id","line_user_id"].some(k => !record.fields[k] || payload?.fields?.[k] !== record.fields[k]))
+    return { skipped: true, reason: "intake_identity_mismatch" };
   return { id: payload?.id || "", deduped: false, inbox_id: payload?.id ? record.fields.inbox_id : undefined };
 }
 
@@ -3965,6 +4011,12 @@ export async function processDurableLineCardUnsend(eventId, env = {}, subjectHas
 export default {
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === NOTICE_RPC) {
+      if (!hasServiceBindingAuth(request, ["admin-worker"]) || !hasBearerInternalAuth(request, env)) {
+        return json({ ok: false, error: "internal_auth_required" }, 401);
+      }
+      return receiveMembershipNotice(request, env, deliverLineText);
+    }
 
     if (isRenewalRoute(url.pathname)) {
       return renderRenewalResponse(request, env);

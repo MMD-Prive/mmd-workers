@@ -1,0 +1,110 @@
+{
+  "pull_request": 3372,
+  "git_sha": "a2d8ddef36c21f1520d5c64d6f082edc244450a3",
+  "source_archive_sha256": "ef13a28dc62a4992d44f7367fa9e3953853054be322713ac28301f5d7ee19fc6",
+  "build_tool": {
+    "esbuild": "0.28.1",
+    "target": "es2022",
+    "format": "esm"
+  },
+  "proposed_origin": "https://mmd-money-control-3372-staging.malemodel-bkk.workers.dev",
+  "owner_page": "/internal/admin/payments",
+  "workers": [
+    {
+      "name": "mmd-money-control-3372-fixtures",
+      "config": "wrangler.fixtures.toml",
+      "bundle": ".build/fixtures.mjs",
+      "bundle_sha256": "f70a0fc32601b5fa71ede320e1f529dd986ffaab09e5c5390c9232af4ed0b8d8",
+      "workers_dev": false,
+      "preview_urls": false,
+      "bindings": []
+    },
+    {
+      "name": "mmd-money-control-3372-staging",
+      "config": "wrangler.toml",
+      "bundle": ".build/adapter.mjs",
+      "bundle_sha256": "0bf57994b8f7a659d6401643e31b7c66fd27776d14b67f7a5741478b805995f2",
+      "workers_dev": false,
+      "preview_urls": false,
+      "bindings": [
+        {
+          "name": "AIRTABLE_HTTP",
+          "type": "service",
+          "target": "mmd-money-control-3372-fixtures"
+        }
+      ],
+      "secret_names": [
+        "ADMIN_LOGIN_CREDENTIAL",
+        "ADMIN_SESSION_SECRET"
+      ]
+    }
+  ],
+  "fixture_tables": [
+    "proofs",
+    "payments",
+    "sessions",
+    "clients",
+    "members",
+    "aliases"
+  ],
+  "fixture_cases": [
+    {
+      "channel": "line_ofc",
+      "proof_id": "qa_line_ofc_matched",
+      "expected_state": "matched"
+    },
+    {
+      "channel": "line_ofc",
+      "proof_id": "qa_line_ofc_missing",
+      "expected_state": "missing"
+    },
+    {
+      "channel": "line_ofc",
+      "proof_id": "qa_line_ofc_conflict",
+      "expected_state": "conflict"
+    },
+    {
+      "channel": "web_pay",
+      "proof_id": "qa_web_pay_matched",
+      "expected_state": "matched"
+    },
+    {
+      "channel": "web_pay",
+      "proof_id": "qa_web_pay_missing",
+      "expected_state": "missing"
+    },
+    {
+      "channel": "web_pay",
+      "proof_id": "qa_web_pay_conflict",
+      "expected_state": "conflict"
+    }
+  ],
+  "routes": [],
+  "production_bindings": [],
+  "hosted_access": "Owner-only Cloudflare Access on the adapter's workers.dev hostname. The checked-in Wrangler configuration defaults to private; deployed subdomain state is recorded separately.",
+  "hosted_e2e": "All six fixture details verified in an existing authenticated Owner browser session; clean-session Access and a fresh Owner sign-in remain to be verified.",
+  "deployment_version_ids": [
+    {
+      "worker": "mmd-money-control-3372-staging",
+      "version_id": "dc5ff9de-05b6-4672-86f7-16001d3612e9",
+      "traffic_percent": 100,
+      "workers_dev": true,
+      "preview_urls": false
+    },
+    {
+      "worker": "mmd-money-control-3372-fixtures",
+      "version_id": "9a142a85-d0f7-4f54-88a7-4619f5207230",
+      "traffic_percent": 100,
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  ],
+  "local_preflight": {
+    "passed": 24,
+    "failed": 0,
+    "adapter_checks": 12,
+    "ui_simulation_cases": 6,
+    "ui_test_count": 1,
+    "pinned_pr_tests": 11
+  }
+}

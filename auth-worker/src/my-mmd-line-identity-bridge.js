@@ -1,4 +1,5 @@
 import currentWorker from "./my-mmd-runtime-index.js";
+import { chatContactBlocker } from "./signup-chat-contact.js";
 import {
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
@@ -19,6 +20,7 @@ const FAST_TRUST_SOURCE = "line_oa_renamed_name_fast_trust";
 const FAST_TRUST_RANK = { vip: 1, svip: 2, black_card: 3 };
 const FAST_TRUST_LABEL = { vip: "VIP", svip: "SVIP", black_card: "Black Card" };
 const FAST_TRUST_DURATION_YEARS = 2;
+const NO_PRIOR_IDENTITY = "no_prior_identity";
 const MY_MMD_ALERT_FLOW = "my_mmd_resolution_alert";
 
 export default {
@@ -115,6 +117,8 @@ export default {
     }
 
     const recovery = await recoverCanonicalMemberLineLink(env, lineUserId);
+    // A new customer has nothing to recover. The hint would block their signup.
+    if (recovery.reason === NO_PRIOR_IDENTITY) return firstResponse;
     return withRecoveryHeader(firstResponse, recovery.reason || fastTrust.reason || "unresolved");
   },
 
@@ -402,6 +406,7 @@ export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
       return { linked: false, reason: "canonical_staging_client_conflict" };
     }
     const linkedClientId = canonicalClientIds.id || committedClientIds.id;
+    const knownClients = new Map(clients.map((record) => [record.id, record]));
     if (linkedClientId) {
       if (clients[0]?.id && String(clients[0].id) !== linkedClientId) {
         return { linked: false, reason: "client_line_conflict" };
@@ -418,6 +423,30 @@ export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
         return { linked: false, reason: canonicalClientIds.id ? "canonical_staging_client_line_conflict" : "committed_client_line_conflict" };
       }
       addClientEmails(candidateEmails, linkedClients[0], clientEmailFields);
+      knownClients.set(linkedClientId, linkedClients[0]);
+    }
+
+    if (canonicalStaging.state === "resolved"
+      && ![clients, entitlements, committed, canonicalStaging.records].some((records) => records.length)) {
+      return { linked: false, reason: NO_PRIOR_IDENTITY };
+    }
+
+    if (canonicalStaging.state === "resolved" && !entitlements.length && !committed.length) {
+      const blockedBy = chatContactBlocker({ rows: canonicalStaging.records, clients: [...knownClients.values()], lineId, source: canonicalStagingSource });
+      console.info({ event: "my_mmd_signup_chat_contact", component: "auth-worker", cleared: !blockedBy, blocked_by: blockedBy || null });
+      if (!blockedBy) {
+        // An email given in chat that belongs to a Member still goes to review.
+        const contactEmails = new Set(candidateEmails);
+        for (const record of canonicalStaging.records) addEmail(contactEmails, record.fields.Email);
+        for (const contactEmail of contactEmails) {
+          const known = await airtableList(env, memberTable, {
+            filterByFormula: `LOWER({${memberEmailField}})=${formulaString(contactEmail)}`,
+            maxRecords: 1,
+          });
+          if (known.length) return { linked: false, reason: "owner_review_required" };
+        }
+        return { linked: false, reason: NO_PRIOR_IDENTITY };
+      }
     }
 
     if (candidateEmails.size !== 1) {

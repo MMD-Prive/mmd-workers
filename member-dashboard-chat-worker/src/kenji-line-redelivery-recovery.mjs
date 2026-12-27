@@ -1,3 +1,4 @@
+import { isKenjiAdultReviewEvent } from "./kenji-line-per-voice-cases.mjs";
 import { isRetiredCheckptsCommand } from "./checkpts-command.mjs";
 import { kenjiIntakeEventKey } from "./kenji-line-intake-receipt.mjs";
 import { createLineSignature, extractKenjiModelLookupQuery, findConfirmedOperationalIntake, inferLineIntent, LINE_CARD_ORDINARY_SUBJECTS, requestKenjiRuntimeStatus, resolveLineCardCampaignTrigger, verifyLineSignature } from "./index.js";
@@ -11,6 +12,7 @@ import {
   kenjiTelemetryEventId,
   writeKenjiAiMessageEvent,
 } from "./kenji-seed-line-runtime.mjs";
+import {revokeOtherMenu} from "./kenji-public-session.mjs";
 import { redeliveryOutcomeFromAiEvent } from "./kenji-line-redelivery-policy.mjs";
 import {
   linkCanonicalKenjiLineClientAfterTurn,
@@ -277,6 +279,10 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   }
 
   const events = Array.isArray(body?.events) ? body.events : [];
+  if (restrictedReplyCategories(env)) {
+    try { await revokeOtherMenu(env, events); }
+    catch { return json({ok:false,error:"qa_revoke_failed"},503); }
+  }
   // Isolated contextual rehearsal uses intake/Seed continuity only. Apply the
   // bypass only to one signed event that passes the current runtime and owner
   // gates; mixed or ineligible requests retain normal wrapper orchestration.
@@ -332,6 +338,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
     ["my_status", "models"].includes(entryTopicCommand(singleEvent || {}));
   const canTryOperational = redeliveryIndexes.length === 0 && membershipStatusIndexes.length === 0 &&
     !hasCardCampaignAction && !hasPendingCardCampaign && !publicCategory && !exactEntry &&
+    !(perCasesEnabled(env) && isKenjiAdultReviewEvent(singleEvent || {})) &&
     !(perTurn && (perTurn.ok !== true || perTurn.accepted !== true || perTurn.taken === true));
   // An active booking draft must not consume a proven correction as a fresh
   // booking action. Preserve all protected/payment routes and explicit commands.
@@ -372,7 +379,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
     outcomes.set(index, redeliveryOutcomeFromAiEvent(existing));
   }));
 
-  const hasRecoverable = redeliveryIndexes.some((index) => canRecoverAsFreshEvent(events[index], outcomes.get(index)));
+  const hasRecoverable = !restrictedReplyCategories(env) && redeliveryIndexes.some((index) => canRecoverAsFreshEvent(events[index], outcomes.get(index)));
   const hasMembershipStatusRefinement = membershipStatusIndexes.length > 0;
   if (!hasRecoverable && !hasMembershipStatusRefinement) {
     const response = await handleKenjiSeedLineRequest(request, seedEnv, ctx, legacyWorker, perTurn);
@@ -382,7 +389,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   }
 
   const transformedEvents = events.map((event, index) => {
-    const recovered = recoverableEvent(event, outcomes.get(index) || {});
+    const recovered = restrictedReplyCategories(env) ? event : recoverableEvent(event, outcomes.get(index) || {});
     return membershipStatusIndexes.includes(index) ? refineMembershipStatusEvent(recovered) : recovered;
   });
   const transformedBody = JSON.stringify({ ...body, events: transformedEvents });

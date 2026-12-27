@@ -1,7 +1,106 @@
 /* Payment Confirmation presentation runtime. Receipt evidence remains pending review. */
 (() => {
   "use strict";
-  const CSS = "html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]{padding:24px;background:#241e18!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]::before{content:\"\"!important;display:block!important;position:fixed!important;inset:0!important;opacity:1!important;filter:none!important;background:#241e18 url(\"DESKTOP_IMAGE\") center top/100% auto no-repeat!important;z-index:0!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]::after{display:none!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .atelier-hero{display:none!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-shell{display:block!important;position:relative!important;max-width:1152px!important;width:100%!important;padding:0!important;margin:auto!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-brand{position:relative!important;inset:auto!important;display:inline-flex!important;min-height:56px!important;padding:0!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-brand img{width:94px!important;height:47px!important;margin:0!important}\n.mpc-language{float:right;position:relative;z-index:2;min-height:44px;font:inherit;border:1px solid #9c8059;border-radius:8px;color:#fff5e7;background:#231e19;padding:8px}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card{width:min(510px,100%)!important;margin:85px 0 0!important;padding:30px!important;background:rgba(22,18,15,.95)!important;border:1px solid #9c8059!important;border-radius:18px!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card h1{font-size:32px!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-actions{grid-template-columns:1fr!important}\n.mpc-progress{display:flex;list-style:none;gap:8px;padding:0;margin:24px 0}.mpc-progress li{flex:1;border-top:2px solid #635b51;padding-top:8px;font-size:12px;color:#c1b7ab}.mpc-progress .is-done,.mpc-progress .is-current{border-color:#e8c788;color:#fbe0b2}\n@media(max-width:600px){html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]{padding:16px}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]::before{background-image:url(\"MOBILE_IMAGE\")!important}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card{margin-top:300px!important;padding:22px!important}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card h1{font-size:28px!important}.mpc-language{max-width:116px}}\n";
+  const CSS = `
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] {
+      padding: 24px;
+      background: #171411 !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"][data-payment-private-artwork] {
+      --payment-private-photo: url("DESKTOP_IMAGE");
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"]::before {
+      content: "" !important;
+      display: block !important;
+      position: fixed !important;
+      inset: 0 !important;
+      opacity: 1 !important;
+      filter: none !important;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, transparent 82%, #171411 100%) center top / 100% 56.25vw no-repeat,
+        #171411 var(--payment-private-photo, none) center top / 100% auto no-repeat !important;
+      z-index: 0 !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"]::after,
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .atelier-hero {
+      display: none !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-shell {
+      display: block !important;
+      position: relative !important;
+      max-width: 1152px !important;
+      width: 100% !important;
+      padding: 0 !important;
+      margin: auto !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-brand {
+      position: relative !important;
+      inset: auto !important;
+      display: inline-flex !important;
+      min-height: 56px !important;
+      padding: 0 !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-brand img {
+      width: 64px !important;
+      height: 32px !important;
+      margin: 0 !important;
+    }
+    .mpc-language {
+      float: right;
+      position: relative;
+      z-index: 2;
+      min-height: 44px;
+      font: inherit;
+      border: 1px solid #9c8059;
+      border-radius: 8px;
+      color: #fff5e7;
+      background: #231e19;
+      padding: 8px;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card {
+      width: min(510px, 53%) !important;
+      margin: clamp(46px, 7vw, 85px) 0 0 !important;
+      padding: 30px !important;
+      background: rgba(22, 18, 15, .95) !important;
+      border: 1px solid #9c8059 !important;
+      border-radius: 18px !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card h1 {
+      font-size: 32px !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-actions {
+      grid-template-columns: 1fr !important;
+    }
+    .mpc-progress { display: flex; list-style: none; gap: 8px; padding: 0; margin: 24px 0; }
+    .mpc-progress li { flex: 1; border-top: 2px solid #635b51; padding-top: 8px; font-size: 12px; color: #c1b7ab; }
+    .mpc-progress .is-done, .mpc-progress .is-current { border-color: #e8c788; color: #fbe0b2; }
+    @media (max-width: 767px) {
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] { padding: 16px; }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"][data-payment-private-artwork] {
+        --payment-private-photo: url("MOBILE_IMAGE");
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"]::before {
+        background:
+          linear-gradient(180deg, transparent 28%, #171411 89%) center top / 100% 177.78vw no-repeat,
+          #171411 var(--payment-private-photo, none) center top / 100% auto no-repeat !important;
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card {
+        width: min(510px, 100%) !important;
+        margin: 14px auto 0 !important;
+        padding: 22px !important;
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"][data-payment-private-artwork] .mpc-card {
+        margin-top: clamp(224px, 74vw, 360px) !important;
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card h1 { font-size: 28px !important; }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-brand img {
+        width: 56px !important;
+        height: 28px !important;
+      }
+      .mpc-language { max-width: 116px; }
+    }
+  `;
   const root = document.querySelector("[data-mpc]");
   if (!root || root.dataset.ready) return;
   root.dataset.ready = "1";
@@ -12,7 +111,7 @@
   const reference = first("payment_ref", "ref", "booking_ref", "session_id", "s");
   const safeReference = reference.length > 22 ? reference.slice(0,10) + "…" + reference.slice(-6) : reference;
   const copy = {
-    th: {lang:"th",title:"ได้รับหลักฐานแล้วครับ",lead:"MMD กำลังตรวจยอดให้ครับ ไม่ต้องส่งหลักฐานซ้ำ",payment:"การชำระเงิน",status:"สถานะการชำระเงิน",review:"กำลังตรวจยอด",note:"เมื่อเรียบร้อยแล้ว สถานะจะอัปเดตใน SĪGIL",steps:["รับหลักฐาน","ตรวจยอด","อัปเดตสถานะ"],amount:"ยอดตามข้อมูลที่ส่งมา",method:"วิธีชำระ",details:"รายละเอียด",reference:"เลขอ้างอิง",home:"กลับไป MY MMD",payments:"ดูสถานะการชำระเงิน",chat:"คุยกับ MMD",bank:"โอนผ่านธนาคาร",card:"บัตร"},
+    th: {lang:"th",title:"ได้รับหลักฐานแล้วครับ",lead:"MMD กำลังตรวจสอบยอดชำระให้ครับ",payment:"การชำระเงิน",status:"สถานะการชำระเงิน",review:"กำลังตรวจยอด",note:"ดูผลการตรวจสอบได้ที่ MY MMD ครับ",steps:["รับหลักฐาน","ตรวจยอด","อัปเดตสถานะ"],amount:"ยอดตามข้อมูลที่ส่งมา",method:"วิธีชำระ",details:"รายละเอียด",reference:"เลขอ้างอิง",home:"กลับไป MY MMD",payments:"ดูสถานะการชำระเงิน",chat:"คุยกับ MMD",bank:"โอนผ่านธนาคาร",card:"บัตร"},
     en: {lang:"en",title:"Proof received",lead:"MMD is checking your payment. You do not need to send your proof again.",payment:"Payment",status:"Payment status",review:"Under review",note:"Your status in SĪGIL will update once the review is complete.",steps:["Proof received","Under review","Status update"],amount:"Submitted amount",method:"Payment method",details:"Details",reference:"Reference",home:"Back to MY MMD",payments:"View payment status",chat:"Contact MMD",bank:"Bank transfer",card:"Card"},
     zh: {lang:"zh-Hans",title:"已收到付款凭证",lead:"MMD 正在核对您的付款，无需重复提交凭证。",payment:"付款",status:"付款状态",review:"核对中",note:"核对完成后，SĪGIL 中的状态将会更新。",steps:["已收到凭证","核对中","更新状态"],amount:"提交的金额",method:"付款方式",details:"详情",reference:"参考编号",home:"返回 MY MMD",payments:"查看付款状态",chat:"联系 MMD",bank:"银行转账",card:"银行卡"}
   };
@@ -27,6 +126,14 @@
   selector.value = requested.startsWith("zh") ? "zh" : requested === "en" ? "en" : "th";
   const brand = root.querySelector(".mpc-brand");
   brand?.after(selector);
+  root.querySelector(".atelier-caption")?.remove();
+  const card = root.querySelector(".mpc-card");
+  if (card && !card.querySelector("h1")) {
+    const heading = document.createElement("h1");
+    const lead = document.createElement("p");
+    lead.className = "mpc-lead";
+    card.prepend(heading, lead);
+  }
   let progress = root.querySelector(".mpc-progress");
   if (!progress) {progress = document.createElement("ol");progress.className = "mpc-progress";root.querySelector(".mpc-lead")?.after(progress);}
   const isPrivate = root.dataset.atelierWorld === "private";
@@ -34,60 +141,205 @@
     const base = new URL(".", document.currentScript.src);
     const style = document.createElement("style");
     style.id = "mpc-kenji-runtime-design";
-    style.textContent = CSS.replaceAll("DESKTOP_IMAGE", new URL("assets/payment-kenji-desktop.png", base).href).replaceAll("MOBILE_IMAGE", new URL("assets/payment-kenji-mobile.png", base).href);
+    style.textContent = CSS.replaceAll("DESKTOP_IMAGE", new URL("assets/payment-private-desktop.webp", base).href).replaceAll("MOBILE_IMAGE", new URL("assets/payment-private-mobile.webp", base).href);
     document.head.append(style);
     const hero = root.querySelector(".atelier-hero");
     if (hero) hero.hidden = true;
   }
+  const layoutStyle = document.createElement("style");
+  layoutStyle.textContent = `
+    #mmd-payment-confirmation .mpc-card {max-width: 580px; margin-inline: auto}
+    #mmd-payment-confirmation .mpc-quote-layout {
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; margin: 16px 0;
+    }
+    #mmd-payment-confirmation .mpc-quote-layout[hidden] { display: none; }
+    @media (min-width: 820px) {
+      #mmd-payment-confirmation .mpc-quote-layout:has(> section:not([hidden]) + section:not([hidden])) {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      }
+    }
+    #mmd-payment-confirmation .mpc-quote-cover {
+      min-width: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--at-line);
+      border-radius: 14px; background: var(--at-panel); color: var(--at-text);
+    }
+    #mmd-payment-confirmation .mpc-quote-cover[hidden] { display: none; }
+    #mmd-payment-confirmation .mpc-quote-cover h2 {
+      margin: 0 0 10px; font-size: 18px; line-height: 1.4;
+      color: var(--at-text); -webkit-text-fill-color: var(--at-text); background: none;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover dl { display: grid; gap: 0; margin: 0; }
+    #mmd-payment-confirmation .mpc-quote-cover .mpc-quote-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 12px; align-items: baseline; padding: 8px 0;
+      border-top: 1px solid var(--at-line); font-size: 14px;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover dt { color: var(--at-muted); overflow-wrap: anywhere; }
+    #mmd-payment-confirmation .mpc-quote-cover dd {
+      margin: 0; color: var(--at-text); -webkit-text-fill-color: var(--at-text);
+      text-align: right; font-weight: 650; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover .is-total { font-size: 16px; }
+    html body #mmd-payment-confirmation .mpc-quote-cover .mpc-quote-row.is-balance dd {
+      color: var(--at-accent) !important; -webkit-text-fill-color: var(--at-accent) !important;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover summary {
+      min-height: 44px; padding: 11px 0; color: var(--at-text); -webkit-text-fill-color: var(--at-text);
+      cursor: pointer; font-size: 14px;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover summary:focus-visible { outline: 2px solid var(--at-accent); outline-offset: 3px; }
+    #mmd-payment-confirmation .mpc-quote-cover details { margin-top: 4px; }
+    #mmd-payment-confirmation .mpc-actions {display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 20px}
+    #mmd-payment-confirmation .mpc-actions a {display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 18px; border-radius: 12px; text-align: center; text-decoration: none}
+    #mmd-payment-confirmation .mpc-actions a:focus-visible {outline: 3px solid #c18c47; outline-offset: 3px}
+    @media (max-width: 600px) {
+      html body #mmd-payment-confirmation[data-confirm-curated="payment"] .mpc-curated-intro {
+        min-height: clamp(248px, 75vw, 330px);
+      }
+    }
+  `;
+  document.head.append(layoutStyle);
   let details = null;
   let priceError = false;
-  const prices = document.createElement("section");
-  prices.className = "mpc-price-breakdown";
-  prices.hidden = true;
-  root.querySelector(".mpc-summary")?.before(prices);
-  const priceLabels = {
-    th: {full:"ราคาก่อนลด",discount:"ส่วนลด",promotion:"โปรโมชั่น",coupon:"คูปอง",special_price:"ราคาพิเศษ",percent:"%",amount:"จำนวนเงิน",net:"ยอดสุทธิ",deposit:"มัดจำที่ต้องชำระ",due:"ยอดที่ต้องชำระครั้งนี้",reason:"เหตุผล",rounding:"การปัดส่วนลด",basis:"ฐานคำนวณส่วนลด",error:"ยังเปิดรายละเอียดราคาไม่ได้ กรุณาเปิดลิงก์อีกครั้ง"},
-    en: {full:"Original price",discount:"Discount",promotion:"Promotion",coupon:"Coupon",special_price:"Special price",percent:"%",amount:"amount",net:"Net total",deposit:"Deposit due",due:"Amount due now",reason:"Reason",rounding:"Discount rounding",basis:"Discount basis",error:"Price details could not be loaded. Please reopen your link."},
-    zh: {full:"原价",discount:"优惠",promotion:"促销优惠",coupon:"优惠券",special_price:"特价",percent:"%",amount:"金额",net:"优惠后总额",deposit:"应付订金",due:"本次应付金额",reason:"原因",rounding:"优惠取整",basis:"优惠计算基数",error:"暂时无法加载费用明细，请重新打开链接。"}
+  const layout = document.createElement("div");
+  layout.className = "mpc-quote-layout";
+  layout.hidden = true;
+  const jobPanel = document.createElement("section");
+  jobPanel.className = "mpc-quote-cover";
+  const jobTitle = document.createElement("h2");
+  const jobRows = document.createElement("dl");
+  jobPanel.append(jobTitle, jobRows);
+  const cover = document.createElement("section");
+  cover.className = "mpc-quote-cover";
+  cover.hidden = true;
+  const coverTitle = document.createElement("h2");
+  const coverRows = document.createElement("dl");
+  const detailPanel = document.createElement("details");
+  const detailToggle = document.createElement("summary");
+  const detailRows = document.createElement("dl");
+  detailPanel.append(detailToggle, detailRows);
+  cover.append(coverTitle, coverRows, detailPanel);
+  layout.append(jobPanel, cover);
+  progress.before(layout);
+
+  const quoteCopy = {
+    th: {summary:"สรุปยอดชำระ",job:"รายละเอียดงาน",details:"ดูรายละเอียดราคา",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาปกติ",after:"ราคาทั้งหมด",net:"ราคาทั้งหมด",discount:"ส่วนลด",noDiscount:"ไม่มีส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
+    en: {summary:"Payment summary",job:"Job details",details:"View price breakdown",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",noDiscount:"No discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
+    zh: {summary:"付款摘要",job:"工作详情",details:"查看价格明细",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",noDiscount:"无优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
   };
+  const jobLabels = {
+    dining: ["รับประทานอาหาร", "Dining", "用餐"], event: ["อีเวนต์", "Event", "活动"], party: ["ปาร์ตี้", "Party", "派对"],
+    travel: ["เดินทาง", "Travel", "旅行"], guest_care: ["ดูแลแขก", "Guest care", "宾客接待"],
+    social_appearance: ["ออกงานสังคม", "Social appearance", "社交活动"], brand_guest: ["แขกของแบรนด์", "Brand guest", "品牌嘉宾"],
+    city_companion: ["เพื่อนเที่ยวในเมือง", "City companion", "城市陪同"], other: ["งานอื่น ๆ", "Other job", "其他工作"],
+    pn: ["PN", "PN", "PN"], vip: ["VIP", "VIP", "VIP"]
+  };
+
   function renderPrices(lang) {
-    prices.replaceChildren();
-    prices.hidden = !details && !priceError;
-    const labels = priceLabels[lang];
-    if (priceError) {prices.textContent = labels.error;return;}
-    if (!details) return;
+    jobRows.replaceChildren();
+    coverRows.replaceChildren();
+    detailRows.replaceChildren();
+    const labels = quoteCopy[lang];
+    coverTitle.textContent = labels.summary;
+    jobTitle.textContent = labels.job;
+    detailToggle.textContent = labels.details;
+    if (!details || priceError) { layout.hidden = true; return; }
+
     const pricing = details.pricing || {};
-    const money = value => new Intl.NumberFormat(lang === "zh" ? "zh-CN" : lang, {style:"currency",currency:"THB"}).format(value);
-    const row = (label, value, textValue = false) => {
-      if (value == null || (!textValue && !Number.isFinite(Number(value)))) return;
-      const line = document.createElement("div");line.className = "mpc-summary-item";
-      const name = document.createElement("span");name.textContent = label;
-      const amount = document.createElement("strong");amount.textContent = textValue ? value : money(Number(value));
-      line.append(name,amount);prices.append(line);
+    const billing = details.billing?.schema === "customer_billing_breakdown_v1" ? details.billing : {};
+    const payment = details.payment || {};
+    const terms = details.curated_payment_terms;
+    const privateJob = details.model_work_lane === "private_model" && pricing.deposit_policy !== "public_model_v1";
+    const job = details.job_summary;
+    const locale = lang === "zh" ? "zh-CN" : lang;
+    const money = value => new Intl.NumberFormat(locale, { style:"currency", currency:"THB" }).format(value);
+    const validMoney = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
+    const row = (list, label, value, total = false) => {
+      if (typeof value !== "string" || !value.trim()) return;
+      const line = document.createElement("div");
+      line.className = total ? "mpc-quote-row is-total" : "mpc-quote-row";
+      if (label === labels.remaining || label === labels.due) line.classList.add("is-balance", "is-total");
+      const key = document.createElement("dt");
+      const entry = document.createElement("dd");
+      key.textContent = label;
+      entry.textContent = value;
+      line.append(key, entry);
+      list.append(line);
     };
-    row(labels.full, pricing.full_price_thb);
-    if (pricing.discount_thb > 0) {
-      const kind = labels[pricing.discount_kind] || labels.discount;
-      const percent = pricing.discount_mode === "percent";
-      if (percent && Number.isFinite(pricing.discount_basis_thb) && pricing.discount_basis_thb !== pricing.full_price_thb) row(labels.basis, pricing.discount_basis_thb);
-      row(kind + " (" + (percent ? labels.percent : labels.amount) + ")",
-        (percent ? pricing.discount_percent + "% · " : "") + "−" + money(pricing.discount_thb), true);
-      if (pricing.discount_reason) row(labels.reason, pricing.discount_reason, true);
+    const cashRow = (list, label, value, total) => {
+      if (validMoney(value)) row(list, label, money(value), total);
+    };
+
+    if (job?.format) {
+      const format = jobLabels[job.format.toLowerCase()];
+      row(jobRows, labels.name, details.client_name);
+      row(jobRows, labels.format, format?.[lang === "th" ? 0 : lang === "en" ? 1 : 2] || job.format);
+      if (Array.isArray(job.options) && job.options.length) {
+        row(jobRows, labels.options, job.options.map(option => option.toUpperCase()).join(" · "));
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(details.job_date || "")) {
+        const day = new Date(details.job_date + "T12:00:00+07:00");
+        if (!Number.isNaN(day.valueOf())) {
+          const time = new Intl.DateTimeFormat(locale, {
+            hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Bangkok",
+          });
+          const times = [details.start_time, details.end_time].map(value => {
+            if (typeof value !== "string") return "";
+            if (/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return value;
+            if (!/^\d{4}-\d{2}-\d{2}T/.test(value)) return "";
+            const instant = new Date(value);
+            return Number.isNaN(instant.valueOf()) ? "" : time.format(instant);
+          }).filter(Boolean);
+          const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(day);
+          row(jobRows, labels.date, [date, times.join("–")].filter(Boolean).join(" · "));
+        }
+      }
+      row(jobRows, labels.venue, details.location_name);
     }
-    if (pricing.discount_mode === "percent" && pricing.discount_rounding === "floor_to_500_baht") {
-      const note = lang === "en" ? "Percentage discount rounded down to THB 500" : lang === "zh" ? "百分比优惠金额向下取整至 500 泰铢" : "ส่วนลดเปอร์เซ็นต์ปัดยอดลงทีละ ฿500";
-      row(labels.rounding, note, true);
+
+    const net = billing.total_thb ?? pricing.net_price_thb;
+    const discount = billing.discount_thb ?? pricing.discount_thb;
+    const discounted = validMoney(discount) && discount > 0;
+    // Only the billing service price needs separately added travel.
+    const travel = billing.travel_treatment === "added" ? billing.travel_fee_thb : 0;
+    const before = validMoney(billing.original_price_thb) && validMoney(travel)
+      ? billing.original_price_thb + travel : pricing.full_price_thb;
+    const noDiscount = discount === 0 || (discount == null && validMoney(net) && net === before);
+    cashRow(coverRows, labels.before, before ?? (noDiscount ? net : undefined));
+    if (discounted) row(coverRows, labels.discount, "−" + money(discount));
+    else if (noDiscount) row(coverRows, labels.discount, "-");
+    cashRow(coverRows, labels.net, net, true);
+
+    if (terms && payment.stage !== "full" && validMoney(terms.deposit_amount_thb)) {
+      cashRow(detailRows, labels.deposit, terms.deposit_amount_thb);
+      row(detailRows, labels.collection, terms.balance_due_when === "after_work" ? labels.end : labels.start);
+    } else if (payment.stage === "deposit" && pricing.deposit_due_thb > 0) {
+      cashRow(detailRows, labels.deposit, pricing.deposit_due_thb);
     }
-    row(labels.net, pricing.net_price_thb);
-    if(pricing.deposit_policy === 'public_model_v1') row(lang==='th'?'กติกามัดจำ':lang==='zh'?'订金规则':'Deposit policy',lang==='th'?'ขั้นต่ำ 20% ของยอดบริการเต็มก่อนลด ไม่รวมค่าเดินทาง':lang==='zh'?'优惠前服务原价的至少 20%，不含交通费':'Minimum 20% of the original service price before discount, excluding travel',true);
-    if (details.payment?.stage === "deposit") row(labels.deposit, pricing.deposit_due_thb);
-    if (details.payment?.stage !== "deposit") row(labels.due, details.payment?.amount_due_thb);
+    if (payment.collection_pending) cashRow(detailRows, labels.remaining, payment.amount_due_thb);
+    else if ((terms || privateJob) && payment.stage === "deposit" && pricing.balance_thb > 0) {
+      cashRow(detailRows, labels.remaining, pricing.balance_thb);
+    } else if (!payment.verified && payment.accepting_payment !== false && payment.stage !== "deposit" && payment.amount_due_thb > 0) {
+      cashRow(detailRows, labels.due, payment.amount_due_thb);
+    }
+
+    for (const item of Array.isArray(billing.service_items) ? billing.service_items : []) {
+      if (!item || typeof item.label !== "string") continue;
+      cashRow(detailRows, item.label === "ค่าบริการ" ? labels.service : item.label, item.amount_thb);
+    }
+    if (billing.travel_fee_thb > 0 && ["included", "added"].includes(billing.travel_treatment)) {
+      cashRow(detailRows, billing.travel_treatment === "included" ? labels.travel + " · " + labels.included : labels.travel, billing.travel_fee_thb);
+    }
+    if (discounted) row(detailRows, labels.reason, billing.discount_reason);
+    detailPanel.hidden = detailRows.childElementCount === 0;
+    cover.hidden = coverRows.childElementCount === 0 && detailPanel.hidden;
+    jobPanel.hidden = jobRows.childElementCount === 0;
+    layout.hidden = cover.hidden && jobPanel.hidden;
   }
   const states = {
     th: {
       loading: ["กำลังเปิดสถานะการชำระเงิน", "รอสักครู่ครับ", "กำลังตรวจสถานะ", ""],
-      unpaid: ["รายการชำระเงินของคุณ", "ยังไม่ได้รับหลักฐานการชำระเงินสำหรับรายการนี้ครับ", "รอหลักฐานการชำระเงิน", "เปิดหน้าชำระเงินจากลิงก์เดิมเพื่อดำเนินการต่อ"],
-      received: ["ได้รับหลักฐานแล้วครับ", "MMD กำลังตรวจยอดให้ครับ ไม่ต้องส่งหลักฐานซ้ำ", "กำลังตรวจยอด", "เมื่อเรียบร้อยแล้ว สถานะจะอัปเดตใน SĪGIL"],
+      unpaid: ["รายการชำระเงินของคุณ", "ยังไม่ได้รับหลักฐานการชำระเงินสำหรับรายการนี้ครับ", "รอหลักฐานการชำระเงิน", "ดูยอดและช่องทางชำระเงินด้านล่างได้เลยครับ"],
+      received: ["ได้รับหลักฐานแล้วครับ", "MMD กำลังตรวจสอบยอดชำระให้ครับ", "กำลังตรวจยอด", "ดูผลการตรวจสอบได้ที่ MY MMD ครับ"],
       verified: ["ยืนยันยอดแล้วครับ", "MMD ตรวจสอบการชำระเงินเรียบร้อยแล้ว ขอบคุณครับ", "ยืนยันยอดแล้ว", "ดูสถานะงานต่อได้ใน MY MMD"],
       error: ["ยังเปิดสถานะไม่ได้ครับ", "กรุณาเปิดลิงก์รายการชำระเงินอีกครั้ง", "ยังยืนยันสถานะไม่ได้", ""]
     },
@@ -116,7 +368,13 @@
     const phase = priceError ? "error" : !details ? "loading"
       : details.payment?.verified === true ? "verified"
       : details.payment?.proof_received === true ? "received" : "unpaid";
-    const stateText = states[selector.value][phase];
+    const waitingForJob = details?.payment?.collection_pending === true;
+    const deferred = {
+      th: ["ชำระเมื่อจบงาน", "ยอดคงเหลือจะเปิดให้ชำระเมื่อจบงานครับ", "รอจบงาน", ""],
+      en: ["Payment due after the job", "The remaining balance can be paid once work is finished.", "Awaiting job completion", ""],
+      zh: ["工作结束后付款", "工作完成后可支付剩余款项。", "等待工作结束", ""]
+    };
+    const stateText = waitingForJob && phase === "unpaid" ? deferred[selector.value] : states[selector.value][phase];
     setText(".mpc-card h1", stateText[0]);
     setText(".mpc-lead", stateText[1]);
     setText(".mpc-kicker", text.status);
@@ -156,12 +414,19 @@
   render();
   const signedToken = params.get("t");
   if (!signedToken) {priceError = true;render();}
+  let requestVersion = 0;
   if (signedToken) {
+    document.addEventListener("mmd:payment-choice-changed", refresh);
+    refresh();
+  }
+  function refresh() {
+    const version = ++requestVersion;
     fetch("https://sigil.mmdbkk.com/v1/confirm/details", {
       method: "POST", credentials: "omit", headers: {"content-type":"application/json"},
       body: JSON.stringify({t:signedToken,expected_role:"customer"})
     }).then(async response => {
       const data = await response.json();
+      if (version !== requestVersion) return;
       if (!response.ok || !data.ok || data.role !== "customer") throw new Error("price_details_unavailable");
       if (data.model_work_lane === "public_model" || data.pricing?.deposit_policy === "public_model_v1") {
         root.dataset.paymentWorld = "public";
@@ -181,6 +446,7 @@
           #mmd-payment-confirmation[data-payment-world="public"] .atelier-hero{display:none!important}
           #mmd-payment-confirmation[data-payment-world="public"] .mpc-shell{display:block;padding:24px 0 44px}
           #mmd-payment-confirmation[data-payment-world="public"] .mpc-brand{position:relative;inset:auto;display:inline-flex;min-height:44px}
+          #mmd-payment-confirmation[data-payment-world="public"] .mpc-brand strong{font-size:11px;letter-spacing:.06em}
           #mmd-payment-confirmation[data-payment-world="public"] .mpc-card{margin:24px 0 0;background:#fff;box-shadow:none}
           #mmd-payment-confirmation[data-payment-world="public"] :is(.mpc-summary-item span,.mpc-status p,.mpc-brand small){color:#57454d!important;-webkit-text-fill-color:#57454d!important}
           #mmd-payment-confirmation[data-payment-world="public"] .mpc-actions a[href*="lin.ee"]{color:#79101c!important;-webkit-text-fill-color:#79101c!important;border-color:#a46b76}
@@ -189,8 +455,10 @@
           #mmd-payment-confirmation[data-payment-world="public"] .mpc-progress :is(.is-current,.is-done){color:#941523;border-color:#941523}
         `;
         document.head.append(style);
+      } else if (isPrivate) {
+        root.setAttribute("data-payment-private-artwork", "");
       }
-      details = data;render();
-    }).catch(() => {priceError = true;render();});
+      details = data;priceError = false;render();
+    }).catch(() => {if (version === requestVersion) {priceError = true;render();}});
   }
 })();

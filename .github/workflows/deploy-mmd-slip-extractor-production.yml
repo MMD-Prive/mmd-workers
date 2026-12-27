@@ -1,4 +1,4 @@
-name: Release Slip OCR Amount Retry to Existing Production
+name: Release Slip Extractor Warm OCR & Standard-2 to Existing Production
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
       inputs.deploy == true &&
-      inputs.confirm_release_sha == '0a6efde5dd6c5c8b8986889b3c688211390caf9b'
+      inputs.confirm_release_sha == 'ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -35,14 +35,14 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
       WRANGLER_SEND_METRICS: "false"
       NO_COLOR: "1"
-      EXTRACTOR_RELEASE_SHA: 0a6efde5dd6c5c8b8986889b3c688211390caf9b
-      EXTRACTOR_REVIEW_BASE_SHA: 49dc5b72eb5598220fb9482f47de074af31d5d53
-      EXTRACTOR_EXPECTED_PREVIOUS_IMAGE: registry.cloudflare.com/b176eda1172b741fd2e58904cc9d77c5/mmd-slip-extractor-slipextractorcontainer@sha256:c1e61a077332d8dbc024a5c2255cb07fe32cdc2fc56ce31bd46650f2a0d4b701
-      EXTRACTOR_EXPECTED_PREVIOUS_VERSION: 3ca124b2-4979-4138-947b-8115018c2d12
+      EXTRACTOR_RELEASE_SHA: ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf
+      EXTRACTOR_REVIEW_BASE_SHA: 76dd81751778545cbd897f8ba454e7f7763a3cce
+      EXTRACTOR_EXPECTED_PREVIOUS_IMAGE: registry.cloudflare.com/b176eda1172b741fd2e58904cc9d77c5/mmd-slip-extractor-slipextractorcontainer@sha256:3e6cf6e0325832f2c578c102ad6aac5a4edcc0c07e2a8dd2854592a150617638
+      EXTRACTOR_EXPECTED_PREVIOUS_VERSION: 05c3dcd9-3f3b-431a-9deb-0beba316ea6c
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0a6efde5dd6c5c8b8986889b3c688211390caf9b
+          ref: ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf
           fetch-depth: 0
       - name: Validate exact reviewed source
         run: |
@@ -52,9 +52,9 @@ jobs:
           python - <<'PY'
           import os
           from pathlib import Path
-          expected=set(["services/mmd-slip-extractor/lib/extractor.mjs","services/mmd-slip-extractor/test/extractor.test.mjs"])
+          expected=set(["services/mmd-slip-extractor/PRIVACY.md","services/mmd-slip-extractor/cloudflare/container-server.mjs","services/mmd-slip-extractor/cloudflare/wrangler.production.jsonc","services/mmd-slip-extractor/lib/extractor.mjs","services/mmd-slip-extractor/test/extractor.test.mjs"])
           actual=set(Path(os.environ['RUNNER_TEMP'],'extractor-files.txt').read_text().splitlines())
-          assert actual==expected, 'Unexpected extractor source changes; only the two reviewed OCR files are allowed'
+          assert actual==expected, 'Unexpected extractor source changes; only the five reviewed PR #3857 extractor files are allowed'
           PY
       - uses: actions/setup-node@v4
         with:
@@ -134,9 +134,9 @@ jobs:
           const rollback=`Previous Worker version: ${active.versions[0].version_id}\nPrevious container image: ${before.app.configuration.image}\nExisting application: ${before.app.id}\nRelease source: ${process.env.EXTRACTOR_RELEASE_SHA}\n`;
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,rollback);
           config.containers[0].max_instances=before.app.max_instances;
-          config.containers[0].instance_type=before.instanceType;
+          if(config.containers[0].instance_type!=='standard-2')throw Error('Expected reviewed standard-2 instance_type');
           fs.writeFileSync('services/mmd-slip-extractor/cloudflare/.wrangler-existing-production.json',JSON.stringify(config),{mode:0o600});
-          console.log('Preserving existing container capacity: '+JSON.stringify({max_instances:before.app.max_instances,instance_type:before.instanceType}));
+          console.log('Applying reviewed container capacity: '+JSON.stringify({max_instances:before.app.max_instances,from:before.instanceType,to:config.containers[0].instance_type}));
           fs.appendFileSync(process.env.GITHUB_ENV,`CLOUDFLARE_API_TOKEN=${(process.env.CLOUDFLARE_API_TOKEN||'').replace(/[\u2028\u2029\r\n]/g,'').trim()}\n`);
           console.log('Verified existing private extractor and container; no new resources required');
           JS
@@ -171,13 +171,14 @@ jobs:
           const bindings=x=>[...x.settings.bindings].sort((a,b)=>a.name.localeCompare(b.name));
           if(before.settings.compatibility_date!==after.settings.compatibility_date||api.canonical(before.settings.compatibility_flags)!==api.canonical(after.settings.compatibility_flags)||api.canonical(bindings(before))!==api.canonical(bindings(after))||api.canonical(before.subdomain)!==api.canonical(after.subdomain)||before.app.id!==after.app.id||before.app.max_instances!==after.app.max_instances)throw Error('Private production boundary changed');
           const withoutImage=x=>{
-            const c={...x.app.configuration,image:'IMAGE',instance_type:x.instanceType};
+            const c={...x.app.configuration,image:'IMAGE',instance_type:'PRESET'};
             // Same canonicalization as official Wrangler cleanForInstanceType:
             // CPU/RAM/disk values may be expanded or represented by their preset.
             for(const key of ['vcpu','memory','memory_mib','disk'])delete c[key];
             return c;
           };
-          if(api.canonical(withoutImage(before))!==api.canonical(withoutImage(after)))throw Error('Container configuration changed beyond image: '+Object.keys({...withoutImage(before),...withoutImage(after)}).filter(k=>api.canonical(withoutImage(before)[k])!==api.canonical(withoutImage(after)[k])).join(','));
+          if(after.instanceType!=='standard-2')throw Error('Expected standard-2 container capacity after rollout, got '+after.instanceType);
+          if(api.canonical(withoutImage(before))!==api.canonical(withoutImage(after)))throw Error('Container configuration changed beyond image and instance_type: '+Object.keys({...withoutImage(before),...withoutImage(after)}).filter(k=>api.canonical(withoutImage(before)[k])!==api.canonical(withoutImage(after)[k])).join(','));
           const deployments=await api.read('/workers/scripts/mmd-slip-extractor/deployments'),active=deployments.deployments?.[0];
           if(active?.versions?.length!==1||active.versions[0].percentage!==100)throw Error('Expected one active extractor version');
           if(after.app.configuration.image===process.env.EXTRACTOR_EXPECTED_PREVIOUS_IMAGE||active.versions[0].version_id===process.env.EXTRACTOR_EXPECTED_PREVIOUS_VERSION)throw Error('OCR release did not advance both image and Worker version');

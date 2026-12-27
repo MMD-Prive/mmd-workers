@@ -1,5 +1,8 @@
+import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { classifyPaymentOpsRoute, inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
@@ -38,13 +41,16 @@ export async function reconcileCanonicalWebRenewalProof(request, response, env =
     if (paymentRows.length !== 1) return withSettlement(response, payload, reviewReceipt(paymentRows.length ? "canonical_payment_ambiguous" : "canonical_payment_not_found"));
     const payment = paymentRows[0];
     const snapshot = paymentSnapshot(payment);
+    const prices = await paymentPrices(env);
     const inference = inferMembershipPayment({
+      prices,
       amount_thb: snapshot.amount_thb,
       linked_renewal: true,
       package_code: snapshot.package_code,
       source_context: "sigil_pay renewal",
     });
     const route = classifyPaymentOpsRoute({
+      prices,
       payment_stage: snapshot.payment_stage,
       amount_thb: snapshot.amount_thb,
       linked_renewal: true,
@@ -165,6 +171,7 @@ async function materializeRenewal(env, input) {
       return entitlementReview("payment_entitlement_conflict");
     }
     await markRenewalMaterialized(env, renewal, input.proof, member, existing[0], input, lineUserId);
+    await notifyProtectedRoomChange(env, "payments", lineUserId);
     return entitlementSuccess(existing[0], input, packagePolicy, true);
   }
 
@@ -179,13 +186,12 @@ async function materializeRenewal(env, input) {
   const timing = privateRenewalTiming(priorExpiry, input.paid_at);
   if (!timing.expiry_known) return entitlementReview("canonical_expiry_required");
   if (!timing.active && !timing.expired_within_90_days) return entitlementReview("renewal_expired_over_90_days_review_required");
-  const expectedAmount = ({standard:1000,premium:2500}[input.snapshot.package_code]);
-  if (!(expectedAmount > 0) || input.snapshot.amount_thb !== expectedAmount) return entitlementReview("renewal_price_policy_review_required");
+  if (!acceptedPrices(await paymentPrices(env), "renewal", input.snapshot.package_code).has(input.snapshot.amount_thb)) return entitlementReview("renewal_price_policy_review_required");
   const startAt = timing.start_at;
   const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
   if (!renewalYears) return entitlementReview("membership_package_term_review_required");
   const baseExpireAt = addBangkokCalendarYears(new Date(startAt), renewalYears);
-  const promotion = currentPrivateMembershipPromotion({package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry});
+  const promotion = currentPrivateMembershipPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry});
   const expireAt = (applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt}) || baseExpireAt)?.toISOString() || "";
   if (!expireAt) return entitlementReview("membership_term_invalid");
   const baseRule = `${renewalYears}_year${renewalYears === 1 ? "" : "s"}_from_${timing.active ? "current_expiry" : "verified_payment"}`;
@@ -236,6 +242,7 @@ async function materializeRenewal(env, input) {
   }
 
   await markRenewalMaterialized(env, renewal, input.proof, member, created, input, lineUserId);
+  await notifyProtectedRoomChange(env, "payments", lineUserId);
   return {
     status: "materialized",
     authority: AUTHORITY,

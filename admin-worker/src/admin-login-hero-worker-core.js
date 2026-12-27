@@ -38,6 +38,7 @@ import {
 } from "./kenji-model-admin-adapter.js";
 import { handleKenjiControlRequest, isKenjiControlRequest } from "./kenji-control-endpoints.js";
 import { handleOwnerLinePage, OWNER_LINE_PAGE } from './kenji-owner-line-unlock.js';
+import { membershipNoticePanel } from './kenji-membership-panel.mjs';
 import {
   handleKenjiControlAction,
   handleKenjiRuntimeStatusRpc,
@@ -56,6 +57,7 @@ import {
   handlePublicModelApplicationReviewRequest,
   isPublicModelApplicationReviewRequest,
 } from "./public-model-application-review.js";
+import { handleModelOnboardingControl, isModelOnboardingControlRequest } from "./model-onboarding-phase-a-control.js";
 import { createCredentialBoundAdminSession, getCredentialBoundAdminLoginCredential, readCredentialBoundAdminActor, readCredentialBoundAdminLoginReason } from "./credential-bound-admin-session.js";
 import { activateMmsPartner, authenticateMmsPartner, recoverMmsPartner } from "./mms-partner-auth-store.js";
 import { PAYMENT_ISSUER_DIAGNOSTIC_PATH, handlePaymentIssuerDiagnostic } from "./payment-issuer-diagnostic.js";
@@ -139,6 +141,7 @@ const ALLOWED_NEXT_PATHS = [
   "/internal/admin/membership-access",
   "/internal/admin/model-applications",
   "/internal/admin/model-link",
+  "/internal/admin/model-onboarding-control",
   "/internal/admin/mmd-review",
   "/internal/admin/booking-models",
   MMS_PARTNER_PAGE_PATH,
@@ -358,6 +361,10 @@ export default {
       return handlePublicModelApplicationReviewRequest(request, env, strictGate.actor);
     }
 
+    if (isModelOnboardingControlRequest(path, method)) {
+      return handleModelOnboardingControl(request, env, strictGate.actor);
+    }
+
     if (paymentReviewRequest) {
       return handlePaymentReviewRequest(request, env, strictGate.actor);
     }
@@ -401,7 +408,7 @@ export default {
       // CEO pages are outside isBrowserAdminPath; validate the same signed
       // credential here without widening the shared admin gate or trusting headers.
       const actor = strictGate.actor || await readCredentialBoundAdminActor(request, env);
-      return handleOwnerLinePage(request, env, actor, () => worker.fetch(request, env, ctx));
+      return handleOwnerLinePage(request, env, actor, () => worker.fetch(request, env, ctx), membershipNoticePanel);
     }
     return worker.fetch(request, env, ctx);
   },

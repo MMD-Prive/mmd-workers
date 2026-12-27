@@ -16,7 +16,7 @@ copyFileSync(directory + "staging.mjs", output + "staging.mjs");
 copyFileSync(directory + "release-status.mjs", output + "release-status.mjs");
 // Apply only the shared login UX to the pinned Console. Keep its other pages,
 // auth host allowlist, bindings and fixture runtime on the original source.
-for (const file of ["admin-login-page.js", "credential-bound-admin-session.js"]) {
+for (const file of ["admin-login-page.js", "admin-login-2027-assets.js", "credential-bound-admin-session.js"]) {
   copyFileSync(directory + "../admin-worker/src/" + file, output + "admin-worker/src/" + file);
 }
 

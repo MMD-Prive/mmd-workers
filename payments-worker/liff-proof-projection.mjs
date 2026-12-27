@@ -1,4 +1,5 @@
 import { formulaValue } from './lib/payment-primitives.js';
+import { liffPaidPackage } from '../shared/liff-signup-package.mjs';
 
 const clean = value => String(value ?? '').trim();
 const code = value => clean(value).toLowerCase();
@@ -40,7 +41,8 @@ export async function syncLiffProofProjection(env, proof) {
     const renewal = rows[0];
     const rf = renewal.fields || {};
     if (['blocked', 'cancelled', 'revoked', 'suspended'].includes(code(rf.renewal_flow_status))) throw Error('liff_projection_session_blocked');
-    if (!clean(rf.requested_package) || code(rf.requested_package) !== code(pf['Package Code'])) throw Error('liff_projection_package_mismatch');
+    const packageCode = code(liffPaidPackage(rf));
+    if (!packageCode || packageCode !== code(pf['Package Code'])) throw Error('liff_projection_package_mismatch');
     const amount = Number(pf.Amount);
     if (!(amount > 0) || Number(fields.amount_thb) !== amount || Number(rf.renewal_amount_thb) !== amount) throw Error('liff_projection_amount_mismatch');
     const linkedPayments = ids(fields.payment);

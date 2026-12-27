@@ -48,8 +48,9 @@ const privateSignup = applyKenjiNextAction({
   intent: "private_membership_signup",
 }, { continuity: {} });
 assert.equal(privateSignup.cta_type, "open_action_route");
-assert.equal(privateSignup.cta_route, "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup");
+assert.equal(privateSignup.cta_route, "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private");
 assert.match(privateSignup.text, /Private Membership/);
+assert.deepEqual(privateSignup.text.match(/https?:\/\/\S+/g), [privateSignup.cta_route]);
 assert.equal(signup.cta_appended, false);
 
 const renewal = applyKenjiNextAction({

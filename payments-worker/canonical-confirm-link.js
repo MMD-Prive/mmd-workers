@@ -1,3 +1,6 @@
+import { publicMinimumError } from '../shared/create-job-public-minimums.js';
+import { CURATED_DEPOSIT_POLICY, validateCuratedPaymentTerms } from "../shared/curated-payment-terms.mjs";
+import { validateModelWorkLane, modelWorkLaneForWrite } from "../shared/model-work-lane.mjs";
 import {
   createConfirmTokenRecord,
   getConfirmTokenTtlSeconds,
@@ -25,6 +28,7 @@ const SESSION_FIELDS = Object.freeze({
   paymentStatus: "fldTY5lE6m0kQf72n",
   clientName: "fldMvnQ0BzDfHUYjT",
   modelName: "flddVz6eoWRHrzIQr",
+  modelWorkLane: "fldzYGziqLqTQaoaK",
   jobType: "fldjK3U9bghnj7xUe",
   jobDate: "fldpnqoIsUMfN7y3c",
   startTime: "fldBeG0FkWwa8kgnp",
@@ -105,11 +109,14 @@ export async function handleCanonicalConfirmLink(request, env) {
       if (existing?.id) return executeDoubleMomentMutation(env, existing.fields || {}, body.session_id, request, "manual");
     }
 
+    const minimumError = publicMinimumError(body);
+    if (minimumError) return json(request, env, { ok: false, error: minimumError, creation_outcome: "not_created" }, 422);
     const sessionId = text(body.session_id || makeId("sess"), 180);
     const held = body.operational_status === "pending_client_link";
     const paymentRef = held ? null : text(body.payment_ref || makeId("pay"), 180);
     const clientName = requiredText(body.client_name, "client_name", 240);
     const modelName = requiredText(body.model_name, "model_name", 240);
+    const modelWorkLane = validateModelWorkLane(body.model_work_lane);
     const jobType = requiredText(body.job_type, "job_type", 180);
     const jobDate = canonicalDate(body.job_date, "job_date");
     const startRaw = requiredText(body.start_time, "start_time", 80);
@@ -159,14 +166,22 @@ export async function handleCanonicalConfirmLink(request, env) {
     if (components && components.service_amount_thb !== serviceAmountThb) {
       throw httpError(400, "service_amount_component_mismatch");
     }
-    const privateModelDeposit = !components && paymentStage === "deposit" && body.deposit_policy === "private_model_v1";
+    const curatedTerms = body.deposit_policy === CURATED_DEPOSIT_POLICY
+      ? validateCuratedPaymentTerms(body.curated_payment_terms, serviceAmountThb) : null;
+    if (curatedTerms && (components || held || body.public_job?.schema_version !== "mmd_public_job_v2" ||
+        paymentStage !== (curatedTerms.deposit_amount_thb ? "deposit" : "full"))) {
+      throw httpError(400, "curated_payment_terms_scope_invalid");
+    }
+    const privateModelDeposit = !components && paymentStage === "deposit" && ["private_model_v1", "private_model_v2"].includes(body.deposit_policy);
     const requestedPrivatePercent = privateModelDeposit ? Number(body.deposit_percent ?? 30) : null;
     if (privateModelDeposit && (!Number.isInteger(requestedPrivatePercent) || requestedPrivatePercent < 20 || requestedPrivatePercent > 40 || requestedPrivatePercent % 5 !== 0)) {
       throw httpError(400, "invalid_private_model_deposit_percent");
     }
     const publicModelDeposit = !components && paymentStage === "deposit" && body.deposit_policy === "public_model_v1";
-    const depositBasisThb = privateModelDeposit || publicModelDeposit ? serviceAmountThb + discountThb : serviceAmountThb;
-    const minimumDepositThb = Math.min(serviceAmountThb, privateModelDeposit ? Math.ceil(depositBasisThb * 20 / 100 / 500) * 500 : Math.ceil((publicModelDeposit ? depositBasisThb * 20 : serviceAmountThb * CUSTOMER_DEPOSIT_PERCENT) / 100));
+    // private_model_v2 is calculated after the discount; v1 links keep the basis they were agreed on.
+    const privateAfterDiscount = privateModelDeposit && body.deposit_policy === "private_model_v2";
+    const depositBasisThb = (privateModelDeposit && !privateAfterDiscount) || publicModelDeposit ? serviceAmountThb + discountThb : serviceAmountThb;
+    const minimumDepositThb = curatedTerms ? curatedTerms.deposit_amount_thb : Math.min(serviceAmountThb, privateModelDeposit ? Math.ceil(depositBasisThb * 20 / 100 / 500) * 500 : Math.ceil((publicModelDeposit ? depositBasisThb * 20 : serviceAmountThb * CUSTOMER_DEPOSIT_PERCENT) / 100));
     let selectedDepositThb = minimumDepositThb;
     if (paymentStage === "deposit") {
       if (body.deposit_percent != null) {
@@ -179,6 +194,7 @@ export async function handleCanonicalConfirmLink(request, env) {
           if (!components) selectedDepositThb = Math.max(minimumDepositThb, selectedDepositThb);
         }
       }
+      if (curatedTerms && body.deposit_amount_thb !== curatedTerms.deposit_amount_thb) throw httpError(400, "curated_deposit_amount_mismatch");
       if (body.deposit_amount_thb != null) {
         selectedDepositThb = positiveNumber(body.deposit_amount_thb, "deposit_amount_thb");
       }
@@ -209,8 +225,8 @@ export async function handleCanonicalConfirmLink(request, env) {
           ...(discountReason ? { discount_reason: discountReason } : {}),
           net_price_thb: jobTotalThb,
           deposit_basis_thb: depositBasisThb,
-          ...(privateModelDeposit ? { deposit_policy: "private_model_v1", deposit_requested_percent: requestedPrivatePercent } : publicModelDeposit ? { deposit_policy: "public_model_v1", deposit_requested_percent: 20 } : {}),
-          deposit_minimum_percent: privateModelDeposit || publicModelDeposit ? 20 : CUSTOMER_DEPOSIT_PERCENT,
+          ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, balance_due_when: curatedTerms.balance_due_when } : privateModelDeposit ? { deposit_policy: body.deposit_policy, deposit_requested_percent: requestedPrivatePercent } : publicModelDeposit ? { deposit_policy: "public_model_v1", deposit_requested_percent: 20 } : {}),
+          deposit_minimum_percent: curatedTerms ? null : privateModelDeposit || publicModelDeposit ? 20 : CUSTOMER_DEPOSIT_PERCENT,
           deposit_minimum_thb: minimumDepositThb,
           deposit_percent: selectedDepositPercent,
           deposit_due_thb: selectedDepositThb,
@@ -218,15 +234,16 @@ export async function handleCanonicalConfirmLink(request, env) {
           deposit_below_minimum: depositBelowMinimum,
           deposit_shortfall_thb: depositShortfallThb,
           balance_thb: selectedBalanceThb,
-          deposit_round_step_thb: privateModelDeposit ? 500 : CUSTOMER_DEPOSIT_ROUND_STEP_THB,
-          deposit_rounding: privateModelDeposit ? "ceil_to_500_baht" : "ceil_to_baht",
+          deposit_round_step_thb: curatedTerms ? null : privateModelDeposit ? 500 : CUSTOMER_DEPOSIT_ROUND_STEP_THB,
+          deposit_rounding: curatedTerms ? null : privateModelDeposit ? "ceil_to_500_baht" : "ceil_to_baht",
         }
-      : discountMode === "none" ? null : {
+      : discountMode === "none" && !curatedTerms ? null : {
           full_price_thb: originalAmountThb, discount_mode: discountMode,
           discount_percent: discountPercent, discount_basis_thb: discountBasis,
           discount_rounding: discountRounding, discount_thb: discountMode === "none" ? 0 : discountThb,
           ...(discountKind ? { discount_kind: discountKind } : {}),
           ...(discountReason ? { discount_reason: discountReason } : {}),
+          ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, balance_due_when: curatedTerms.balance_due_when } : {}),
           net_price_thb: jobTotalThb, deposit_due_thb: 0, deposit_received_thb: 0, balance_thb: jobTotalThb,
         };
     const holdMarker = held
@@ -283,6 +300,7 @@ export async function handleCanonicalConfirmLink(request, env) {
       [SESSION_FIELDS.modelTravelFeeThb]: modelTravelFeeThb,
       [SESSION_FIELDS.clientName]: clientName,
       [SESSION_FIELDS.modelName]: modelName,
+      [field(env.AT_SESSIONS__MODEL_WORK_LANE, SESSION_FIELDS.modelWorkLane)]: modelWorkLane,
       [SESSION_FIELDS.jobType]: jobType,
       [SESSION_FIELDS.jobDate]: jobDate,
       [SESSION_FIELDS.startTime]: startAt,
@@ -354,7 +372,7 @@ export async function handleCanonicalConfirmLink(request, env) {
 
     try {
       await telegramSend(env, [
-        "💳 <b>PAYMENT INTENT CREATED</b>",
+        curatedTerms?.deposit_amount_thb === 0 ? "🗓️ <b>CURATED · ชำระเมื่อจบงาน</b>" : "💳 <b>PAYMENT INTENT CREATED</b>",
         `Session: <code>${escapeHtml(sessionId)}</code>`,
         `Payment Ref: <code>${escapeHtml(paymentRef)}</code>`,
         `Client: <b>${escapeHtml(clientName)}</b>`,
@@ -407,6 +425,18 @@ function paymentsTable(env) {
 
 async function upsertRecord(env, { table, lookupFieldName, lookupValue, fields }) {
   const existing = await findOne(env, table, lookupFieldName, lookupValue);
+  if (table === sessionsTable(env)) {
+    const laneField = field(env.AT_SESSIONS__MODEL_WORK_LANE, SESSION_FIELDS.modelWorkLane);
+    if (existing?.id) {
+      const current = existing.fields?.[laneField] ?? existing.fields?.model_work_lane;
+      const lane = modelWorkLaneForWrite(fields[laneField], current);
+      if (lane === undefined) delete fields[laneField];
+      else fields[laneField] = lane;
+    } else if (fields[laneField] === undefined) {
+      // Preserve old callers without classifying them as Public by default.
+      fields[laneField] = "needs_review";
+    }
+  }
   if (existing?.id) {
     let discountLane;
     if (table === sessionsTable(env)) {
@@ -550,7 +580,12 @@ function normalizeStage(value) {
 // Reserve space for complete machine snapshots before truncating operator text.
 function boundedSessionNote(note, holdMarker, pricing) {
   const limit = 4000;
-  const existingPricing = parseMarkedJson(note.slice(0, limit), "SIGIL Pricing v1");
+  const isCurated = pricing?.deposit_policy === CURATED_DEPOSIT_POLICY;
+  note = note.split("\n").filter(line => {
+    if (!line.trimStart().startsWith("[SIGIL Pricing v1]")) return true;
+    return !isCurated && parseMarkedJson(line, "SIGIL Pricing v1")?.deposit_policy !== CURATED_DEPOSIT_POLICY;
+  }).join("\n");
+  const existingPricing = isCurated ? null : parseMarkedJson(note.slice(0, limit), "SIGIL Pricing v1");
   const snapshot = existingPricing ?? pricing;
   const pricingMarker = snapshot ? `[SIGIL Pricing v1] ${JSON.stringify(snapshot)}` : "";
   const completeNote = [holdMarker, note, existingPricing ? "" : pricingMarker].filter(Boolean).join("\n");

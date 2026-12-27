@@ -9,7 +9,7 @@ const ID = /^U[0-9a-f]{32}$/i;
 const SUBJECT = /^[0-9a-f]{24}$/;
 const EVENT_KEY = /^[0-9a-f]{64}$/;
 const TOKEN = /^[0-9a-f]{32}$/;
-const PRIORITY = new Set(["potential", "black_card", "svip"]);
+const PRIORITY = new Set(["potential", "black_card", "svip", "adult_review"]);
 const FOLLOWUP_COPY = new Map([
   ["booking_details:per_review", "ขอทราบพื้นที่หรือจุดนัดที่สะดวกเพิ่มอีกนิดครับ เปอร์จะได้ตรวจรายละเอียดกับคิว"],
   ["location_details:per_review", "ขอทราบวันกับช่วงเวลาที่สะดวกด้วยครับ เปอร์จะได้ตรวจคู่กับสถานที่ที่ส่งมา"],
@@ -93,24 +93,28 @@ export async function queueKenjiPerCase(env, event, turn, decision = {}, knownTr
     return;
   }
 
-  const [truth, identity] = await Promise.all([
-    knownTruth?.ok === true ? knownTruth : resolveKenjiLineLiveTruth({ env, event, intent: "membership_status" }),
-    resolveKenjiLineClientIdentity({ env, event }),
-  ]);
-  const member = truth?.membership;
-  const level = truth?.ok === true && truth.authority === KENJI_LIVE_TRUTH_AUTHORITY && truth.identity_status === "resolved" &&
-    identity.status !== "ambiguous" && member?.member_blocked !== true && ["active", "expiring_soon", "grace"].includes(member?.lifecycle)
-    ? member.level : "";
-  const priority = level === "svip" ? "svip" : ["vip", "black_card"].includes(level) ? "black_card"
-    : identity.resolved === true && identity.imported_potential === true ? "potential" : "";
-  if (!priority && decision.handoff_required !== true) return;
+  const urgent = decision.reply_source === "per_voice_adult_review";
+  let priority = "adult_review";
+  if (!urgent) {
+    const [truth, identity] = await Promise.all([
+      knownTruth?.ok === true ? knownTruth : resolveKenjiLineLiveTruth({ env, event, intent: "membership_status" }),
+      resolveKenjiLineClientIdentity({ env, event }),
+    ]);
+    const member = truth?.membership;
+    const level = truth?.ok === true && truth.authority === KENJI_LIVE_TRUTH_AUTHORITY && truth.identity_status === "resolved" &&
+      identity.status !== "ambiguous" && member?.member_blocked !== true && ["active", "expiring_soon", "grace"].includes(member?.lifecycle)
+      ? member.level : "";
+    priority = level === "svip" ? "svip" : ["vip", "black_card"].includes(level) ? "black_card"
+      : identity.resolved === true && identity.imported_potential === true ? "potential" : "";
+    if (!priority && decision.handoff_required !== true) return;
+  }
 
-  const delayed = shouldDelayKenjiPerReply(decision) && !restrictedReplyCategories(env);
+  const delayed = !urgent && shouldDelayKenjiPerReply(decision) && !restrictedReplyCategories(env);
   const result = await callCase(env, turn.subject, {
     action: "reserve", key: turn.key, priority, ...(delayed ? { user: event.source.userId, reason: decision.handoff_reason } : {}),
   });
   if (!result.reserved || !TOKEN.test(result.token)) return;
-  const label = { potential: "Potential", black_card: "VIP / Black Card", svip: "SVIP" }[priority] || "รอเปอร์ตรวจ";
+  const label = { potential: "Potential", black_card: "VIP / Black Card", svip: "SVIP", adult_review: "18+ · ให้เปอร์ตรวจทันที" }[priority] || "รอเปอร์ตรวจ";
   const callback = action => ["kpc", action, turn.subject, result.token].join("|");
   let sent = false;
   try {

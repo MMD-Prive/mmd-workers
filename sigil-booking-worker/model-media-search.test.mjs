@@ -1,3 +1,5 @@
+import { normalizeVisibilityContact, visibilityContactRef } from "../shared/model-visibility.mjs";
+import { handleModelProfileDiscovery, verifiedContactRefs } from "../member-pages-worker/src/model-discovery-viewer.js";
 import { handleLegacyAssetHost } from "./src/legacy-media-retirement.js";
 import { handleModelDiscoverySettings } from "../admin-worker/src/model-customer-discovery-settings.js";
 import { attachDiscoverySession } from "../member-pages-worker/src/booking-discovery-viewer.js";
@@ -7,7 +9,7 @@ import { handleDiscoveryViewer } from "../member-pages-worker/src/booking-discov
 import { customerDiscoveryAllowed, resolveDiscoveryViewer } from "./src/customer-discovery-policy.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { fetchPublicModelMedia, hydrateModelAssetPolicy, isPublicMedia } from "./src/model-image-policy-worker.js";
+import worker, { fetchPublicModelMedia, hydrateModelAssetPolicy, isPublicMedia, publicProfileFields } from "./src/model-image-policy-worker.js";
 import bookingWorker, { buildCustomerDurationOffer, sanitizeModelForBooking } from "./src/index.js";
 import runtimeWorker, { requestedScope } from "./src/runtime-index.js";
 
@@ -341,13 +343,31 @@ function mediaEnv(state = {}) {
     ALLOWED_ORIGINS: "https://mmdbkk.com,https://www.mmdbkk.com,https://sigil-booking.lovable.app,https://mmdprive.webflow.io",
     MMD_MODEL_ASSETS: { get: read, head: read } };
 }
+function mediaConsent(overrides = {}) {
+  return { id: "recMediaConsent001", fields: {
+    fldBPLNmVfbfjsNeN: [modelId], fldY8Jf7H70Tn1S93: "Public One",
+    fld3KMefCywUTNIoQ: "public_model", fldInXMklAz53CiCq: "accepted", fldHk2h9Rf6g5UlZw: "approved",
+    fldEkwim5KmCjA4rg: ["male", "female"], fldz20JiFUK9ubk1c: ["sport_activity"], fldQgqdiVPTMRfawj: ["sport_activity"],
+    fldjo1NpDcB0JXk91: "curated", fldcnCF3KrdAd4cfa: true, fldFm1ouEn5TlyLUo: true,
+    fldFM8T50S1zObdVP: "not_required", fldUMJEUVK3GNmomA: true, fldsD2K6T1UGyggvp: "granted",
+    fld8M8tXWQsDpsouB: "2026-09-22T09:00:00.000Z", fldbI0gUNjwtIUXd2: "mmd-public-promo-consent-v1-20260922",
+    fldB5TqIGAOvF01uj: "mmd_model_authenticated", fld1A7uvWaJIhwjOg: "", ...overrides,
+  } };
+}
 async function withMediaInventory(options, run) {
   const state = { assets: [item(mediaId)], modelFields: { can_work_public: true, status: "active" },
-    storageReads: [], modelReads: 0, registryReads: 0, ...options };
+    applications: [mediaConsent()], applicationReads: 0, storageReads: [], modelReads: 0, registryReads: 0, ...options };
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     assert.ok(!init.method || init.method === "GET", "media reads must never mutate records");
     const url = new URL(input);
+    assert.equal(url.origin, "https://api.airtable.com", "media fixture must not contact external services");
+    if (url.pathname.endsWith("/tblwUa8ySWln8OfaJ")) {
+      state.applicationReads++;
+      assert.ok(init.signal instanceof AbortSignal, "consent authority must be time-bounded");
+      if (state.applicationDown) return new Response(null, { status: 503 });
+      return Response.json(state.applicationPayload || { records: state.applications });
+    }
     if (url.pathname.endsWith("/tblrpQXhHnbTU9RhW")) {
       state.registryReads++;
       return state.registryDown ? new Response(null, { status: 503 }) : Response.json({ records: state.assets });
@@ -362,6 +382,138 @@ async function withMediaInventory(options, run) {
   };
   try { await run(state); } finally { globalThis.fetch = original; }
 }
+
+test("known Profiles media URLs recheck withdrawn consent for GET, HEAD and Range before R2", async () => {
+  await withMediaInventory({ assets: [item(mediaId, { media_type: "profile_photo", asset_role: "profile_main" })],
+    inventory: [{ id: modelId, fields: { working_name: "Public One", can_work_public: true, status: "active" } }],
+  }, async state => {
+    const env = mediaEnv(state), headers = { origin: "https://www.mmdbkk.com" };
+    const search = () => worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&profile=1&customer_gender=male", { headers }), env);
+    const initial = await (await search()).json();
+    assert.equal(initial.items.length, 1);
+    const url = "https://sigil.mmdbkk.com/sigil/api/models/media/" + initial.items[0].approved_media[0].media_id;
+    const variants = [["GET", {}, 200], ["HEAD", {}, 200], ["GET", { range: "bytes=0-9" }, 206]];
+    for (const [method, extra, status] of variants) {
+      const response = await worker.fetch(new Request(url, { method, headers: { ...headers, ...extra } }), env);
+      assert.equal(response.status, status);
+      await response.arrayBuffer();
+    }
+    assert.equal(state.storageReads.length, 3);
+    Object.assign(state.applications[0].fields, { fldsD2K6T1UGyggvp: "revoked", fld1A7uvWaJIhwjOg: "2026-12-14T12:00:00Z", fldUMJEUVK3GNmomA: false });
+    assert.deepEqual((await (await search()).json()).items, []);
+    const reads = state.applicationReads;
+    for (const [method, extra] of variants) {
+      const response = await worker.fetch(new Request(url, { method, headers: { ...headers, ...extra } }), env);
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      assert.equal(response.headers.get("access-control-allow-origin"), headers.origin);
+      assert.equal(response.headers.get("content-range"), null);
+      assert.equal(response.headers.get("location"), null);
+      if (method === "HEAD") assert.equal((await response.arrayBuffer()).byteLength, 0);
+      else assert.deepEqual(await response.json(), { ok: false, error: "media_not_found" });
+    }
+    assert.equal(state.applicationReads, reads + 3, "each known URL request rechecks current consent");
+    assert.equal(state.storageReads.length, 3, "withdrawal blocks every storage read");
+  });
+});
+
+test("direct media fails closed for missing, stale, mismatched or malformed consent authority", async () => {
+  const stalePayload = JSON.stringify({ mmd_nonmember_profile_image_consent: true,
+    mmd_nonmember_promo_roles: ["sport_activity"], mmd_public_promo_consent_version: "mmd-public-promo-consent-v1-20260922" });
+  const cases = [
+    ["missing application", { applications: [] }],
+    ["missing canonical link cannot use matching name", { applications: [mediaConsent({ fldBPLNmVfbfjsNeN: [] })] }],
+    ["different canonical Model", { applications: [mediaConsent({ fldBPLNmVfbfjsNeN: [secondModelId] })] }],
+    ["ambiguous canonical Model", { applications: [mediaConsent({ fldBPLNmVfbfjsNeN: [modelId, secondModelId] })] }],
+    ["unreviewed application", { applications: [mediaConsent({ fldInXMklAz53CiCq: "pending" })] }],
+    ["disjoint approved and consented roles", { applications: [mediaConsent({ fldQgqdiVPTMRfawj: ["everyday_companion"] })] }],
+    ["old consent version", { applications: [mediaConsent({ fldbI0gUNjwtIUXd2: "retired-version" })] }],
+    ["malformed timestamp", { applications: [mediaConsent({ fld8M8tXWQsDpsouB: "not-a-timestamp" })] }],
+    ["unknown consent source", { applications: [mediaConsent({ fldB5TqIGAOvF01uj: "legacy-import" })] }],
+    ["old payload cannot override withdrawal", { applications: [mediaConsent({ fldJ9ldETtMF2Qbqf: stalePayload,
+      fldsD2K6T1UGyggvp: "revoked", fld1A7uvWaJIhwjOg: "2026-12-14T12:00:00Z", fldUMJEUVK3GNmomA: false })] }],
+    ["consent source unavailable", { applicationDown: true }],
+    ["malformed consent inventory", { applicationPayload: { records: "invalid" } }],
+  ];
+  for (const [name, options] of cases) await withMediaInventory(options, async state => {
+    const response = await worker.fetch(mediaRequest(), mediaEnv(state));
+    assert.equal(response.status, 404, name);
+    assert.deepEqual(await response.json(), { ok: false, error: "media_not_found" }, name);
+    assert.equal(state.storageReads.length, 0, name);
+  });
+});
+
+function mediaViewerService(payload, status = 200) {
+  const state = { payload, status, calls: 0 };
+  return { state, env: {
+    AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES: "s".repeat(32),
+    MEMBER_PAGES_WORKER: { fetch: async request => {
+      state.calls++;
+      const url = new URL(request.url);
+      assert.equal(url.origin + url.pathname, "https://member-pages.internal/__internal/booking/discovery-viewer");
+      assert.equal(url.searchParams.get("context"), "identity");
+      assert.equal(url.searchParams.get("tiers"), "1");
+      assert.equal(request.headers.get("x-mmd-booking-service-secret"), "s".repeat(32));
+      assert.equal(request.headers.get("cookie"), "__Host-mmd_liff_session=opaque");
+      assert.equal(request.headers.get("authorization"), null);
+      assert.equal(request.headers.get("x-member-ref"), null);
+      return Response.json(state.payload, { status: state.status });
+    } },
+  } };
+}
+
+test("media consent exception rejects client membership claims and verified identity without active membership", async () => {
+  await withMediaInventory({ applications: [] }, async state => {
+    const service = mediaViewerService({ ok: true, identity_binding_verified: true, memberRef: allowedViewerRef, tiers: ["public_member"] });
+    const forged = new Request(mediaRequest().url + "?member_ref=" + allowedViewerRef + "&tiers=public_member&membership_status=active", {
+      headers: { "x-member-ref": allowedViewerRef, "x-member-active": "true", authorization: "Bearer forged" },
+    });
+    assert.equal((await worker.fetch(forged, { ...mediaEnv(state), ...service.env })).status, 404);
+    assert.equal(service.state.calls, 0);
+    const identity = { ok: true, identity_binding_verified: true, memberRef: allowedViewerRef };
+    for (const [payload, status] of [
+      [identity, 200], [ { ...identity, tiers: [], membership_status: "active" }, 200],
+      [{ ...identity, tiers: ["unrecognized"] }, 200], [{ ...identity, identity_binding_verified: false, tiers: ["public_member"] }, 200],
+      [{ ...identity, memberRef: "recNotVerified", tiers: ["public_member"] }, 200], [{ ok: false }, 503],
+    ]) {
+      service.state.payload = payload; service.state.status = status;
+      const response = await worker.fetch(mediaRequest({ cookie: "__Host-mmd_liff_session=opaque; unrelated=not-forwarded" }), { ...mediaEnv(state), ...service.env });
+      assert.equal(response.status, 404);
+    }
+    assert.equal(service.state.calls, 6);
+    assert.equal(state.storageReads.length, 0);
+  });
+});
+
+test("verified public member media access preserves current Model and registry restrictions", async () => {
+  await withMediaInventory({ applications: [] }, async state => {
+    const identity = { ok: true, identity_binding_verified: true, memberRef: allowedViewerRef };
+    const service = mediaViewerService({ ...identity, tiers: ["public_member"] });
+    const env = { ...mediaEnv(state), ...service.env };
+    const headers = { cookie: "__Host-mmd_liff_session=opaque" };
+    for (const [method, extra, status] of [["GET", {}, 200], ["HEAD", {}, 200], ["GET", { range: "bytes=0-9" }, 206]]) {
+      const response = await worker.fetch(mediaRequest({ ...headers, ...extra }, method), env);
+      assert.equal(response.status, status);
+      await response.arrayBuffer();
+    }
+    assert.equal(service.state.calls, 3);
+    assert.equal(state.storageReads.length, 3);
+    assert.equal(state.applicationReads, 0, "verified member uses the existing member view rather than nonmember promotion consent");
+    state.modelFields.customer_discovery_policy_json = JSON.stringify({ schema_version: "model_customer_discovery_v1",
+      require_verified_customer: true, blocked_member_refs: [allowedViewerRef] });
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404);
+    delete state.modelFields.customer_discovery_policy_json;
+    state.assets[0].fields.review_status = "revoked";
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404);
+    state.assets[0].fields.review_status = "approved";
+    state.modelFields.status = "hidden";
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404);
+    state.modelFields.status = "active";
+    service.state.payload = { ...identity, tiers: [] };
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404, "current membership loss removes the exception");
+    assert.equal(state.storageReads.length, 3);
+  });
+});
 
 test("booking intake stores approved MMD media registry provenance and fails closed on unknown sources", async () => {
   const originalFetch = globalThis.fetch;
@@ -380,7 +532,7 @@ test("booking intake stores approved MMD media registry provenance and fails clo
       const response = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ booking_ref: `test_${source}`, selected_model_id: modelId, model_asset_source: source, suppress_telegram_notify: true }),
+        body: JSON.stringify({ booking_ref: `test_${source}`, budget_thb: 4000, selected_model_id: modelId, model_asset_source: source, suppress_telegram_notify: true }),
       }), { AIRTABLE_API_KEY: "test-key", AIRTABLE_BASE_ID: "test-base" });
       assert.equal(response.status, 200);
       assert.equal((await response.json()).ok, true);
@@ -473,7 +625,146 @@ test("SIGIL Search intake requires budget, strips customer-supplied storage URLs
 });
 
 
-test("Public Model search and intake reject a budget below 5,000 THB", async () => {
+test("Public booking intake rejects missing or malformed budgets before any side effects", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    assert.fail("invalid Public budget must not read, write, or notify");
+  });
+  const invalid = [
+    [{}, "budget_required"],
+    [{ budget_thb: "" }, "budget_required"],
+    [{ budget_thb: "   " }, "budget_required"],
+    [{ budget_thb: null }, "budget_required"],
+    [{ budget_thb: 0 }, "public_budget_below_minimum"],
+    [{ budget_thb: 3999 }, "public_budget_below_minimum"],
+    [{ budget_thb: -4000 }, "public_budget_below_minimum"],
+    [{ budget_thb: "-4000" }, "public_budget_invalid"],
+    [{ budget_thb: 4000.5 }, "public_budget_invalid"],
+    [{ budget_thb: "4000.50" }, "public_budget_invalid"],
+    [{ budget_thb: "4000abc" }, "public_budget_invalid"],
+    [{ budget_thb: "4e3" }, "public_budget_invalid"],
+    [{ budget_thb: "40,00" }, "public_budget_invalid"],
+    [{ budget_thb: "4,,000" }, "public_budget_invalid"],
+    [{ budget_thb: Number.MAX_SAFE_INTEGER + 1 }, "public_budget_invalid"],
+    [{ budget_thb: {} }, "public_budget_invalid"],
+    [{ budget_thb: { toString: null } }, "public_budget_invalid"],
+    [{ budget_thb: [4000] }, "public_budget_invalid"],
+    [{ budget_thb: true }, "public_budget_invalid"],
+    [{ budget_thb: false }, "public_budget_invalid"],
+    [{ budget: "4000abc" }, "public_budget_invalid"],
+    [{ budget_max_thb: { toString: "4000" } }, "public_budget_invalid"],
+    [{ budget_band: { toString: "4000_10000" } }, "public_budget_invalid"],
+    [{ budget_thb: 4000, budget_band: { toString: null } }, "public_budget_invalid"],
+    [{ budget_band: true }, "public_budget_invalid"],
+    [{ budget_band: "unknown" }, "public_budget_invalid"],
+    [{ budget_band: "under_10000" }, "public_budget_below_minimum"],
+    [{ budget_thb: 0, budget: 4000 }, "public_budget_below_minimum"],
+    [{ budget_thb: "4000abc", budget_band: "4000_10000" }, "public_budget_invalid"],
+    [{ budget_thb: 4000, budget: 5000 }, "public_budget_invalid"],
+    [{ resolver_payload_json: { filters: { budget_thb: 4000 } }, budget_thb: "" }, "budget_required"],
+    [{ resolver_payload_json: { filters: { budget_thb: { toString: null } } } }, "public_budget_invalid"],
+  ];
+  for (const [input, expected] of invalid) {
+    const response = await bookingWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ lane: "public", model_scope: "public", search_mode: "booking", ...input }),
+    }), { AIRTABLE_API_KEY: "fixture-only", AIRTABLE_BASE_ID: "appBudgetFixture" });
+    assert.equal(response.status, 422, JSON.stringify(input));
+    assert.equal((await response.json()).error, expected, JSON.stringify(input));
+  }
+  assert.equal(calls, 0);
+});
+
+test("Public intake preserves exact whole-baht aliases, legacy bands and filter precedence", async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin, "https://api.airtable.com", "fixture cannot contact external services");
+    assert.equal(url.pathname, "/v0/appBudgetFixture/BudgetFixtures");
+    if ((init.method || "GET") === "GET") return Response.json({ records: [] });
+    assert.equal(init.method, "POST");
+    const fields = JSON.parse(init.body).fields;
+    writes.push(fields);
+    return Response.json({ id: "recBudgetFixture01", fields });
+  });
+  const cases = [
+    ...[4000, 4499, 4999, 5000].map(amount => [{ budget_thb: amount }, 0, amount]),
+    [{ budget_thb: "4000" }, 0, 4000],
+    [{ budget: " 4,000 " }, 0, 4000],
+    [{ budget_max_thb: "4,000.00" }, 0, 4000],
+    [{ budget_thb: "", budget: 4000 }, 0, 4000],
+    [{ budget_thb: null, budget_max_thb: "4000" }, 0, 4000],
+    [{ budget_thb: "4000", budget: 4000, budget_max_thb: "4,000" }, 0, 4000],
+    [{ budget_thb: "4000.00", budget_band: "custom" }, 0, 4000],
+    [{ budget_thb: "", budget_band: "3500_10000" }, 3500, 10000],
+    ...["4000_10000", "4_10", "4k_10k"].map(band => [{ budget_thb: "", budget_band: band }, 4000, 10000]),
+    ...["5000_10000", "5_10", "5k_10k", "4500_10000", "4_5_10", "4_5k_10k"]
+      .map(band => [{ budget_thb: "", budget_band: band }, 5000, 10000]),
+    [{ budget_thb: null, budget_band: "10000_20000" }, 10000, 20000],
+    [{ budget_band: "30000_plus" }, 30000, null],
+    [{ resolver_payload_json: { filters: { budget_thb: "4000" } } }, 0, 4000],
+    [{ resolver_payload_json: { filters: { budget_thb: "3499" } }, budget_thb: 5000 }, 0, 5000],
+    [{ resolver_payload_json: { filters: { budget_thb: "", budget_band: "4500_10000" } },
+       budget_thb: "", budget_band: "4500_10000" }, 5000, 10000],
+  ];
+  for (const [input, min, max] of cases) {
+    const before = writes.length;
+    const response = await bookingWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        booking_ref: "book_budget_fixture_" + before, lane: "public", model_scope: "public",
+        search_mode: "booking", request_status: "confirmed", suppress_telegram_notify: true, ...input,
+      }),
+    }), { AIRTABLE_API_KEY: "fixture-only", AIRTABLE_BASE_ID: "appBudgetFixture",
+      AIRTABLE_TABLE_BOOKING_REQUESTS_ID: "BudgetFixtures" });
+    assert.equal(response.status, 200, JSON.stringify(input));
+    const data = await response.json();
+    assert.equal(data.request_status, "request_pending_admin_review");
+    assert.equal(data.telegram_notify.skipped, true);
+    assert.equal(writes.length, before + 1);
+    assert.equal(writes[before]["Request Status"], "draft");
+    const budget = JSON.parse(writes[before].resolver_payload_json).customer_search.budget;
+    assert.equal(budget.provided, true);
+    assert.equal(budget.min_thb, min);
+    assert.equal(budget.max_thb, max);
+  }
+});
+
+test("required Public intake budget does not alter optional Profiles search or Private parsing", async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin, "https://api.airtable.com");
+    assert.ok(url.pathname.startsWith("/v0/appBudgetFixture/"));
+    if ((init.method || "GET") === "GET") return Response.json({ records: [] });
+    assert.equal(init.method, "POST");
+    assert.equal(url.pathname, "/v0/appBudgetFixture/BudgetFixtures");
+    const fields = JSON.parse(init.body).fields;
+    writes.push(fields);
+    return Response.json({ id: "recBudgetFixture01", fields });
+  });
+  const env = { AIRTABLE_API_KEY: "fixture-only", AIRTABLE_BASE_ID: "appBudgetFixture",
+    AIRTABLE_TABLE_BOOKING_REQUESTS_ID: "BudgetFixtures", AIRTABLE_TABLE_MODELS_ID: "Models",
+    AIRTABLE_TABLE_MODEL_OFFER_RULES_ID: "Rules" };
+  const search = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&profile=1"), env);
+  assert.equal(search.status, 200);
+  assert.equal((await search.json()).ok, true);
+  assert.equal(writes.length, 0);
+  for (const input of [{}, { budget_thb: "4000abc" }]) {
+    const response = await bookingWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ lane: "private", model_scope: "private", search_mode: "booking",
+        suppress_telegram_notify: true, ...input }),
+    }), env);
+    assert.equal(response.status, 200);
+  }
+  assert.equal(writes.length, 2);
+  assert.equal(JSON.parse(writes[0].resolver_payload_json).customer_search.budget.provided, false);
+  assert.equal(JSON.parse(writes[1].resolver_payload_json).customer_search.budget.max_thb, 4000);
+});
+
+test("Public Model search and intake enforce the 4,000 THB budget floor", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCount = 0;
   globalThis.fetch = async () => {
@@ -481,7 +772,7 @@ test("Public Model search and intake reject a budget below 5,000 THB", async () 
     return Response.json({ records: [] });
   };
   try {
-    const searchResponse = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&search_mode=search&budget_thb=4499"), {
+    const searchResponse = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&search_mode=search&budget_thb=3499"), {
       AIRTABLE_API_KEY: "test-key",
       AIRTABLE_BASE_ID: "test-base",
     });
@@ -495,12 +786,12 @@ test("Public Model search and intake reject a budget below 5,000 THB", async () 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        booking_ref: "public_budget_4499",
+        booking_ref: "public_budget_3499",
         search_mode: "search",
         lane: "public",
         model_scope: "public",
         customer_lane: "both",
-        budget_thb: 4499,
+        budget_thb: 3999,
         suppress_telegram_notify: true,
       }),
     }), {
@@ -510,6 +801,14 @@ test("Public Model search and intake reject a budget below 5,000 THB", async () 
     assert.equal(intakeResponse.status, 422);
     assert.equal((await intakeResponse.json()).error, "public_budget_below_minimum");
     assert.equal(fetchCount, 0);
+    for (const amount of [4000]) {
+      const accepted = await worker.fetch(new Request(`https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&search_mode=search&budget_thb=${amount}`), {
+        AIRTABLE_API_KEY: "test-key",
+        AIRTABLE_BASE_ID: "test-base",
+      });
+      assert.equal(accepted.status, 200);
+      assert.equal((await accepted.json()).ok, true, `Public search accepts ${amount} THB`);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -533,6 +832,7 @@ test("Public Model intake restores MMD Public Job V2 and rejects PN/VIP semantic
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         booking_ref: "public_forbidden_pn",
+        budget_thb: 4000,
         lane: "public",
         model_scope: "public",
         work_lane: "pn",
@@ -549,6 +849,7 @@ test("Public Model intake restores MMD Public Job V2 and rejects PN/VIP semantic
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         booking_ref: "public_invalid_care",
+        budget_thb: 4000,
         lane: "public",
         model_scope: "public",
         public_job: {
@@ -571,6 +872,7 @@ test("Public Model intake restores MMD Public Job V2 and rejects PN/VIP semantic
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         booking_ref: "public_job_v2_001",
+        budget_thb: 4000,
         lane: "public",
         model_scope: "public",
         job_class: "dining",
@@ -870,6 +1172,75 @@ test("restricted Model discovery denies blocked and anonymous viewers; malformed
   }
 });
 
+test("tier and lifetime earned Points both gate search, Profile lookup and direct media; verified contacts override both", async () => {
+  const email = "hidden@example.test";
+  const emailRef = await visibilityContactRef("email", email);
+  const phoneRef = await visibilityContactRef("phone", normalizeVisibilityContact("phone","081 234 5678"));
+  const fields = { can_work_public:true, status:"active", customer_discovery_policy_json:JSON.stringify({
+    schema_version:"model_customer_discovery_v1", require_verified_customer:false, blocked_member_refs:[],
+    blocked_contacts:[{ kind:"email", ref:emailRef }, { kind:"phone", ref:phoneRef }],
+    customer_tiers:["premium","svip"], minimum_earned_points:500,
+  }) };
+  const clearContacts = { email:[], phone:[] };
+  const viewer = { memberRef:allowedViewerRef, tiers:["premium"], earnedPoints:500, contactRefs:clearContacts };
+  const viewers = [
+    [viewer,true],
+    [{...viewer, tiers:["standard"]},false],
+    [{...viewer, earnedPoints:499},false],
+    [{...viewer, earnedPoints:null},false],
+    [{...viewer, contactRefs:{...clearContacts,email:[emailRef]}},false],
+    [{...viewer, contactRefs:{...clearContacts,phone:[phoneRef]}},false],
+    [{...viewer,contactRefs:{email:[]}},false],
+  ];
+  const serviceFor = evidence => ({
+    AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES:"s".repeat(32),
+    MEMBER_PAGES_WORKER:{ fetch:async request => {
+      const params = new URL(request.url).searchParams;
+      if (params.has("points")) assert.deepEqual([...params.keys()],["context","tiers","points","contacts"]);
+      return Response.json({ok:true,identity_binding_verified:true,...evidence});
+    }},
+  });
+  const cookie = "__Host-mmd_liff_session=opaque";
+  await withFilterInventory([filterModel(modelId,fields)],async () => {
+    for (const [evidence,allowed] of viewers) {
+      const request = new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&profile=1&earnedPoints=9999", {headers:{cookie}});
+      const response = await bookingWorker.fetch(request,{...filterEnv,...serviceFor(evidence)});
+      const body = await response.json();
+      assert.equal(body.items.length,Number(allowed));
+      assert.doesNotMatch(JSON.stringify(body), /contactRefs|earnedPoints|blocked_contacts/);
+    }
+  });
+  await withMediaInventory({modelFields:fields},async state => {
+    for (const [evidence,allowed] of viewers) {
+      const response = await worker.fetch(mediaRequest({cookie}),{...mediaEnv(state),...serviceFor(evidence)});
+      assert.equal(response.status,allowed ? 200 : 404);
+    }
+    assert.equal(state.storageReads.length,1);
+  });
+  assert.deepEqual(await verifiedContactRefs({"Contact Email":" HIDDEN@Example.Test ","Phone Number":"+66 81 234 5678",email_verified:true,phone_verified:true}),
+    {email:[emailRef],phone:[phoneRef]});
+  assert.deepEqual(await verifiedContactRefs({"Contact Email":email,email_verified:false,"Phone Number":"0812345678"}),{email:[]});
+});
+
+test("same-origin Profile lookup forwards only the member session and returns no blocked Profile", async () => {
+  const asset_policy = "approved_media_registry_v1";
+  const request = new Request("https://www.mmdbkk.com/api/member/app/model-profile?model=NOVA-IX", {
+    headers:{cookie:"__Host-mmd_liff_session=fixture; unrelated=not-forwarded"},
+  });
+  let eligible = true;
+  const env = {SIGIL_BOOKING_WORKER:{fetch:async forwarded => {
+    assert.equal(forwarded.headers.get("cookie"),"__Host-mmd_liff_session=fixture");
+    assert.equal(new URL(forwarded.url).searchParams.get("profile"),"1");
+    return Response.json({ok:true,asset_policy,items:eligible ? [{scope:"public",model_key:"nova-ix",display_name:"NOVA"}] : []});
+  }}};
+  assert.equal((await handleModelProfileDiscovery(request,env)).status,200);
+  eligible = false;
+  const hidden = await handleModelProfileDiscovery(request,env);
+  assert.equal(hidden.status,404);
+  assert.deepEqual(await hidden.json(),{ok:false});
+  assert.match(hidden.headers.get("cache-control"),/no-store/);
+});
+
 test("customer claims in query, body or identity headers cannot replace verified session", async () => {
   let calls = 0;
   const service = { fetch: async () => { calls++; throw new Error("must not run"); } };
@@ -1007,14 +1378,14 @@ test("cross-host discovery uses a short-lived scoped alias and preserves the pri
 test("Model block writes verify owned jobs and canonical member linkage; stale concurrent revisions cannot overwrite", async () => {
   globalThis.crypto ||= webcrypto;
   const original = globalThis.fetch;
-  let raw = "", writes = 0;
+  let raw = "", writes = 0, tier = "standard";
   const id = "recModelPrivacy123";
   const env = { AIRTABLE_API_KEY: "synthetic", AIRTABLE_BASE_ID: "base" };
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input);
     if (url.pathname.endsWith("/tblI4B0bI446vp9GX/" + id)) {
       if (init.method === "PATCH") { raw = JSON.parse(init.body).fields.customer_discovery_policy_json; writes++; }
-      return Response.json({ id, fields: { status: "active", customer_discovery_policy_json: raw, discovery_asset_isolation_status: "verified" } });
+      return Response.json({ id, fields: { status: "active", model_tier:tier, customer_discovery_policy_json: raw, discovery_asset_isolation_status: "verified" } });
     }
     if (url.pathname.endsWith("/tblC98mKWbzmPuNzX")) return Response.json({ records: [{ id: "recJobPrivacy", fields: {
       fldrXQAyOMPCvbOaY: [id], fld6P6if0vDZCeV0C: ["recClient123"], fldHsczyzr8axfwUC: "MMD-TEST",
@@ -1034,6 +1405,21 @@ test("Model block writes verify owned jobs and canonical member linkage; stale c
     assert.deepEqual(policy.blocked_member_refs, [await memberDiscoveryRef("MMD-TEST")]);
     const visible = await applyModelDiscoverySettings(env, { model_id: id, read_only: true });
     assert.doesNotMatch(JSON.stringify(await visible.json()), /blocked_member_refs|recClient123|MMD-TEST/);
+    const update = {model_id:id,action:"save_audience",revision:await memberDiscoveryRef(raw),
+      customer_tiers:["premium","svip"],minimum_earned_points:500};
+    assert.equal((await applyModelDiscoverySettings(env,update)).status,403);
+    assert.equal(writes,1);
+    tier = "premium";
+    assert.equal((await applyModelDiscoverySettings(env,update)).status,200);
+    const contact = {model_id:id,action:"block_contact",revision:await memberDiscoveryRef(raw),kind:"email",contact:" HIDDEN@example.test "};
+    assert.equal((await applyModelDiscoverySettings(env,contact)).status,200);
+    assert.doesNotMatch(raw,/hidden@example/i);
+    assert.deepEqual(JSON.parse(raw).customer_tiers,["premium","svip"]);
+    assert.equal(JSON.parse(raw).minimum_earned_points,500);
+    assert.deepEqual(JSON.parse(raw).blocked_member_refs,policy.blocked_member_refs);
+    assert.equal((await applyModelDiscoverySettings(env,{...contact,action:"unblock_contact",revision:await memberDiscoveryRef(raw)})).status,200);
+    assert.deepEqual(JSON.parse(raw).blocked_contacts,[]);
+
   } finally { globalThis.fetch = original; }
 });
 
@@ -1063,4 +1449,95 @@ test("privacy settings reject cross-origin writes and unauthenticated Model acce
   }), {});
   assert.equal(denied.status, 403);
   assert.equal((await handleModelDiscoverySettings(new Request(endpoint), {})).status, 401);
+});
+
+test("women Travel catalog starts empty and reads only approved, consented WMD covers", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const key = `models/${modelId}/travel.webp`;
+  const row = { fields: {
+    media_id: mediaId, Model: [modelId], media_type: "profile_photo", asset_role: "profile_main",
+    r2_bucket: "mmd-wmd-travel-models", private_original_key: key, public_safe: true,
+    review_status: "approved", media_visibility: "public", file_type: "image/webp", file_size_bytes: 3,
+  } };
+  let available = false;
+  let revoked = false;
+  let storageReads = 0;
+  const object = { size: 3, httpMetadata: { contentType: "image/webp" },
+    customMetadata: { media_id: mediaId, model_record_id: modelId, sha256: "a".repeat(64) }, body: "abc" };
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/tblrpQXhHnbTU9RhW")) return Response.json({ records: available ? [row] : [] });
+    if (url.pathname.endsWith("/tblwUa8ySWln8OfaJ")) return Response.json({ records: [{ fields: {
+      fldBPLNmVfbfjsNeN: [modelId],
+      fldbI0gUNjwtIUXd2: "mmd-public-promo-consent-v1-20260922",
+      fldHk2h9Rf6g5UlZw: "approved", fldEkwim5KmCjA4rg: "female",
+      fldInXMklAz53CiCq: "accepted",
+      fldJ9ldETtMF2Qbqf: JSON.stringify({ public_asset_keys: [key] }),
+      fldz20JiFUK9ubk1c: ["everyday_companion"], fldQgqdiVPTMRfawj: ["everyday_companion"],
+      fldjo1NpDcB0JXk91: "curated", fldcnCF3KrdAd4cfa: true, fldFm1ouEn5TlyLUo: true,
+      fldUMJEUVK3GNmomA: true, fldsD2K6T1UGyggvp: "granted",
+      fld8M8tXWQsDpsouB: "2026-10-01T00:00:00Z", fldB5TqIGAOvF01uj: "/apply/public-model",
+      fld1A7uvWaJIhwjOg: revoked ? "2026-10-02T00:00:00Z" : "",
+    } }] });
+    if (url.pathname.endsWith("/" + modelId)) return Response.json({ id: modelId, fields: { working_name: "Travel Sample", can_work_public: true } });
+    throw new Error("unexpected Airtable lookup " + url.pathname);
+  };
+  const env = { AIRTABLE_API_KEY: "test", AIRTABLE_BASE_ID: "test",
+    MMD_WMD_TRAVEL_MODELS: { head: async () => { storageReads++; return object; }, get: async () => { storageReads++; return object; } },
+  };
+  const request = (suffix) => runtimeWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/" + suffix), env, {});
+  assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [] });
+  assert.equal(storageReads, 0);
+  available = true;
+  assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [{ display_name: "Travel Sample", media_id: mediaId }] });
+  assert.equal(await (await request("media/" + mediaId)).text(), "abc");
+  assert.equal((await fetchPublicModelMedia(env, [{ model_id: modelId, scope: "public" }])).get(modelId).primary, null);
+  revoked = true;
+  const beforeRevocationCheck = storageReads;
+  assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [] });
+  assert.equal((await request("media/" + mediaId)).status, 404);
+  assert.equal(storageReads, beforeRevocationCheck);
+});
+
+test("Profile uses published geography, the folder label and canonical PN/VIP", () => {
+  assert.deepEqual(publicProfileFields({
+    folder_name:"NOVA PV",public_province:"Bangkok",public_nationality:"Thai",private_service_level:"vip"
+  }),{folder_display_name:"NOVA PV",province:"Bangkok",nationality:"Thai",work_capabilities:["vip","pn"]});
+  assert.deepEqual(publicProfileFields({
+    folder_name:"Private/NOVA PV",province:"Internal address",nationality:"Unpublished",private_service_level:"pn"
+  }),{work_capabilities:["pn"]});
+});
+
+test("Profile projects only a recognized customer-facing work lane", () => {
+  assert.deepEqual(publicProfileFields({orientation_label:"Straight"}),{customer_lane:"straight"});
+  assert.deepEqual(publicProfileFields({customer_lane:"gay"}),{customer_lane:"gay"});
+  assert.deepEqual(publicProfileFields({customer_lane:"both"}),{customer_lane:"both"});
+  assert.deepEqual(publicProfileFields({orientation:"gay"}),{});
+  assert.deepEqual(publicProfileFields({orientation_label:"not disclosed"}),{});
+});
+
+test("same-origin Profile sends the member session to the search policy and hides a blocked direct Profile", async () => {
+  const model = filterModel("recProfile00000001", {
+    working_name:"Profile Fixture", unique_key:"Profile-FX",can_work_public:true,
+    customer_discovery_policy_json:restrictedDiscovery,
+  });
+  await withFilterInventory([model],async () => {
+    for (const [ref,status] of [[blockedViewerRef,404],[allowedViewerRef,200]]) {
+      const response = await handleModelProfileDiscovery(new Request(
+        "https://www.mmdbkk.com/api/member/app/model-profile?model=profile-fx",
+        {headers:{cookie:"__Host-mmd_liff_session=opaque; unrelated=value"}}
+      ), {SIGIL_BOOKING_WORKER:{fetch:async request => {
+        assert.equal(request.headers.get("cookie"),"__Host-mmd_liff_session=opaque");
+        const env = {...filterEnv,AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES:"s".repeat(32),MEMBER_PAGES_WORKER:verifiedViewerService(ref)};
+        const result = await bookingWorker.fetch(request,env);
+        const payload = await result.json();
+        return Response.json({...payload,asset_policy:"approved_media_registry_v1",
+          items:payload.items.map(item=>({...item,model_key:"profile-fx"}))});
+      }}});
+      assert.equal(response.status,status);
+      assert.match(response.headers.get("cache-control"),/no-store/);
+      if (status === 404) assert.deepEqual(await response.json(),{ok:false});
+    }
+  });
 });

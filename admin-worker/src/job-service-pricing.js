@@ -1,6 +1,6 @@
 import { isPartnerManagedJob } from "./job-create-contract.js";
 import { parseSigilMembershipPaymentComponents } from "../../shared/sigil-membership-payment-components.mjs";
-const OPTIONS = ["mk", "burn", "live", "group"];
+const OPTIONS = ["mk", "burn", "live", "group", "gg", "pk", "other"];
 export const DISCOUNT_KINDS = ["coupon", "discount", "promotion", "special_price"];
 const DISCOUNT_STEP_THB = 500;
 export const SERVICE_PRICING_MARKER = "[MMD SERVICE PRICING v1]";
@@ -30,18 +30,21 @@ function validateDiscount(d, gross, fail) {
   if (d.amount_thb > gross * 0.25 + 1e-6) fail();
   const modelShare = d.mode === "promotion" ? Math.floor(d.amount_thb * 100 / 2) / 100 : 0;
   if (!sameMoney(d.model_share_thb, modelShare) || !sameMoney(d.mmd_share_thb, round2(d.amount_thb - modelShare))) fail();
+  const manualAmount = d.entry_mode === "manual_amount";
+  if (d.entry_mode !== undefined && !manualAmount) fail();
   const reason = typeof d.reason === "string" ? d.reason.trim().slice(0, 200) : "";
   if (d.mode === "promotion" && !reason) fail();
+  if (manualAmount && (d.type !== "amount" || !Number.isSafeInteger(d.amount_thb) ||
+    !DISCOUNT_KINDS.includes(d.kind) || !reason)) fail();
   // Customer-visible discount kind. Only promotion is shared with the model; every other kind is absorbed by MMD.
   let kind;
   if (d.kind !== undefined) {
     if (!DISCOUNT_KINDS.includes(d.kind) || (d.kind === "promotion") !== (d.mode === "promotion")) fail();
-    // Typed Create Job discounts use whole 500 THB steps.
-    if (d.amount_thb % DISCOUNT_STEP_THB !== 0 || d.amount_thb < DISCOUNT_STEP_THB) fail();
+    if (!manualAmount && (d.amount_thb % DISCOUNT_STEP_THB !== 0 || d.amount_thb < DISCOUNT_STEP_THB)) fail();
     kind = d.kind;
   }
   return { mode: d.mode, type: d.type, value: d.value, amount_thb: d.amount_thb, mmd_share_thb: round2(d.amount_thb - modelShare),
-    model_share_thb: modelShare, ...(d.type === "percent" ? { rounding, basis_thb: gross } : {}), ...(kind ? { kind } : {}), ...(reason ? { reason } : {}) };
+    model_share_thb: modelShare, ...(manualAmount ? { entry_mode: "manual_amount" } : {}), ...(d.type === "percent" ? { rounding, basis_thb: gross } : {}), ...(kind ? { kind } : {}), ...(reason ? { reason } : {}) };
 }
 
 function modelAdjustment(amount, standard, adjustment, type, value, reason, fail) {
@@ -91,21 +94,24 @@ export function validateJobServicePricing(body) {
   const partnerManaged = isPartnerManagedJob(body);
   const fail = () => { const error = new Error("Invalid service pricing breakdown or aggregate amounts.");
     error.code = "service_pricing_invalid"; error.status = 400; throw error; };
+  const publicJob = body?.work?.job_visibility === "public" && body.job_visibility === "public";
   const travelFee = body.travel_fee_thb ?? p?.travel_fee_thb ?? 0;
   const modelTravelFee = body.model_travel_fee_thb ?? p?.model_travel_fee_thb ?? 0;
   if (!p || p.version !== 1 || p.currency !== "THB" || !["direct", "platform"].includes(p.settlement_mode)
-    || (!partnerManaged && p.settlement_mode !== body?.private_access?.settlement_mode) || !Array.isArray(p.addons)
+    || (!partnerManaged && p.settlement_mode !== (publicJob ? "direct" : body?.private_access?.settlement_mode)) || !Array.isArray(p.addons)
     || p.addons.length > OPTIONS.length || !money(p.client_base_amount_thb) || p.client_base_amount_thb <= 0) fail();
   if (!money(travelFee) || !money(modelTravelFee)
     || (p.travel_fee_thb !== undefined && !sameMoney(p.travel_fee_thb, travelFee))
     || (p.model_travel_fee_thb !== undefined && !sameMoney(p.model_travel_fee_thb, modelTravelFee))) fail();
-  if (body?.work?.job_visibility !== "private" || !money(body.amount_thb) || body.amount_thb <= 0) fail();
+  if ((!publicJob && body?.work?.job_visibility !== "private") || !money(body.amount_thb) || body.amount_thb <= 0) fail();
   if ((partnerManaged || p.settlement_mode === "platform") && [body.pay_model_thb, body.model_payout_thb,
     body?.model_payout?.amount_thb, body?.payment?.model_payout_thb].some(value => value !== undefined)) fail();
   const requested = body?.work?.service_options ?? [];
   if (!Array.isArray(requested) || new Set(requested).size !== requested.length || requested.some(o => !OPTIONS.includes(o))) fail();
+  if (publicJob && (!requested.length || requested.some(option => !["gg", "pk"].includes(option)))) fail();
   if (new Set(p.addons.map(a => a?.option)).size !== p.addons.length || p.addons.length !== requested.length) fail();
   for (const a of p.addons) {
+    if (a?.option === "other" && (typeof a.label !== "string" || !a.label.trim() || a.label.length > 40 || /[\r\n]/.test(a.label))) fail();
     if (!a || !requested.includes(a.option) || !money(a.client_amount_thb) || (partnerManaged ? a.model_payout_thb !== null : !money(a.model_payout_thb))) fail();
   }
   const clientGross = total(p.client_base_amount_thb, p.addons, "client_amount_thb");
@@ -166,6 +172,7 @@ export function validateJobServicePricing(body) {
       model_base_adjustment_reason: baseAdjustment.reason,
     } : {}),
     addons: OPTIONS.flatMap(option => p.addons.filter(a => a.option === option).map(a => ({ option,
+      ...(option === "other" ? {label: a.label.trim()} : {}),
       client_amount_thb: a.client_amount_thb, model_payout_thb: a.model_payout_thb,
       ...(addonAdjustments[p.addons.indexOf(a)].standard !== undefined ? {
         model_standard_rate_thb: addonAdjustments[p.addons.indexOf(a)].standard,

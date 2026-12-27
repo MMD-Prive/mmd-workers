@@ -1,0 +1,46 @@
+name: CARE BACK Premium 90 isolated contracts
+on:
+  pull_request:
+    paths:
+      - 'isolated-qa-staging-worker/qa/care-back/**'
+      - 'isolated-qa-staging-worker/entry3250.mjs'
+      - 'isolated-qa-staging-worker/qa-home-wallet-readers.mjs'
+      - 'my-status-care-back-evidence-worker/index.mjs'
+      - 'member-pages-line-qa/index.mjs'
+      - 'member-pages-line-qa/verified-receipt-readers*.mjs'
+      - 'shared/care-back-payment-evidence.mjs'
+      - 'payments-worker/care-back-verified-renewal.mjs'
+      - 'member-pages-worker/src/vfinal-care-back.js'
+      - 'shared/renewal-final-call.mjs'
+      - 'scripts/care-back-phase2-premium-*.mjs'
+      - 'payments-worker/care-back-premium90-authority.mjs'
+      - '.github/workflows/care-back-premium90-preview-ci.yml'
+permissions:
+  contents: read
+jobs:
+  premium90-read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Check isolated QA coupons, MY STATUS, receipt ownership and SQLite replays
+        run: >-
+          node --test
+          isolated-qa-staging-worker/qa/care-back/care-back.test.mjs
+          isolated-qa-staging-worker/qa/care-back/verified-source.test.mjs
+          isolated-qa-staging-worker/qa/care-back/compose-v275.test.mjs
+          member-pages-line-qa/verified-receipt-readers.test.mjs
+          isolated-qa-staging-worker/artifact.test.mjs
+      - name: Verify Final Call cohort and ordinary payment-path regressions
+        run: >-
+          node --test
+          scripts/care-back-phase2-premium-preview.test.mjs
+          scripts/care-back-phase2-premium-evidence.test.mjs
+          scripts/care-back-phase2-premium-authority.test.mjs
+          payments-worker/reviewed-membership-write-through.test.mjs
+          payments-worker/canonical-web-renewal-settlement.test.mjs

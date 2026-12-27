@@ -55,6 +55,20 @@ function renderConsoleAtelier(root, session) {
   accent(root.querySelector('[data-view="work"] > .smcv3-state'), 'travel', Boolean(session?.session_id) && ['en_route', 'nearby', 'arrived'].includes(state));
   const after = Boolean(session?.session_id) && ['separated', 'under_review', 'payout_pending', 'closed'].includes(state);
   accent(root.querySelector('[data-view="work"] > .smcv3-state'), 'after', after);
+  const summary = root.querySelector('.smcv3-summary');
+  let careLink = summary?.querySelector('[data-sigil-aftercare]');
+  if (after && summary && !careLink) {
+    careLink = document.createElement('a');
+    careLink.dataset.sigilAftercare = '';
+    careLink.className = 'smc__button smc__gold';
+    careLink.textContent = 'รีวิวและ Aftercare';
+    summary.append(careLink);
+  }
+  if (careLink) {
+    careLink.hidden = !after;
+    if (after) careLink.href = '/v1/model/session/current?view=sigil-aftercare&session_id=' + encodeURIComponent(session.session_id);
+    else careLink.removeAttribute('href');
+  }
   function organize() {
     const work = root.querySelector('[data-view="work"]');
     const details = work?.querySelector('[data-session-id]')?.closest('details.smcv3-card');

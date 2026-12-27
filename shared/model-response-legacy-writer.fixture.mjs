@@ -4,9 +4,11 @@ import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../admin-worker/src/index.js',import.meta.url),'utf8');
 const startMarker='async function handleModelSessionAction(req, env) {';
 const endMarker='\nfunction schemaPatchError(';
+const helpersStart=source.indexOf('const MODEL_COMPLETION_ACTIONS = ');
+const helpersEnd=source.indexOf('async function resolveModelSessionContext(',helpersStart);
 const start=source.indexOf(startMarker);
 const end=source.indexOf(endMarker,start);
-if(start<0||end<0||source.indexOf(startMarker,start+1)!==-1) {
+if(helpersStart<0||helpersEnd<0||start<0||end<0||source.indexOf(startMarker,start+1)!==-1) {
  throw new Error('Model response writer fixture boundaries changed; review current source');
 }
-export const legacyHandlerSource=source.slice(start,end).trimEnd()+'\n';
+export const legacyHandlerSource=source.slice(helpersStart,helpersEnd)+source.slice(start,end).trimEnd()+'\n';

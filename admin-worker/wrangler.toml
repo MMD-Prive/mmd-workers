@@ -16,6 +16,22 @@ workers_dev = true
 # Rebuilt owner Console. The handler matches only the exact normalized pathname;
 # the wildcard keeps query filters and the slash alias on the same Worker.
 [[routes]]
+pattern = "mmdbkk.com/internal/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
 pattern = "mmdbkk.com/internal/admin/console*"
 zone_name = "mmdbkk.com"
 
@@ -769,6 +785,25 @@ zone_name = "mmdbkk.com"
 
 [[routes]]
 pattern = "www.mmdbkk.com/internal/admin/kenji/"
+zone_name = "mmdbkk.com"
+
+# Preserve the existing Kenji query views (including ?view=qa) at ingress.
+# Runtime dispatch remains pathname-exact; these match the route-repair workflow.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/kenji*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/kenji*"
+zone_name = "mmdbkk.com"
+
+# Owner-only LINE OA source preview. This route does not send messages or publish.
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/kenji/qa/line-oa"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/kenji/qa/line-oa"
 zone_name = "mmdbkk.com"
 
 # Legacy Kenji Knowledge route remains Worker-owned for a 308 redirect only.
@@ -1583,3 +1618,13 @@ zone_name = "mmdbkk.com"
 binding = "CO_MODEL_OWNER"
 service = "partners-worker"
 entrypoint = "CoModelOwnerService"
+
+# Store only filtered aggregate runtime metadata in the internal monitor.
+[[tail_consumers]]
+service = "mmd-job-board-runtime-monitor"
+
+# Read-only evidence from the existing isolated QA Worker (never a production payment binding).
+[[services]]
+binding = "KENJI_PAYMENT_QA_EVIDENCE"
+service = "mmd-isolated-qa-staging"
+entrypoint = "KenjiPaymentQaEvidence"

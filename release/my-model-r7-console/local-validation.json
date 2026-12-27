@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "LOCAL_TESTED_STAGE_READY",
+  "suite_results": {
+    "fold_console_verify_profile_history": {
+      "passed": 203,
+      "failed": 0,
+      "skipped": 0
+    },
+    "existing_console_action_contracts": {
+      "passed": 81,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "staging_bundle": {
+    "bytes": 915510,
+    "sha256": "ae090b0e229e913bf33f48222298bcca8562844c2a9eea4ac8a9ce295e5fd1a3",
+    "esbuild": "0.25.4"
+  },
+  "staging_rollback": {
+    "version_id": "b4d42054-b64b-4fed-b321-3bd2bc71b0f0",
+    "deployment_id": "43014c1b-29fe-41ac-920c-b193bcf70c24"
+  },
+  "production_preserved": {
+    "model-dashboard-presentation-worker": "55cbd82c-e517-427d-8714-8aecf1c0fab2",
+    "model-console-page-worker": "d1b856e0-fe27-47c9-9746-039abac5fb40"
+  },
+  "actual_line_mobile": "NOT_YET_VERIFIED",
+  "business_writes": "NONE"
+}

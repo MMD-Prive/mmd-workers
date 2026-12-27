@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLineSignature } from "../src/index.js";
+import { createLineSignature, inferLineIntent } from "../src/index.js";
 import { handleKenjiSeedLineRequest } from "../src/kenji-seed-line-runtime.mjs";
-import { getMmdRichMenuActionMap, getMmdRichMenuDestinationMap } from "../src/mmd-rich-menu-scheduled-runtime.mjs";
+import { CAPABILITIES, resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
+import { classifyMmdUsers, getMmdRichMenuActionMap, getMmdRichMenuDestinationMap } from "../src/mmd-rich-menu-scheduled-runtime.mjs";
 
-async function run(data, { kill = false, globalKill = false, takeover = false, auto = true, deterministic = false, firstContact = false, mode = "active", redelivery = false, intake = true, signatureValid = true, message = "", matrixState = null, rightsCommand = false, memberTruth = null, memberTruthByIntent = null } = {}) {
+async function run(data, { category = false, kill = false, globalKill = false, takeover = false, auto = true, deterministic = false, firstContact = false, mode = "active", redelivery = false, intake = true, signatureValid = true, message = "", matrixState = null, rightsCommand = false, memberTruth = null, memberTruthByIntent = null } = {}) {
   const replies = [], reads = [], memberTruthCalls = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
@@ -18,7 +19,7 @@ async function run(data, { kill = false, globalKill = false, takeover = false, a
     return Response.json({ records: [] });
   };
   try {
-    const event = { type: message ? "message" : "postback", mode, ...(rightsCommand ? { timestamp: Date.now() } : {}), deliveryContext: { isRedelivery: redelivery },
+    const event = { type: message ? "message" : "postback", mode, ...(rightsCommand || category ? { timestamp: Date.now() } : {}), deliveryContext: { isRedelivery: redelivery },
       source: { type: "user", userId: `U${"1".repeat(32)}` }, replyToken: "test-reply", webhookEventId: "test-tap",
       ...(message ? { message: { type: "text", text: message } } : { postback: { data } }) };
     const raw = JSON.stringify({ events: [event] });
@@ -26,6 +27,7 @@ async function run(data, { kill = false, globalKill = false, takeover = false, a
     const response = await handleKenjiSeedLineRequest(new Request("https://www.mmdbkk.com/webhooks/line", {
       method: "POST", headers: { "x-line-signature": signature }, body: raw,
     }), {
+      KENJI_LINE_REPLY_CATEGORY_MODE: category ? "approved_qa_promo" : "",
       LINE_CHANNEL_SECRET: "test-secret", LINE_CHANNEL_ACCESS_TOKEN: "test-token",
       LINE_AUTO_REPLY_ENABLED: String(auto), LINE_KENJI_AI_ENABLED: "true", LINE_FIRST_CONTACT_ENABLED: String(firstContact),
       LINE_KENJI_DETERMINISTIC_CONVERSATION_ENABLED: String(deterministic),
@@ -208,4 +210,83 @@ test("exact rights alias uses the same Points shortcut inside and outside SUPPOR
   assert.equal(standalone.body.saved[0].reply_source, "my_mmd_points_shortcut_v2");
   assert.equal(standalone.replies.length, 1);
   assert.equal(standalone.replies[0].messages[0].text, support.replies[0].messages[0].text);
+});
+
+for (const [offset, label] of ["MODEL CARDS", "BOOKING", "MY MMD", "PRIVÉ UPDATE", "SUPPORT"].entries()) {
+  test("Private v4.16 signed postback routes " + label, async () => {
+    const button = offset + 1;
+    const data = "mmd_action=rich_menu&menu=private&button=" + button;
+    assert.equal(inferLineIntent(data, { type: "postback", postback: { data } }), "rich_menu_navigation");
+    const result = await run(data, { category: true });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.saved[0].reply_source, "category_private_navigation");
+    assert.equal(result.replies.length, 1);
+    const text = result.replies[0].messages[0].text;
+    const destination = getMmdRichMenuDestinationMap().private[button];
+    if (button < 5) assert.ok(destination.uri && text.endsWith(destination.uri));
+    else assert.match(text, /Kenji ดูแลสมาชิก Privé/);
+  });
+}
+
+test("private navigation retains category controls", async () => {
+  const data = "mmd_action=rich_menu&menu=private&button=1";
+  for (const options of [{kill:true}, {auto:false}, {takeover:true}, {signatureValid:false}, {redelivery:true}, {mode:"standby"}]) {
+    assert.equal((await run(data, {category:true, ...options})).replies.length, 0);
+  }
+  assert.equal((await run(data + "&button=2", {category:true})).replies.length, 0);
+});
+
+const expectedMenus = {
+  unverified: "guest",
+  public_member: "public", elite: "public", red_card: "public", guest_pass: "public",
+  private_standard: "private", private_premium: "private", vip: "private", svip: "private", black_card: "private",
+  expired: "public", grace: "public", blocked: "public",
+};
+for (const tier of ["unverified", ...Object.values(CAPABILITIES), "expired", "grace", "blocked"]) {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const id = "U" + "1".repeat(32);
+  const verified = tier !== "unverified";
+  const inactive = ["expired", "grace", "blocked"].includes(tier);
+  const membershipState = inactive ? tier : "active";
+  const rows = verified ? [{ fields: {
+    line_user_id: id, capability: inactive ? "private_premium" : tier,
+    member_lifecycle_status: membershipState,
+    expire_at: { expired: "2026-08-01", grace: "2026-12-06" }[tier] || "2027-03-01",
+  } }] : [];
+  const groups = classifyMmdUsers([{ fields: { line_user_id: id, "Verification Status": verified ? "verified" : "pending" } }], rows, now);
+  const menu = expectedMenus[tier];
+  const envelope = resolveMemberEntitlements(rows, { now: now.toISOString() }).access.private_visibility_envelope;
+  const memberTruth = { ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: verified ? "resolved" : "unresolved",
+    membership: { level: inactive ? "private_premium" : tier, lifecycle: membershipState, private_visibility_envelope: envelope } };
+  for (const [button, action] of getMmdRichMenuActionMap()[menu].entries()) {
+    test(`Tier QA ${tier} · ${action.label}`, async () => {
+      assert.deepEqual(groups[menu], [id]);
+      const destination = getMmdRichMenuDestinationMap()[menu][button];
+      if (action.type === "uri") {
+        assert.equal(action.uri, "https://www.mmdbkk.com/concierge/kenji?source=line&entry_route=rich_menu_private_kenji");
+        return;
+      }
+      const result = await run(action.data, { category: true, memberTruth });
+      assert.equal(result.status, 200);
+      assert.equal(result.replies.length, 1);
+      const text = result.replies[0].messages[0].text;
+      if (destination.uri) assert.ok(text.endsWith(destination.uri));
+      else assert.match(text, /เปอร์|Kenji|ฮิโตะ/);
+    });
+  }
+}
+
+test("category mode falls back to verification when a Private model or booking entitlement is unavailable", async () => {
+  const map = getMmdRichMenuDestinationMap();
+  for (const button of [1, 2]) {
+    for (const memberTruthByIntent of [
+      { "": { body: { ok: false }, httpStatus: 503 } },
+      { "": { body: { ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: "resolved",
+        membership: { level: "public_member", lifecycle: "active", private_visibility_envelope: "none" } } } },
+    ]) {
+      const result = await run(`mmd_action=rich_menu&menu=private&button=${button}`, { category: true, memberTruthByIntent });
+      assert.equal(result.replies.length, 1);
+      assert.ok(result.replies[0].messages[0].text.endsWith(map.public[4].uri));
+    }
+  }
 });

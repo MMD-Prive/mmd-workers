@@ -15,6 +15,7 @@ const SESSION = Object.freeze({
   referralSnapshotJson: "fldfqNBNKkmQdr6Fp",
   partnerConfirmationStatus: "fldrAQxUX4pRqz6qr",
   partnerConfirmationRevision: "fldhO72ZSYcyjbLzi",
+  pricingNote: "fldEcDkF7CH9VixWM",
   partnerNotificationStatus: "fldv1X9HIfgUjwpJw",
   partnerNotificationMessageId: "fldyG4XzAlMQz4gfG",
   partnerNotificationSentAt: "fldG2sWou0Zh18PHS",
@@ -31,6 +32,26 @@ const PARTNER = Object.freeze({
   telegramVerificationStatus: "fldOPxUvKgAVW5a2M",
 });
 
+function modelRateFromNote(note) {
+  const marker = "[MMD SERVICE PRICING v1]";
+  const raw = String(note || "");
+  const at = raw.indexOf(marker);
+  const start = at < 0 ? -1 : raw.indexOf("{", at + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  for (let i = start; i < raw.length; i++) {
+    if (raw[i] === "{") depth++;
+    else if (raw[i] === "}" && --depth === 0) {
+      try {
+        const p = JSON.parse(raw.slice(start, i + 1));
+        const n = Number(p.model_total_payout_thb ?? p.model_base_payout_thb);
+        return Number.isFinite(n) && n > 0 ? n : null;
+      } catch { return null; }
+    }
+  }
+  return null;
+}
+
 export async function notifyPartnerJobAfterOfficialVerify(env, input = {}) {
   const stage = code(input.stage || input.payment_stage || input.payment_type);
   const sessionId = text(input.session_id, 180);
@@ -44,10 +65,10 @@ export async function notifyPartnerJobAfterOfficialVerify(env, input = {}) {
   const partnerId = field(sf, SESSION.partnerIdSnapshot);
   if (!partnerId) return { ok:true, skipped:true, reason:"partner_snapshot_missing" };
 
-  // Only Co-Partner and Profit Share are confirmed by the Partner.
-  // Bridge (and any other system) is confirmed by the model, so the Partner is not asked.
+  // Bridge, Co-Partner and Profit Share are confirmed by the Partner.
+  // For Bridge the Partner confirms that the model has acknowledged the date, time and rate.
   const agreementSystem = code(parseObject(field(sf, SESSION.referralSnapshotJson)).system);
-  if (!["co_partner", "profit_share"].includes(agreementSystem)) {
+  if (!["bridge", "co_partner", "profit_share"].includes(agreementSystem)) {
     return { ok:true, skipped:true, reason:"partner_confirmation_not_required_for_system", system:agreementSystem };
   }
 
@@ -127,6 +148,7 @@ export async function notifyPartnerJobAfterOfficialVerify(env, input = {}) {
   const lane = text(field(sf, SESSION.workLane), 80);
   const workType = text(field(sf, SESSION.workType), 80);
   const partnerName = text(field(pf, PARTNER.partnerName), 120) || "Partner";
+  const modelRate = agreementSystem === "bridge" ? modelRateFromNote(field(sf, SESSION.pricingNote)) : null;
 
   await patchSession(env, session.id, {
     [SESSION.partnerConfirmationStatus]:"pending",
@@ -147,7 +169,8 @@ export async function notifyPartnerJobAfterOfficialVerify(env, input = {}) {
     "<b>Payment:</b> MMD verified",
     `<b>Ref:</b> <code>${escapeHtml(safeRef(sessionId))}</code>`,
     "",
-    `${escapeHtml(partnerName)} กรุณายืนยันงานจากปุ่มด้านล่างครับ`,
+    agreementSystem === "bridge" && modelRate ? `<b>Model rate:</b> ${escapeHtml(modelRate.toLocaleString("en-US"))} THB` : "",
+    agreementSystem === "bridge" ? `${escapeHtml(partnerName)} กรุณากดยืนยันเมื่อโมเดลรับทราบวัน เวลา และเรทข้างต้นแล้วครับ` : `${escapeHtml(partnerName)} กรุณายืนยันงานจากปุ่มด้านล่างครับ`,
   ].filter(Boolean).join("\n");
 
   const replyMarkup = {

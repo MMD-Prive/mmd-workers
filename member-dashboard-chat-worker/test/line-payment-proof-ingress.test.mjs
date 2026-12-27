@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import lineIngressWorker, { hasPendingDirectUserPaymentCandidate, LINE_GROUP_INGRESS_INTERNALS } from "../src/line-group-ingress-front-gate.js";
+import lineIngressWorker, { hasPendingDirectUserPaymentCandidate, LINE_GROUP_INGRESS_INTERNALS, runLineSlipEvidenceMaintenance } from "../src/line-group-ingress-front-gate.js";
 import { handleKenjiSeedLineRequestWithRedeliveryRecovery } from "../src/kenji-line-redelivery-recovery.mjs";
 import { tryHandleKenjiLv5LineOperationalRequest } from "../src/kenji-lv5-line-operational-request.mjs";
 import { analyzeProductionPaymentProof, classifyPaymentImageEvidence, inferServicePaymentPurpose, paymentTrackingKind, servicePaymentCandidates } from "../src/payment-proof-intelligence.mjs";
@@ -210,10 +210,9 @@ test("Payment Confirm message shows exact job context instead of a bare slip", a
   }, { deduped: false });
   assert.equal(result.thread_id, 22);
   assert.equal(h.messages.length, 1);
-  assert.match(h.messages[0].text, /Customer: แม่ไก่/);
-  assert.match(h.messages[0].text, /Job Match: ✅ exact canonical match/);
-  assert.match(h.messages[0].text, /Job: MMD-JOB-001/);
-  assert.match(h.messages[0].text, /Model: Gohan/);
+  assert.match(h.messages[0].text, /ลูกค้า: แม่ไก่/);
+  assert.match(h.messages[0].text, /งานที่จับคู่ได้: MMD-JOB-001/);
+  assert.match(h.messages[0].text, /โมเดล: Gohan/);
   assert.match(h.messages[0].text, /Ever Green/);
 });
 
@@ -239,10 +238,10 @@ test("Payment Confirm shows bounded candidates when the slip matches multiple jo
       },
     },
   }, { deduped: false });
-  assert.match(h.messages[0].text, /ambiguous · 2 candidates/);
+  assert.match(h.messages[0].text, /พบ 2 งานที่อาจตรงกับสลิปนี้/);
   assert.match(h.messages[0].text, /JOB-A/);
   assert.match(h.messages[0].text, /JOB-B/);
-  assert.match(h.messages[0].text, /Do not guess/);
+  assert.match(h.messages[0].text, /ขั้นต่อไป: ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า/);
 });
 
 test("tracking kind separates membership, job deposit, and job final payment", () => {
@@ -335,8 +334,8 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
   const cases = [
     { kind: "membership_signup", context: "สมัครสมาชิก", label: "ค่าสมาชิก", thread: 20 },
     { kind: "membership_renewal", context: "ต่ออายุสมาชิก", label: "ค่าต่อสมาชิก", thread: 20 },
-    { kind: "job_deposit", context: "โอนมัดจำงาน", label: "ค่ามัดจำ", thread: 22 },
-    { kind: "job_final", context: "โอนยอดคงเหลืองาน", label: "ค่าจบงาน", thread: 22 },
+    { kind: "job_deposit", context: "โอนมัดจำงาน", label: "มัดจำจอง", thread: 22 },
+    { kind: "job_final", context: "โอนยอดคงเหลืองาน", label: "มัดจำจบงาน", thread: 22 },
   ];
   for (const [index, item] of cases.entries()) {
     const h = telegramHarness();
@@ -345,16 +344,61 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
       sourceType: "user",
       sourceContext: "direct_user_payment_followup",
       paymentContextText: item.context,
+      lineDisplayName: "LINE ทดสอบ",
       analysis: {
         extraction: { amount_thb: item.kind === "membership_renewal" ? 1000 : 7500 },
         payment_intelligence: { tracking_kind: item.kind },
       },
     }, { deduped: false });
     assert.equal(result.thread_id, item.thread, item.kind);
-    assert.match(h.messages[0].text, new RegExp(`ประเภท: ${item.label}`), item.kind);
-    assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/, item.kind);
+    if (item.kind === "membership_signup") assert.match(h.messages[0].text, /ลูกค้า: LINE ทดสอบ/);
+    assert.match(h.messages[0].text, /ประเภท: 🔴 ยังระบุลูกค้าหรืองานไม่ได้/, item.kind);
+    const matched = telegramHarness();
+    await notifyPaymentProofOps(matched.env, {
+      proofId: "known_" + index, sourceType: "user", paymentContextText: item.context,
+      analysis: { customer: { status: "matched", client_name: "Test" }, links: { client: "recClient" },
+        classification: { image_class: "bank_transfer_slip" },
+        payment_intelligence: { tracking_kind: item.kind }, extraction: { amount_thb: 7500 },
+        ...(item.thread === 22 ? {job_correlation:{status:"exact",selected:{session_id:"test",payment_stage:item.kind.slice(4)}}} : {}) }
+    }, {deduped:false});
+    assert.match(matched.messages[0].text, new RegExp("ประเภท: " + ["สมัครสมาชิก","ต่ออายุสมาชิก","มัดจำจอง","ยอดจบงาน"][index]));
+    assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/, item.kind);
+    assert.match(h.messages[0].text, item.thread === 20
+      ? /ขั้นต่อไป: ตรวจลูกค้าและประเภทสมาชิก/
+      : /ขั้นต่อไป: ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า/, item.kind);
+    assert.match(h.messages[0].text, /เปิดรายการในหลังบ้าน:/, item.kind);
+    assert.doesNotMatch(h.messages[0].text, /Action:/, item.kind);
     assert.doesNotMatch(h.messages[0].text, /verified|ยืนยันแล้วจากระบบรับเงิน/i, item.kind);
   }
+});
+
+test("LINE payment classification conflict tells reviewers what to check before confirming", async () => {
+  const h = telegramHarness();
+  await notifyPaymentProofOps(h.env, {
+    proofId: "line_conflicting_payment",
+    sourceType: "user",
+    paymentContextText: "ต่ออายุสมาชิก",
+    analysis: {
+      ops_route: { topic: "payment", reason: "fixture_conflict", should_alert: true },
+      job_correlation: { status: "exact" },
+    },
+  });
+  assert.equal(h.messages.length, 2);
+  assert.match(h.messages[0].text, /ขั้นต่อไป: ตรวจว่ารายการนี้เป็นค่างานหรือค่าสมาชิกก่อนยืนยันเงินเข้า/);
+  assert.equal(h.messages[1].message_thread_id, 9);
+  assert.match(h.messages[1].text, /ข้อมูลประเภทการชำระเงินขัดกัน/);
+  assert.match(h.messages[1].text, /งดเปิดสิทธิ์สมาชิกจนกว่าจะยืนยัน/);
+});
+
+test("LINE proof sends customer punctuation as literal text in Telegram HTML", async () => {
+  const h = telegramHarness();
+  await notifyPaymentProofOps(h.env, {
+    proofId: "line_customer_punctuation",
+    sourceType: "user",
+    payerName: "A < B & C",
+    paymentContextText: "ต่ออายุสมาชิก",
+  });
+  assert.match(h.messages[0].text, /ลูกค้า: A &lt; B &amp; C/);
 });
 
 test("Telegram remains pending even if a caller reports materialized settlement", async () => {
@@ -365,7 +409,7 @@ test("Telegram remains pending even if a caller reports materialized settlement"
     paymentContextText: "ต่ออายุสมาชิก",
     analysis: { payment_intelligence: { tracking_kind: "membership_renewal" } },
   }, { deduped: false, settlement: { status: "materialized" } });
-  assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/);
+  assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(h.messages[0].text, /Official Verify/);
   assert.doesNotMatch(h.messages[0].text, /ยืนยันแล้วจากระบบรับเงิน|materialized/i);
 });
@@ -381,7 +425,7 @@ test("Telegram review-required membership remains pending and asks for Official 
       payment_intelligence: { tracking_kind: "membership_renewal" },
     },
   }, { deduped: false, settlement: { status: "review_required" } });
-  assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/);
+  assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(h.messages[0].text, /Official Verify/);
   assert.doesNotMatch(h.messages[0].text, /สถานะ: ต้องตรวจสอบ|ยืนยันแล้วจากระบบรับเงิน/);
 });
@@ -537,9 +581,10 @@ test("LINE conflicting membership/service wording stays in Confirm and also rais
   assert.equal(h.messages[1].message_thread_id, 9);
 });
 
-test("explicit payment context and failed OCR preserve review evidence, never create a payment proof", async () => {
+test("explicit payment context and failed OCR preserve review evidence and notify once without creating a payment proof", async () => {
   const r2 = memoryR2();
   const previousFetch = globalThis.fetch;
+  const ops = telegramHarness();
   let proofPost = null;
   let proofPatch = null;
   let extractorCalls = 0;
@@ -567,6 +612,12 @@ test("explicit payment context and failed OCR preserve review evidence, never cr
     throw new Error(`unexpected_airtable:${request.method}:${table}`);
   };
   const env = {
+    ...ops.env,
+    TELEGRAM_WORKER: { async fetch(request) {
+      assert.ok([...r2.store.keys()].some(key => key.startsWith("line-ofc/held-evidence-review/") && key.endsWith("original.png")));
+      assert.ok([...r2.store.keys()].some(key => key.startsWith("line-ofc/ops-outbox/")), "persist the alert before sending");
+      return ops.env.TELEGRAM_WORKER.fetch(request);
+    } },
     LINE_SLIP_EVIDENCE: r2,
     LINE_CHANNEL_ACCESS_TOKEN: "line-token",
     AIRTABLE_BASE_ID: "appTestBase000001",
@@ -589,6 +640,27 @@ test("explicit payment context and failed OCR preserve review evidence, never cr
     assert.equal(proofPost, null);
     assert.equal(proofPatch, null);
     assert.equal(extractorCalls, 2);
+    assert.equal(paymentsCalls, 0);
+    assert.equal(ops.messages.length, 1);
+    assert.equal(ops.messages[0].message_thread_id, 9);
+    const notice = JSON.stringify(ops.messages[0]);
+    assert.match(notice, /https:\/\/mmdbkk\.com\/internal\/admin\/payments\?view=held-images/);
+    assert.match(notice, new RegExp(result.proofId));
+    for (const privateValue of [lineUserId, "book@example.com", "img-1", "ต่ออายุสมาชิกครับ ส่งสลิปให้", "1000"]) {
+      assert.ok(!notice.includes(privateValue));
+    }
+    await captureDirectUserImageEvidence(env, event, { recentPaymentContext: true, paymentContextText: "ส่งสลิป" });
+    await LINE_GROUP_INGRESS_INTERNALS.notifyHeldEvidenceReview(env, { proof_id: result.proofId, source_type: "user", attempts: 5 });
+    assert.equal(ops.messages.length, 1, "webhook replay and terminal review share one notification");
+    const weak = { ...event, message: { ...event.message, id: "arbitrary-photo" } };
+    const candidate = await captureDirectUserImageEvidence(env, weak, { recentPaymentContext: false });
+    assert.equal(candidate.candidate, true);
+    assert.equal(ops.messages.length, 1, "no notice for a candidate without payment context");
+    const held = await captureDirectUserImageEvidence(env, weak, { recentPaymentContext: true, paymentContextText: "ขอเข้ากลุ่ม" });
+    assert.equal(held.held, true);
+    assert.equal(ops.messages.length, 1, "weak follow-up alone does not send a notice");
+    assert.equal(proofPost, null);
+    assert.equal(proofPatch, null);
     assert.equal(paymentsCalls, 0);
   } finally {
     globalThis.fetch = previousFetch;
@@ -855,6 +927,8 @@ test("payment follow-up waits for an image candidate still being persisted", asy
   assert.equal(legacyCalls, 1);
   assert.ok(reads >= 2);
   assert.deepEqual(logs.map((line) => JSON.parse(line)), [
+    // The image is read at once; when that read cannot complete, the candidate still waits for the follow-up.
+    { line_payment_ingress: "direct_image_analysis_failed" },
     { line_payment_route: "candidate_wait_resolved" },
     { line_payment_route: "candidate_precedence", lookup: "found" },
   ]);
@@ -957,6 +1031,7 @@ test("signed image then payment text finds the same user's candidate and persist
   let proofFields = null;
   let replyBody = null;
   let paymentCalls = 0;
+  let extractorAvailable = false;
   globalThis.fetch = async (input, init = {}) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
@@ -985,7 +1060,8 @@ test("signed image then payment text finds the same user's candidate and persist
     AIRTABLE_TABLE_CLIENTS_ID: "clients",
     AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS_ID: "renewals",
     AIRTABLE_TABLE_SESSIONS_ID: "sessions",
-    SLIP_EXTRACTOR: { async fetch() { return Response.json({payment_ref:"fixture-bank-ref",amount_thb:2500,paid_at:"2026-10-30T13:13:00Z",provider:"bank_transfer"}); } },
+    // The immediate read of the wordless image is unavailable, so the payment text is what promotes it.
+    SLIP_EXTRACTOR: { async fetch() { if (!extractorAvailable) return new Response("unavailable", { status: 503 }); return Response.json({payment_ref:"fixture-bank-ref",amount_thb:2500,paid_at:"2026-10-30T13:13:00Z",provider:"bank_transfer"}); } },
     PAYMENTS_WORKER: { async fetch() { paymentCalls += 1; throw new Error("must_not_settle"); } },
   };
   const image = { type: "message", timestamp: Date.now(), webhookEventId: "evt-candidate-image", replyToken: "reply-image", source: { type: "user", userId: "U-candidate-test" }, message: { type: "image", id: "img-candidate-test" } };
@@ -993,6 +1069,7 @@ test("signed image then payment text finds the same user's candidate and persist
   console.log = (line) => logs.push(String(line));
   try {
     for (const event of [image, textEvent]) {
+      extractorAvailable = event === textEvent;
       const payload = JSON.stringify({ events: [event] });
       const signature = await lineSignature(payload, env.LINE_CHANNEL_SECRET);
       await observeSignedLineEvents(new Request("https://mmdbkk.com/webhooks/line", { method: "POST", headers: { "x-line-signature": signature }, body: payload }), env);
@@ -1167,9 +1244,159 @@ test("direct payment evidence resolves the canonical client name without storing
   };
   try {
     const result = await resolveDirectPayerContext({ AIRTABLE_BASE_ID: "appTestBase000001", AIRTABLE_API_KEY: "token", AIRTABLE_TABLE_CLIENTS_ID: "tblVv58TCbwh5j1fS" }, "U1234567890abcdef");
-    assert.deepEqual(result, { payerName: "คุณเอ็ม", identityMatch: "exact_clients_line_user_id" });
+    assert.deepEqual(result, { payerName: "คุณเอ็ม", customerName: "คุณเอ็ม", lineDisplayName: "", identityMatch: "exact_clients_line_user_id" });
     assert.equal(JSON.stringify(result).includes("U1234567890abcdef"), false);
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+function silentDirectImageHarness(extractorPayload) {
+  const r2 = memoryR2();
+  const state = { proofFields: null, proofWrites: 0, downloads: 0, reply: false, paymentCalls: 0 };
+  const fetchImpl = async (input, init = {}) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    if (url.hostname === "api-data.line.me") { state.downloads += 1; return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }); }
+    if (url.hostname === "api.line.me" && url.pathname.startsWith("/v2/bot/profile/")) return Response.json({ displayName: "Fixture" });
+    if (request.url === "https://api.line.me/v2/bot/message/reply") { state.reply = true; return new Response("", { status: 200 }); }
+    if (url.hostname !== "api.airtable.com") throw new Error(`unexpected_fetch:${request.method}:${url.hostname}`);
+    const table = decodeURIComponent(url.pathname.split("/").filter(Boolean)[2] || "");
+    if (request.method === "GET" && table === "proofs") return Response.json({ records: state.proofFields ? [{ id: "recProofSilent", fields: state.proofFields }] : [] });
+    // No Console Inbox rows: the customer typed nothing about a payment.
+    if (request.method === "GET") return Response.json({ records: [] });
+    if (request.method === "POST" && table === "proofs") {
+      state.proofWrites += 1;
+      state.proofFields = (await request.json()).fields;
+      return Response.json({ id: "recProofSilent", fields: state.proofFields });
+    }
+    throw new Error(`unexpected_airtable:${request.method}:${table}`);
+  };
+  const env = {
+    LINE_CHANNEL_SECRET: "line-secret",
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token",
+    LINE_SLIP_EVIDENCE: r2,
+    AIRTABLE_BASE_ID: "appTestBase000001",
+    AIRTABLE_API_KEY: "token",
+    AIRTABLE_TABLE_CONSOLE_INBOX_ID: "inbox",
+    AIRTABLE_TABLE_PAYMENT_PROOFS_ID: "proofs",
+    AIRTABLE_TABLE_MEMBERS_ID: "members",
+    AIRTABLE_TABLE_CLIENTS_ID: "clients",
+    AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS_ID: "renewals",
+    AIRTABLE_TABLE_SESSIONS_ID: "sessions",
+    SLIP_EXTRACTOR: { async fetch() { return Response.json(extractorPayload); } },
+    PAYMENTS_WORKER: { async fetch() { state.paymentCalls += 1; throw new Error("must_not_settle"); } },
+  };
+  const send = async (event) => {
+    const previousFetch = globalThis.fetch; const previousLog = console.log; const logs = [];
+    globalThis.fetch = fetchImpl; console.log = (line) => logs.push(String(line));
+    try {
+      const payload = JSON.stringify({ events: [event] });
+      const signature = await lineSignature(payload, env.LINE_CHANNEL_SECRET);
+      await observeSignedLineEvents(new Request("https://mmdbkk.com/webhooks/line", { method: "POST", headers: { "x-line-signature": signature }, body: payload }), env);
+    } finally { globalThis.fetch = previousFetch; console.log = previousLog; }
+    return logs.map((line) => JSON.parse(line));
+  };
+  const sweep = async (now) => {
+    const previousFetch = globalThis.fetch; const previousLog = console.log;
+    globalThis.fetch = fetchImpl; console.log = () => {};
+    try { return await runLineSlipEvidenceMaintenance(env, { now, health: false, extractorTimeoutMs: 90000 }); }
+    finally { globalThis.fetch = previousFetch; console.log = previousLog; }
+  };
+  return { r2, env, state, send, sweep };
+}
+
+test("a direct slip image sent with no words becomes one pending proof without waiting for a follow-up text", async () => {
+  const h = silentDirectImageHarness({ payment_ref: "fixture-silent-ref", amount_thb: 4000, paid_at: "2026-12-18T13:00:00Z", provider: "bank_transfer" });
+  const image = { type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-image", replyToken: "reply-silent", source: { type: "user", userId: "U-silent-slip" }, message: { type: "image", id: "img-silent-slip" } };
+  const logs = await h.send(image);
+  assert.equal(h.state.proofWrites, 1);
+  assert.equal(h.state.proofFields.status, "pending");
+  assert.equal(h.state.proofFields.channel, "line_ofc");
+  assert.equal(h.state.paymentCalls, 0, "intake never settles or verifies a payment");
+  assert.equal(h.state.reply, false);
+  assert.equal(logs.find((entry) => entry.line_payment_ingress)?.line_payment_ingress, "captured");
+  assert.equal(await hasPendingDirectUserPaymentCandidate(h.env, { type: "message", source: { type: "user", userId: "U-silent-slip" }, message: { type: "text", text: "โอนแล้ว" } }), false, "the promoted image leaves no stale candidate");
+  // LINE redelivery and a later payment text never create a second proof.
+  await h.send(image);
+  await h.send({ type: "message", timestamp: Date.now() + 1000, webhookEventId: "evt-silent-text", source: { type: "user", userId: "U-silent-slip" }, message: { type: "text", id: "msg-silent", text: "โอนแล้วครับ" } });
+  assert.equal(h.state.proofWrites, 1);
+  for (const privateValue of ["U-silent-slip", "img-silent-slip", "line-token"]) assert.equal(JSON.stringify(logs).includes(privateValue), false);
+});
+
+test("a direct image with no words and no transaction evidence stays a candidate only", async () => {
+  const h = silentDirectImageHarness({});
+  const logs = await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-photo", source: { type: "user", userId: "U-silent-photo" }, message: { type: "image", id: "img-silent-photo" } });
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(logs.find((entry) => entry.line_payment_ingress)?.line_payment_ingress, "candidate");
+  const keys = [...h.r2.store.keys()];
+  assert.equal(keys.length, 1, "an ordinary DM image is not retained for review");
+  assert.ok(keys[0].includes("/direct-user-candidates/"));
+});
+
+// The background sweep lists the private bucket and re-reads the original bytes.
+function withSweepSupport(r2) {
+  const get = r2.get;
+  r2.list = async ({ prefix = "" } = {}) => ({ objects: [...r2.store.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })), truncated: false });
+  r2.get = async (key) => {
+    const object = await get(key);
+    if (!object) return null;
+    const value = r2.store.get(key).value;
+    return { ...object, async arrayBuffer() { return typeof value === "string" ? new TextEncoder().encode(value).buffer : value instanceof ArrayBuffer ? value : new Uint8Array(value).buffer; } };
+  };
+}
+
+test("a wordless direct slip the reader was too slow for is kept and becomes one pending proof on the background re-read", async () => {
+  const slip = { amount_thb: 1000, paid_at: "2026-12-23T13:19:00Z", provider: "bank_transfer" };
+  const h = silentDirectImageHarness(slip);
+  withSweepSupport(h.r2);
+  let readerDown = true;
+  h.env.SLIP_EXTRACTOR = { async fetch() { if (readerDown) throw new Error("timeout"); return Response.json(slip); } };
+  const image = { type: "message", timestamp: Date.now(), webhookEventId: "evt-slow-slip", source: { type: "user", userId: "U-slow-slip" }, message: { type: "image", id: "img-slow-slip" } };
+  const logs = await h.send(image);
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.reply, false);
+  assert.equal(logs.find((entry) => entry.line_payment_ingress)?.line_payment_ingress, "candidate");
+  assert.equal(logs.some((entry) => entry.line_held_review_alert), false);
+  const keys = [...h.r2.store.keys()];
+  assert.ok(keys.some((key) => key.startsWith("line-ofc/held-evidence/") && key.includes("/original.")), "the unread original is kept for the re-read");
+  assert.equal(keys.some((key) => key.includes("held-evidence-review/")), false, "an unread image is not listed as a slip for review");
+  readerDown = false;
+  const result = await h.sweep(Date.now() + 6 * 60 * 1000);
+  assert.equal(result.held.promoted, 1);
+  assert.equal(h.state.proofWrites, 1);
+  assert.equal(h.state.proofFields.status, "pending");
+  assert.equal(h.state.paymentCalls, 0, "the re-read never settles or verifies a payment");
+  assert.equal([...h.r2.store.keys()].some((key) => key.startsWith("line-ofc/held-evidence/")), false);
+  await h.sweep(Date.now() + 60 * 60 * 1000);
+  await h.send(image);
+  assert.equal(h.state.proofWrites, 1, "a later sweep or LINE redelivery never creates a second proof");
+});
+
+test("a wordless direct photo the reader was too slow for is discarded once the re-read finds no transfer", async () => {
+  const h = silentDirectImageHarness({});
+  withSweepSupport(h.r2);
+  let readerDown = true;
+  h.env.SLIP_EXTRACTOR = { async fetch() { if (readerDown) throw new Error("timeout"); return Response.json({}); } };
+  await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-slow-photo", source: { type: "user", userId: "U-slow-photo" }, message: { type: "image", id: "img-slow-photo" } });
+  readerDown = false;
+  const result = await h.sweep(Date.now() + 6 * 60 * 1000);
+  assert.equal(result.held.rejected, 1);
+  assert.equal(h.state.proofWrites, 0);
+  const keys = [...h.r2.store.keys()];
+  assert.equal(keys.some((key) => key.includes("/original.")), false, "an ordinary photo is not retained");
+  assert.equal(keys.some((key) => key.includes("held-evidence-review/")), false);
+});
+
+test("a wordless direct image showing only part of a transfer is held for owner review, never dropped or made a proof", async () => {
+  const h = silentDirectImageHarness({ amount_thb: 4000 });
+  const logs = await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-partial", source: { type: "user", userId: "U-silent-partial" }, message: { type: "image", id: "img-silent-partial" } });
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(h.state.reply, false);
+  const ingress = logs.find((entry) => entry.line_payment_ingress);
+  assert.equal(ingress?.line_payment_ingress, "held_uncertain");
+  assert.equal(ingress?.reason, "insufficient_transaction_evidence");
+  assert.ok([...h.r2.store.keys()].some((key) => !key.includes("/direct-user-candidates/")), "the partial slip is retained in the held review lane");
 });

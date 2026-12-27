@@ -12,9 +12,16 @@ on:
       - "admin-worker/public-model-review-test-coordinator.mjs"
       - "admin-worker/public-model-application-review.test.mjs"
       - "admin-worker/public-model-onboarding.test.mjs"
+      - "admin-worker/model-onboarding-phase-a-control.test.mjs"
+      - "admin-worker/src/model-onboarding-phase-a-control.js"
+      - "admin-worker/src/admin-dashboard-model-link-wrapper.js"
+      - "admin-worker/src/admin-login-hero-worker-core.js"
+      - "admin-worker/dashboard-model-line-link-wrapper.test.mjs"
       - "model-dashboard-presentation-worker/src/model-onboarding-phase-a-page.js"
       - "model-dashboard-presentation-worker/src/index.js"
       - "model-dashboard-presentation-worker/model-onboarding-phase-a.test.mjs"
+      - "model-dashboard-presentation-worker/model-job-board-owner-alias.test.mjs"
+      - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
       - ".github/workflows/model-onboarding-phase-a-ci.yml"
 
 permissions:
@@ -34,6 +41,9 @@ jobs:
           node --check admin-worker/src/model-onboarding-phase-a.js
           node --check admin-worker/src/model-liff-manual-review-worker.js
           node --check admin-worker/src/model-first-time-activation.js
+          node --check admin-worker/src/model-onboarding-phase-a-control.js
+          node --check admin-worker/src/admin-dashboard-model-link-wrapper.js
+          node --check admin-worker/src/admin-login-hero-worker-core.js
           node --check admin-worker/src/public-model-application-review.js
           node --check model-dashboard-presentation-worker/src/model-onboarding-phase-a-page.js
           node --check model-dashboard-presentation-worker/src/index.js
@@ -44,7 +54,10 @@ jobs:
             admin-worker/public-model-application-review.test.mjs \
             admin-worker/public-model-onboarding.test.mjs \
             admin-worker/model-onboarding-phase-a.test.mjs \
+            admin-worker/model-onboarding-phase-a-control.test.mjs \
+            admin-worker/dashboard-model-line-link-wrapper.test.mjs \
             admin-worker/model-line-link-review.test.mjs \
             admin-worker/model-liff-cross-origin-session.test.mjs \
             model-dashboard-presentation-worker/model-onboarding-phase-a.test.mjs \
+            model-dashboard-presentation-worker/model-job-board-owner-alias.test.mjs \
             model-dashboard-presentation-worker/index.test.mjs

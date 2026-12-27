@@ -36,7 +36,16 @@ function normalizeExtraction(payload, method) {
   };
 }
 
-async function callExtractor(env, image, route, method) {
+const EXTRACTOR_TIMEOUT_MS = 8000;
+const EXTRACTOR_MAX_TIMEOUT_MS = 100000;
+// Live webhook reads stay short. Only the background re-read of an image the
+// reader never answered for may wait longer for the text read.
+function extractorTimeout(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > EXTRACTOR_TIMEOUT_MS ? Math.min(Math.floor(n), EXTRACTOR_MAX_TIMEOUT_MS) : EXTRACTOR_TIMEOUT_MS;
+}
+
+async function callExtractor(env, image, route, method, timeoutMs = EXTRACTOR_TIMEOUT_MS) {
   if (!env.SLIP_EXTRACTOR || typeof env.SLIP_EXTRACTOR.fetch !== "function") {
     return { ok: false, error: "extractor_binding_missing", result: null };
   }
@@ -51,7 +60,7 @@ async function callExtractor(env, image, route, method) {
         "x-request-id": `line-${crypto.randomUUID()}`,
       },
       body: image.body,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeoutMs),
     }));
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) return { ok: false, error: `extractor_${response.status}`, result: null };
@@ -61,11 +70,11 @@ async function callExtractor(env, image, route, method) {
   }
 }
 
-export async function extractPaymentEvidence(env = {}, image = {}) {
+export async function extractPaymentEvidence(env = {}, image = {}, options = {}) {
   const qr = await callExtractor(env, image, "/v1/extract/qr", "qr");
   if (qr.ok && clean(qr.result?.payment_ref)) return qr.result;
 
-  const ocr = await callExtractor(env, image, "/v1/extract/ocr", "ocr");
+  const ocr = await callExtractor(env, image, "/v1/extract/ocr", "ocr", extractorTimeout(options.ocrTimeoutMs));
   if (ocr.ok) {
     const result = ocr.result || {};
     if (result.payment_ref || result.amount_thb != null || result.paid_at || result.payer_name || result.sender_bank || result.receiver_bank) return result;
@@ -294,9 +303,10 @@ export async function analyzeProductionPaymentProof({
   // Callers opt in to read-only QR/OCR; extraction never verifies payment.
   automatedExtraction = false,
   paymentContextConfirmed = false,
+  extractorTimeoutMs = 0,
 } = {}) {
   const extraction = automatedExtraction
-    ? await extractPaymentEvidence(env, image)
+    ? await extractPaymentEvidence(env, image, { ocrTimeoutMs: extractorTimeoutMs })
     : {
         payment_ref: "",
         amount_thb: null,

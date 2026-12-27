@@ -1,0 +1,18 @@
+{
+  "evidence_type": "unauthenticated_public_liff_app_metadata",
+  "observed_at_utc": "2026-12-14T09:08:58Z",
+  "source_url": "https://api.line.me/liff/v2/apps/2010864854-N34SgCqq/contextToken",
+  "http_status": 200,
+  "authorization_header_sent": false,
+  "real_account_or_session_used": false,
+  "raw_context_token_logged_or_saved": false,
+  "selected_public_fields": {
+    "liffId": "2010864854-N34SgCqq",
+    "endpointUrl": "https://mmdbkk.com/sigil/model/dashboard",
+    "miniDomainAllowed": true,
+    "permanentLinkPattern": "concat"
+  },
+  "stage_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+  "stage_redirect_uri_is_under_published_endpoint": true,
+  "limitation": "Public configuration confirms origin/path compatibility. It is not evidence of completed real-account login or staging acceptance."
+}

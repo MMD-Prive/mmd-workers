@@ -1,3 +1,4 @@
+import { mountSigilOwnerAftercare } from './sigil-owner-aftercare-client.js';
 import { travelClock } from '../../shared/model-travel-eta.mjs';
 import { mountOwnerTravel } from './model-travel-owner-client.js';
 import { mountNotificationReview } from './notification-manual-review-client.js';
@@ -19,14 +20,20 @@ const mountNotificationReview=${mountNotificationReview.toString()};
 mountNotificationReview(notificationReview);
 const api='/v1/admin/jobs/owner-actions', jobs=document.getElementById('jobs'), status=document.getElementById('status');
 const selected=new URL(location.href).searchParams.get('session_id');
+const sigilAftercare=document.createElement('section');
+sigilAftercare.id='sigil-owner-aftercare';
+document.querySelector('main').append(sigilAftercare);
+const mountSigilOwnerAftercare=${mountSigilOwnerAftercare.toString()};
+mountSigilOwnerAftercare(sigilAftercare,selected);
+const listEndpoint=selected?api+'?session_id='+encodeURIComponent(selected):api;
 function text(tag,value,cls){const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;}
 async function load(){
-try{const r=await fetch(api,{credentials:'same-origin',cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'โหลดรายการไม่ได้');jobs.replaceChildren();
+try{const r=await fetch(listEndpoint,{credentials:'same-origin',cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'โหลดรายการไม่ได้');jobs.replaceChildren();
 for(const item of d.items.filter(x=>!selected||x.session_id===selected)){
 const row=document.createElement('article');row.append(text('h2',item.model_name||item.session_id));
 row.append(text('p',item.session_id+' · '+item.state+' · '+(item.customer_approved?'ลูกค้าอนุมัติแล้ว':'รอลูกค้าอนุมัติ')+' · '+(item.payout_amount_thb??'—')+' THB','meta'));
 if(item.payout_hold_reason)row.append(text('p',item.payout_hold_reason));
-const review=item.customer_review;if(review)row.append(text('p','รีวิว '+review.rating+'/'+(review.rating_scale||5)+'\n'+(review.issue_tags||[]).join(', ')+'\nข้อความถึง MMD: '+(review.private_mmd_message||'—')+'\nข้อความถึง Model: '+(review.private_model_message||'—'),'review'));
+const review=item.customer_review;if(review)row.append(text('p',(review.rating==null?'ข้อความรีวิว':'รีวิว '+review.rating+'/'+(review.rating_scale||5))+'\n'+(review.issue_tags||[]).join(', ')+'\nข้อความถึง SĪGIL: '+(review.private_mmd_message||'—')+'\nข้อความถึง Model: '+(review.private_model_message||'—'),'review'));
 const actions=document.createElement('div');actions.className='actions';const reason=document.createElement('input');reason.placeholder='เหตุผลตรวจสอบ / เลขอ้างอิงการโอน';reason.maxLength=500;reason.setAttribute('aria-label','เหตุผลหรือเลขอ้างอิงการโอน');actions.append(reason);
 for(const [action,label,enabled] of [['clear_completion_review','ตรวจจบงานผ่าน',item.actions.can_clear_completion],['hold_completion_review','พักการจ่าย',item.actions.can_hold_completion],['mark_payout_ready',item.state==='payout_pending'?'ส่งข้อมูลโอนซ้ำ':'พร้อมจ่าย / ส่งบัญชี',item.actions.can_mark_payout_ready||item.actions.can_resend_payout_instructions],['mark_payout_paid','ยืนยันโอนแล้ว',item.actions.can_mark_payout_paid]]){
 const b=text('button',label);b.disabled=!enabled;b.type='button';if(action==='mark_payout_ready')b.className='primary';b.onclick=async()=>{if(action==='mark_payout_paid'&&!confirm('ยืนยันว่าโอนเงินจริงแล้ว และกรอกเลขอ้างอิงการโอนถูกต้อง?'))return;

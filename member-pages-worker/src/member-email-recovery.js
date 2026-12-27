@@ -47,6 +47,50 @@ export function isMemberEmailRecoveryPath(url) {
   return RECOVERY_PATHS.has(normalizePath(url?.pathname || url || "/"));
 }
 
+// Only the verified LINE subject can resume a case. A matching email or a
+// reviewed request never substitutes for a fresh canonical member lookup.
+async function existingRecovery(env, subject) {
+  const line = canonicalLineId(subject);
+  if (!line || !env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) throw Error("recovery_lookup_unavailable");
+  const table = tableName(env.AIRTABLE_TABLE_IDENTITY_MERGE_REQUESTS, TABLES.mergeRequests);
+  const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}`);
+  url.searchParams.set("filterByFormula", `AND({line_user_id}=${formulaString(line)},{status}!="rejected")`);
+  url.searchParams.set("maxRecords", "2");
+  for (const field of ["line_user_id", "status", "merge_request_id", "source_path", "email_verified_at", "match_type", "Candidate Member", "identity_email"]) url.searchParams.append("fields[]", field);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await airtableFetch(env, new Request(url, { headers: airtableHeaders(env), signal: controller.signal }));
+    if (!response.ok) throw Error("recovery_lookup_unavailable");
+    const page = await response.json();
+    if (!Array.isArray(page?.records) || page.offset != null) throw Error("recovery_lookup_incomplete");
+    if (!page.records.length) return null;
+    const fields = page.records[0]?.fields;
+    if (page.records.length !== 1 || fields?.line_user_id !== line ||
+        fields.source_path !== "/member/api/liff/recovery" ||
+        !["pending_verification", "email_verified", "review_required", "approved", "applied"].includes(fields.status) ||
+        typeof fields.merge_request_id !== "string" || !/^IMR-[A-F0-9]{20}$/.test(fields.merge_request_id)) {
+      throw Error("recovery_requires_manual_check");
+    }
+    return { merge_request_id: fields.merge_request_id, record_id: page.records[0].id, resumed: true, otp: !fields.email_verified_at && ["pending_verification","review_required"].includes(fields.status) && fields.match_type === "exact_member_email" && fields["Candidate Member"]?.length === 1 && !!fields.identity_email, verified: !!fields.email_verified_at };
+  } finally { clearTimeout(timer); }
+}
+
+export async function resumeStatusRecovery(request, env, session, data) {
+  if (request.headers.get("x-mmd-status-view") !== "status22" || session.liff_intent !== "status" ||
+      session.member_exists !== false || data.member_resolved !== false) return data;
+  let recovery;
+  try {
+    const receipt = await existingRecovery(env, session.line_user_id);
+    if (!receipt) return data;
+    recovery = { state: "review_required", merge_request_id: receipt.merge_request_id, ...(receipt.otp && env.RECOVERY_EMAIL?.send ? {email_otp:true} : {}), ...(receipt.verified ? {email_verified:true} : {}) };
+  } catch {
+    recovery = { state: "unavailable" };
+  }
+  const { recovery_binding, ...view } = data;
+  return { ...view, screen: { ...data.screen, actions: [] }, identity_recovery: recovery };
+}
+
 export async function handleMemberEmailRecovery(request, env = {}) {
   if (request.method === "OPTIONS") {
     if (!isApprovedOrigin(request)) return json({ ok: false, error: { code: "ORIGIN_NOT_ALLOWED", message: "Same-origin request required." } }, 403);
@@ -59,6 +103,10 @@ export async function handleMemberEmailRecovery(request, env = {}) {
 
   const parsed = await readJson(request);
   if (!parsed.ok) return parsed.response;
+  if (request.headers.get("x-mmd-recovery") === "email-otp") {
+    try { return await recoveryEmailOtp(request, env, parsed.body); }
+    catch { return unavailable("RECOVERY_OTP_UNAVAILABLE"); }
+  }
   if (hasUnexpectedKeys(parsed.body, BODY_KEYS) || hasBrowserIdentityClaims(parsed.body)) return browserIdentityRejected();
 
   const email = normalizeEmail(parsed.body.email);
@@ -107,8 +155,10 @@ export async function handleMemberEmailRecovery(request, env = {}) {
   if (!lineUserId) return commitError(env, auth, "RECOVERY_LINE_IDENTITY_MISSING", "เปิดหน้านี้ใหม่ผ่าน LINE ของ MMD เพื่อยืนยันตัวตนครับ", 409);
 
   try {
-    const result = await inspectRecoveryEvidence(env, { lineUserId, email, memberIdCandidate, phone, telegramUsername, nickname });
-    const merge = await persistMergeRequest(env, {
+    // A stale form must not query other identities when review is already in progress.
+    const prior = await existingRecovery(env, lineUserId);
+    const result = prior ? null : await inspectRecoveryEvidence(env, { lineUserId, email, memberIdCandidate, phone, telegramUsername, nickname });
+    const merge = prior || await persistMergeRequest(env, {
       lineUserId,
       email,
       memberIdCandidate,
@@ -121,27 +171,24 @@ export async function handleMemberEmailRecovery(request, env = {}) {
 
     if (!/^IMR-[A-F0-9]{20}$/.test(merge.merge_request_id)) throw new Error("merge_request_receipt_invalid");
 
-    auth.session.identity_recovery_state = result.state;
+    auth.session.identity_recovery_state = "review_required";
     auth.session.identity_recovery_request_id = merge.merge_request_id;
     auth.session.identity_recovery_checked_at = new Date().toISOString();
-    if (result.state === "known_identity") auth.session.next_screen_key = email ? "renew_member_lookup" : "manual_review";
-    if (result.state === "review_required") auth.session.next_screen_key = "manual_review";
+    auth.session.next_screen_key = "manual_review";
 
     const response = await commitJson(env, auth, {
       ok: true,
       data: {
-        state: result.state,
+        state: "review_required",
         merge_request_id: merge.merge_request_id,
-        verification_required: result.state === "known_identity" && Boolean(email),
-        verification_channel: result.state === "known_identity" && email ? "email" : null,
+        verification_required: false,
+        verification_channel: null,
         verification_available: false,
-        next_action: result.state === "known_identity" && email
-          ? "email_verification_pending"
-          : "manual_review",
+        next_action: "manual_review",
         grants: noGrants(),
       },
     }, 200);
-    if (response.ok) console.info({ event: "member_email_recovery_queued", state: result.state, resumed: merge.resumed });
+    if (response.ok) console.info({ event: "member_email_recovery_queued", state: "review_required", resumed: merge.resumed });
     return response;
   } catch (error) {
     console.warn({ event: "member_email_recovery_failed", failure_class: safeFailure(error) });
@@ -256,7 +303,14 @@ export async function inspectRecoveryEvidence(env = {}, { lineUserId, email = ""
   const clientIds = uniqueRecordIds([...directClientIds, ...phoneClientIds, ...telegramClientIds, ...nicknameClientIds, ...accessClientIds]);
   const preSessionIds = uniqueRecordIds([...recordIds(preSession), ...recordIds(preSessionNickname)]);
   const memberHintIds = recordIds(memberHintMatches);
-  const canonicalAmbiguous = memberIds.length > 1
+  // A candidate already owned by another LINE is evidence for review only.
+  const otherOwner = (records, field) => records.some(row => {
+    const value = String(row?.fields?.[field] ?? "").trim();
+    return value && value !== lineId;
+  });
+  const conflict = otherOwner([...members, ...memberHintMatches], env.AIRTABLE_MEMBERS_LINE_USER_ID_FIELD || "line_id")
+    || otherOwner([...clients, ...clientsPhone, ...clientsTelegram, ...clientsNickname], env.AIRTABLE_CLIENTS_LINE_USER_ID_FIELD || "line_user_id");
+  const canonicalAmbiguous = conflict || memberIds.length > 1
     || clientIds.length > 1
     || memberHintIds.length > 1
     || preSessionNickname.length > 1
@@ -282,6 +336,7 @@ export async function inspectRecoveryEvidence(env = {}, { lineUserId, email = ""
     return {
       state: "review_required",
       match_type: "ambiguous",
+      lineConflict: conflict,
       confidence: 0,
       candidateMemberIds: uniqueRecordIds([...memberIds, ...memberHintIds]).slice(0, 2),
       candidateClientIds: clientIds.slice(0, 2),
@@ -318,16 +373,24 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
   const table = tableName(env.AIRTABLE_TABLE_IDENTITY_MERGE_REQUESTS, TABLES.mergeRequests);
   const idempotencyKey = await keyedDigest(env, `identity-recovery:${lineUserId}:${email || "-"}:${memberIdCandidate || "-"}:${phone || "-"}:${telegramUsername || "-"}:${nickname || "-"}`);
   const mergeRequestId = `IMR-${idempotencyKey.slice(0, 20).toUpperCase()}`;
-  const lease = await beginMergeRequestLease(env, idempotencyKey);
+  // Serialize different sets of evidence for the same person. Keep the
+  // original receipt fingerprint for exact retry and lost-write reconciliation.
+  const ownerKey = await keyedDigest(env, "identity-recovery-subject:" + lineUserId);
+  const lease = await beginMergeRequestLease(env, idempotencyKey, ownerKey);
   if (!lease.ok) {
     const recovered = lease.error === "REQUEST_MUTATION_UNCERTAIN"
-      ? await recoverMergeRequestAfterLostResponse(env, table, idempotencyKey, lease)
+      ? await recoverMergeRequestAfterLostResponse(env, table, idempotencyKey, lease, lineUserId)
       : null;
     if (recovered) return recovered;
     throw new Error(lease.error || "merge_request_in_flight");
   }
   let existing;
   try {
+    const prior = await existingRecovery(env, lineUserId);
+    if (prior) {
+      await finishMergeRequestLease(env, lease, "aborted");
+      return prior;
+    }
     existing = await airtableList(env, table, {
       filterByFormula: `{idempotency_key}=${formulaString(idempotencyKey)}`,
       maxRecords: 2,
@@ -341,7 +404,7 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
     throw new Error("merge_request_ambiguous");
   }
   if (existing.length === 1) {
-    if (existing[0]?.fields?.merge_request_id !== mergeRequestId) {
+    if (existing[0]?.fields?.merge_request_id !== mergeRequestId || existing[0].fields.line_user_id !== lineUserId || existing[0].fields.status === "rejected") {
       await finishMergeRequestLease(env, lease, "aborted");
       throw new Error("merge_request_receipt_invalid");
     }
@@ -352,13 +415,14 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
   const now = new Date().toISOString();
   const fields = {
     merge_request_id: mergeRequestId,
-    status: result.state === "known_identity" ? "pending_verification" : "review_required",
+    // Mailbox verification never authorizes a LINE transfer. Keep manual ownership review.
+    status: "review_required",
     line_user_id: lineUserId,
     line_identity_ref_hash: await keyedDigest(env, `line:${lineUserId}`),
     line_user_id_tail: lineUserId.slice(-6),
     match_type: result.match_type,
     match_confidence: result.confidence,
-    verification_method: result.state === "known_identity" && email ? "email_otp" : "admin_review",
+    verification_method: "admin_review",
     current_rights_source: RIGHTS_SOURCE,
     idempotency_key: idempotencyKey,
     source_path: "/member/api/liff/recovery",
@@ -373,6 +437,7 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
       telegram_username_hash: telegramUsername ? (await keyedDigest(env, `telegram:${telegramUsername}`)).slice(0, 24) : null,
       nickname_hint: nickname || null,
       member_id_hint_tail: memberIdCandidate ? memberIdCandidate.slice(-4) : null,
+      line_conflict: result.lineConflict === true,
       access_mutated: false,
       points_mutated: false,
       membership_mutated: false,
@@ -391,7 +456,7 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
   try {
     await markMergeRequestWriteStarted(env, lease);
     const created = await airtableCreate(env, table, fields);
-    if (created.fields?.merge_request_id !== mergeRequestId) throw new Error("merge_request_receipt_invalid");
+    if (created.fields?.merge_request_id !== mergeRequestId || created.fields.line_user_id !== lineUserId || created.fields.idempotency_key !== idempotencyKey) throw new Error("merge_request_receipt_invalid");
     await finishMergeRequestLease(env, lease, "committed");
     return { merge_request_id: mergeRequestId, record_id: created.id, resumed: false };
   } catch (error) {
@@ -400,12 +465,24 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
   }
 }
 
-async function beginMergeRequestLease(env, idempotencyKey) {
+async function beginMergeRequestLease(env, idempotencyKey, ownerKey) {
   const binding = env.CUSTOMER_REQUEST_MUTATION;
   if (!binding?.idFromName || !binding?.get) return { ok: false, error: "merge_request_mutation_unavailable" };
   const operation_id = crypto.randomUUID();
   const mutation_fingerprint = `identity-recovery:${idempotencyKey}`;
-  const id = binding.idFromName(`identity-recovery:${idempotencyKey}`);
+  // A pre-upgrade writer may still be awaiting a verified Airtable readback.
+  const legacyId = binding.idFromName(mutation_fingerprint);
+  const legacy = await binding.get(legacyId).fetch("https://identity-recovery/inspect", {
+    method: "POST", body: JSON.stringify({ action: "inspect" }),
+  });
+  const old = legacy?.ok && await legacy.json();
+  if (old?.ok !== true || !Object.hasOwn(old, "lease")) throw Error("recovery_lease_unavailable");
+  if (old.lease) {
+    if (!["uncertain", "writing"].includes(old.lease.status)) throw Error("merge_request_in_flight");
+    return { ok: false, id: legacyId, error: "REQUEST_MUTATION_UNCERTAIN",
+      operation_id: old.lease.operation_id, mutation_fingerprint: old.lease.mutation_fingerprint };
+  }
+  const id = binding.idFromName(`identity-recovery-subject:${ownerKey}`);
   const response = await binding.get(id).fetch("https://identity-recovery/begin", { method: "POST", body: JSON.stringify({ action: "begin", operation_id, mutation_fingerprint }) }).catch(() => null);
   const body = await response?.json().catch(() => null);
   if (!response?.ok) {
@@ -419,15 +496,16 @@ async function beginMergeRequestLease(env, idempotencyKey) {
     const next = await binding.get(id).fetch(`https://identity-recovery/${action}`, { method: "POST", body: JSON.stringify({ action, operation_id, mutation_fingerprint }) }).catch(() => null);
     if (!next?.ok) return { ok: false, error: `${action}_failed` };
   }
-  return { ok: true, operation_id, mutation_fingerprint };
+  return { ok: true, id, operation_id, mutation_fingerprint };
 }
 
-async function recoverMergeRequestAfterLostResponse(env, table, idempotencyKey, lease) {
+async function recoverMergeRequestAfterLostResponse(env, table, idempotencyKey, lease, lineUserId) {
+  if (lease.mutation_fingerprint !== "identity-recovery:" + idempotencyKey) throw Error("REQUEST_MUTATION_UNCERTAIN");
   const rows = await airtableList(env, table, { filterByFormula: `{idempotency_key}=${formulaString(idempotencyKey)}`, maxRecords: 2 });
   if (rows.length > 1) throw new Error("merge_request_ambiguous");
   if (rows.length !== 1 || !lease.id || !lease.operation_id || !lease.mutation_fingerprint) throw new Error("REQUEST_MUTATION_UNCERTAIN");
   const expectedRequestId = `IMR-${idempotencyKey.slice(0, 20).toUpperCase()}`;
-  if (rows[0]?.fields?.merge_request_id !== expectedRequestId) throw new Error("merge_request_receipt_invalid");
+  if (rows[0]?.fields?.merge_request_id !== expectedRequestId || rows[0].fields.line_user_id !== lineUserId || rows[0].fields.idempotency_key !== idempotencyKey) throw new Error("merge_request_receipt_invalid");
   const binding = env.CUSTOMER_REQUEST_MUTATION;
   const response = await binding.get(lease.id).fetch("https://identity-recovery/reconcile", { method: "POST", body: JSON.stringify({ action: "reconcile", operation_id: lease.operation_id, readback_verified: true, mutation_fingerprint: lease.mutation_fingerprint }) }).catch(() => null);
   if (!response?.ok) throw new Error("REQUEST_MUTATION_RECONCILE_REQUIRED");
@@ -437,8 +515,7 @@ async function recoverMergeRequestAfterLostResponse(env, table, idempotencyKey, 
 async function markMergeRequestWriteStarted(env, lease) {
   const binding = env.CUSTOMER_REQUEST_MUTATION;
   if (!lease?.operation_id || !binding?.idFromName || !binding?.get) throw new Error("merge_request_mutation_unavailable");
-  const key = lease.mutation_fingerprint?.replace(/^identity-recovery:/, "") || "";
-  const id = binding.idFromName(`identity-recovery:${key}`);
+  const id = lease.id;
   const response = await binding.get(id).fetch("https://identity-recovery/write_started", { method: "POST", body: JSON.stringify({ action: "write_started", operation_id: lease.operation_id, mutation_fingerprint: lease.mutation_fingerprint }) }).catch(() => null);
   if (!response?.ok) throw new Error("write_started_failed");
 }
@@ -446,8 +523,7 @@ async function markMergeRequestWriteStarted(env, lease) {
 async function finishMergeRequestLease(env, lease, status) {
   const binding = env.CUSTOMER_REQUEST_MUTATION;
   if (!lease?.operation_id || !binding?.idFromName || !binding?.get) throw new Error("merge_request_mutation_unavailable");
-  const key = lease.mutation_fingerprint?.replace(/^identity-recovery:/, "") || "";
-  const id = binding.idFromName(`identity-recovery:${key}`);
+  const id = lease.id;
   const response = await binding.get(id).fetch("https://identity-recovery/finish", { method: "POST", body: JSON.stringify({ action: "finish", operation_id: lease.operation_id, status, mutation_fingerprint: lease.mutation_fingerprint }) }).catch(() => null);
   if (!response?.ok && status !== "uncertain") throw new Error("merge_request_mutation_finish_failed");
 }
@@ -599,7 +675,7 @@ async function airtableList(env, tableNameValue, params = {}) {
   if (params.maxRecords) url.searchParams.set("maxRecords", String(params.maxRecords));
   const response = await airtableFetch(env, new Request(url.toString(), { headers: airtableHeaders(env) }));
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || !Array.isArray(data.records)) throw new Error(`airtable_${response.status || "malformed"}`);
+  if (!response.ok || !Array.isArray(data.records) || (params.complete && data.offset)) throw new Error(`airtable_${response.status || "malformed"}`);
   return data.records;
 }
 async function airtableListOptional(env, tableNameValue, params = {}) {
@@ -627,3 +703,90 @@ function airtableFetch(env, request) { return env.AIRTABLE_HTTP?.fetch ? env.AIR
 function apiHeaders(methods = "POST,OPTIONS") { return { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-methods": methods, "access-control-allow-headers": "content-type", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" }; }
 function json(body, status = 200, options = {}) { const headers = new Headers(apiHeaders()); if (options.allow) headers.set("allow", options.allow); for (const cookie of options.cookies || []) headers.append("set-cookie", cookie); return new Response(JSON.stringify(body), { status, headers }); }
 function withCors(request, response) { const headers = new Headers(response.headers); const origin = request.headers.get("origin") || ""; if (APPROVED_ORIGINS.has(origin)) headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); return new Response(response.body, { status: response.status, statusText: response.statusText, headers }); }
+
+async function recoveryEmailOtp(request, env, body) {
+  const stop = (status = 409) => json({ok:false, error:{code:"RECOVERY_REVIEW_REQUIRED"}}, status);
+  if (request.headers.get("origin") !== new URL(request.url).origin ||
+      !["inspect","send","verify"].includes(body?.op) ||
+      hasUnexpectedKeys(body, new Set(["op","merge_request_id","code"])) ||
+      !/^IMR-[A-F0-9]{20}$/.test(body.merge_request_id) ||
+      (body.op === "verify" && (typeof body.code !== "string" || !/^[0-9]{6}$/.test(body.code)))) return stop(400);
+  const token = cookieValue(request, SESSION_COOKIE);
+  if (!token || String(env.LIFF_SESSION_SECRET).length < 32) return stop(401);
+  const session = await env.LIFF_IDENTITY_KV.get("liff:session:" + await keyedDigest(env, "session:" + token), "json");
+  const line = canonicalLineId(session?.line_user_id);
+  if (!line || session.member_exists !== false || session.read_grace_only || session.liff_intent !== "status" ||
+      !session.recovery_binding || !(Number(session.expires_at) > Date.now()) ||
+      session.identity_key !== await keyedDigest(env, "identity:" + line)) return stop(401);
+
+  const table = tableName(env.AIRTABLE_TABLE_IDENTITY_MERGE_REQUESTS, TABLES.mergeRequests);
+  const readCase = async () => {
+    const receipt = await existingRecovery(env, line);
+    if (!receipt || receipt.merge_request_id !== body.merge_request_id || !safeRecordId(receipt.record_id)) return null;
+    const rows = await airtableList(env, table, {filterByFormula:"RECORD_ID()=" + formulaString(receipt.record_id), maxRecords:2, complete:true});
+    const f = rows[0]?.fields;
+    if (rows.length !== 1 || rows[0].id !== receipt.record_id || f?.line_user_id !== line ||
+        f.merge_request_id !== body.merge_request_id || f.source_path !== "/member/api/liff/recovery" ||
+        !["pending_verification","review_required"].includes(f.status) || f.reviewed_at || f.applied_at ||
+        f.match_type !== "exact_member_email" || f["Candidate Member"]?.length !== 1 ||
+        !Array.isArray(f["Candidate Member"]) || !safeRecordId(f["Candidate Member"][0]) ||
+        (f["Candidate Client"]?.length || 0) > 1) return null;
+    const email = normalizeEmail(f.identity_email);
+    if (!email || /[<>,;\\\s]/.test(email)) return null;
+    const field = env.AIRTABLE_MEMBERS_EMAIL_FIELD || "Contact Email";
+    const members = await airtableList(env, env.AIRTABLE_TABLE_MEMBERS || TABLES.members,
+      {filterByFormula:emailFormula([field],email), maxRecords:2, complete:true});
+    if (members.length !== 1 || members[0].id !== f["Candidate Member"][0] ||
+        normalizeEmail(members[0].fields?.[field]) !== email) return null;
+    const clientId = f["Candidate Client"]?.[0];
+    if (clientId) {
+      if (!safeRecordId(clientId) || !Array.isArray(f["Candidate Client"]) ||
+          members[0].fields.Clients?.length !== 1 || members[0].fields.Clients[0] !== clientId) return null;
+      const clients = await airtableList(env, env.AIRTABLE_TABLE_CLIENTS || TABLES.clients,
+        {filterByFormula:"RECORD_ID()=" + formulaString(clientId), maxRecords:2, complete:true});
+      if (clients.length !== 1 || clients[0].id !== clientId ||
+          clients[0].fields.line_user_id !== members[0].fields.line_id ||
+          normalizeEmail(clients[0].fields["Contact Email"]) !== email) return null;
+    }
+    return {id:receipt.record_id, email, member:members[0].id, client:f["Candidate Client"]?.[0] || "",
+      previousLine:members[0].fields.line_id || "", verified:!!f.email_verified_at};
+  };
+  const target = await readCase();
+  if (!target) return stop();
+  if (body.op === "inspect") return json({ok:true,data:{state:target.verified ? "owner_review" : "email_otp"}});
+  if (target.verified) return stop();
+  const scope = await keyedDigest(env, JSON.stringify(["recovery-v1",line,session.recovery_binding,body.merge_request_id,target]));
+  const mailbox = await keyedDigest(env, "recovery-mailbox:" + target.email);
+  const coordinator = env.CUSTOMER_REQUEST_MUTATION;
+  const stub = coordinator.get(coordinator.idFromName("recovery-otp:" + mailbox));
+  let code = body.code;
+  if (body.op === "send") {
+    if (!env.RECOVERY_EMAIL?.send) return stop(503);
+    let value;
+    do { value = crypto.getRandomValues(new Uint32Array(1))[0]; } while (value >= 4294000000);
+    code = String(value % 1000000).padStart(6,"0");
+  }
+  const proof = await keyedDigest(env, "recovery-code:" + scope + ":" + code);
+  const gate = await stub.fetch("https://identity-recovery/otp", { method:"POST",
+    body:JSON.stringify({action:"recovery-otp",op:body.op,scope,proof}) });
+  if (!gate.ok || (await gate.json()).ok !== true) return stop(gate.status === 400 ? 400 : 429);
+  if (body.op === "send") {
+    await env.RECOVERY_EMAIL.send({from:"noreply@mmdbkk.com", to:target.email,
+      subject:"ยืนยันอีเมลสำหรับ MY STATUS",
+      text:"รหัสยืนยันของคุณคือ " + code + " ใช้ได้ 5 นาที กรอกใน MY STATUS เท่านั้น หากไม่ได้ขอรหัส กรุณาเพิกเฉย"});
+    return json({ok:true,data:{state:"code_sent"}});
+  }
+  // Recheck ownership evidence after consuming the challenge. Never write member or client links.
+  const current = await readCase();
+  if (JSON.stringify(current) !== JSON.stringify(target) || !(Number(session.expires_at) > Date.now())) return stop();
+  const url = "https://api.airtable.com/v0/" + encodeURIComponent(env.AIRTABLE_BASE_ID) + "/" + encodeURIComponent(table) + "/" + target.id;
+  const at = new Date().toISOString();
+  const result = await airtableFetch(env, new Request(url, {method:"PATCH",
+    headers:{...airtableHeaders(env),"content-type":"application/json"},
+    body:JSON.stringify({fields:{email_verified_at:at,verification_method:"email_otp"}})}));
+  if (!result.ok) return stop(503);
+  const saved = await result.json();
+  if (saved.id !== target.id || saved.fields?.merge_request_id !== body.merge_request_id ||
+      saved.fields?.line_user_id !== line || Date.parse(saved.fields.email_verified_at) !== Date.parse(at)) return stop(503);
+  return json({ok:true,data:{state:"owner_review",grants:noGrants()}});
+}

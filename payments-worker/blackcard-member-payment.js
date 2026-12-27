@@ -107,7 +107,7 @@ export async function handleBlackCardMemberPayment(request, env, adapters) {
       let session = await unique(env,'sessions',formula,true);
       if (!session && previous) throw httpError(409,'blackcard_existing_order_incomplete');
       if (!session && action === 'start') {
-        const created = await airtable(env,'sessions','?returnFieldsByFieldId=true',{method:'PATCH',body:JSON.stringify({performUpsert:{fieldsToMergeOn:['session_id']},records:[{fields:{[F.id]:sessionId,[F.ref]:ref,[F.amount]:BLACKCARD_POLICY.amount_thb,[F.note]:'MMD Black Card membership · 35000 THB · 3 years\nsource=my_mmd_blackcard;official_verify_required=true',Client:[client.id]}}]})});
+        const created = await airtable(env,'sessions','?returnFieldsByFieldId=true',{method:'PATCH',body:JSON.stringify({performUpsert:{fieldsToMergeOn:['session_id']},records:[{fields:{[F.id]:sessionId,[F.ref]:ref,[F.amount]:BLACKCARD_POLICY.amount_thb,[F.note]:`MMD Black Card membership · 35000 THB · ${BLACKCARD_POLICY.duration_years} years\nsource=my_mmd_blackcard;official_verify_required=true`,Client:[client.id]}}]})});
         session = created.records?.[0];
       }
       if (!session) return json({ok:true,...BLACKCARD_POLICY,status:'not_started',companion:null,companions:PERSONAL_MAINS});

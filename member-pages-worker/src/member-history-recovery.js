@@ -612,17 +612,20 @@ export function privateCandidate(record, clientId, lineUserId = "") {
 export function consoleInboxCandidate(record, clientId, lineUserId = "") {
   const fields = record?.fields || {};
   const payload = parseObject(fields.payload_json);
-  const rawNote = clean([
+  const evidence = [
     fields.admin_note,
     fields.note,
     fields.message,
     fields.text,
-    typeof fields.payload_json === "string" ? fields.payload_json : "",
     payload.note,
     payload.message,
     payload.text,
     payload.admin_note,
-  ].filter(Boolean).join("\n"));
+  ];
+  const rawNote = clean(evidence.filter(v => typeof v === "string").join("\n"));
+  // Preserve historical deduplication keys without parsing metadata as a service note.
+  const fingerprint = [...evidence];
+  if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
   const intent = clean(fields.intent || payload.intent).toLowerCase();
   if (!rawNote && !intent) return null;
   const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
@@ -643,7 +646,7 @@ export function consoleInboxCandidate(record, clientId, lineUserId = "") {
     source_kind: "line_ofc",
     source_record_id: sourceRecordId,
     source_ref: sourceRef,
-    source_fingerprint_seed: rawNote || stableJson({ sourceRef, intent, amount, serviceDate }),
+    source_fingerprint_seed: clean(fingerprint.filter(Boolean).join("\n")) || stableJson({ sourceRef, intent, amount, serviceDate }),
     client_id: clientId,
     line_user_id: lineUserId,
     client_display_name: bounded(fields.line_display_name || fields.display_name || payload.display_name, 120),
@@ -656,7 +659,7 @@ export function consoleInboxCandidate(record, clientId, lineUserId = "") {
     location_text: bounded(fields.location_name || payload.location || details.location_text, 120),
     service_type: bounded(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
     cancelled,
-    detail_review_needed: !serviceDate,
+    detail_review_needed: !serviceDate || !amount,
     evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
   };
 }
@@ -669,8 +672,13 @@ function isLikelyJobNote(rawNote, intent, amount, date) {
 }
 
 function extractAmount(value) {
-  const matches = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
-  return matches.map((item) => money(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
+  const amounts = new Set();
+  const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
+  const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
+  for (const match of text.matchAll(prices)) {
+    amounts.add(money((match[1] || match[3]) + (match[2] || match[4] || "")));
+  }
+  return amounts.size === 1 ? [...amounts][0] : 0;
 }
 
 function extractDate(value) {

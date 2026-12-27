@@ -96,7 +96,8 @@ test("October public copy is retained for historical rendering", () => {
 });
 
 for (const packageCode of ["premium", "standard"]) {
-  test(packageCode + " offer DTO carries six calendar months and the policy-computed expiry", async () => {
+  test(packageCode + " offer DTO carries six calendar months and the policy-computed expiry", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(NOVEMBER) });
     const response = await card.handleLiffRenewalCard(new Request("https://mmdbkk.com/member/api/liff/renewal/offer"), {
       LIFF_RENEWAL_CARD_ENABLED: "true",
       TEST_SESSION: { lineUserId: "U" + "1".repeat(32), memberExists: true, memberProfile: { membership_expires_at: expiry } },

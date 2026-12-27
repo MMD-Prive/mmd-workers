@@ -55,7 +55,7 @@ test("admin login posts the exact visible credential with an explicit same-origi
   assert.match(html, /response\.ok&&response\.redirected/);
 });
 
-test("admin login preserves secure server-side flow and exposes the Image A production UI marker", async () => {
+test("admin login preserves secure server-side flow and exposes the 2027 production UI marker", async () => {
   const response = await render();
   const html = await response.text();
 
@@ -65,7 +65,7 @@ test("admin login preserves secure server-side flow and exposes the Image A prod
   assert.equal(response.headers.get("x-mmd-admin-origin"), "https://mmdbkk.com");
   assert.match(response.headers.get("content-security-policy") || "", /connect-src 'self'/);
   assert.match(html, /name="next" value="\/internal\/admin\/control-room"/);
-  assert.match(html, /BACK OFFICE ACCESS/);
+  assert.match(html, /data-layout="mmd-sigil-2027"/);
   assert.match(html, /MANAGED ACCOUNTS/);
-  assert.match(html, /SECURE · PRIVATE · INTERNAL/);
+  assert.match(html, /Internal Admin/);
 });

@@ -189,20 +189,53 @@ test("checkpts stops advertising the October pre-renewal CTA after the campaign 
   }, Date.parse("2026-11-01T00:00:00+07:00"));
   assert.doesNotMatch(afterCutoff.text, /ต่ออายุล่วงหน้าได้ถึง 31 ต.ค. 2569/);
   assert.match(afterCutoff.text, /promotion\/6-years-care-back/);
+  assert.match(afterCutoff.text, /31 ธ.ค. 2569/);
 });
 
-test("Guest/Public SUPPORT offers My Status and answers with two in-chat fields", async () => {
+test("Guest/Public SUPPORT offers My Status and protects private fields on unresolved accounts", async () => {
   for (const menu of ["guest", "public"]) await conversation(async ({ tap, send, replies, env }) => {
     env.LINE_AUTO_REPLY_ENABLED = "false";
     await tap(`mmd_action=rich_menu&menu=${menu}&button=5`);
-    assert.match(replies.at(-1).messages[0].text, /My Status/);
+    assert.match(replies.at(-1).messages[0].text, /MY STATUS/);
     const result = await send(textEvent(menu === "guest" ? "My Status" : "สถานะสมาชิก"));
     assert.equal(result.body.saved[0].reply_source, "deterministic");
-    assert.match(replies.at(-1).messages[0].text, /สถานะสมาชิก:.*\nวันหมดอายุ:/);
-    assert.doesNotMatch(replies.at(-1).messages[0].text, /https?:|Points|CARE BACK|promotion\/6-years-care-back|CTA:/);
+    const reply = replies.at(-1).messages[0].text;
+    if (menu === "guest") {
+      assert.match(reply, /ฝากให้เปอร์ตรวจต่อ/);
+      assert.doesNotMatch(reply, /ยืนยันบัญชี|https?:/);
+    } else {
+      assert.match(reply, /สถานะสมาชิก:.*\nวันหมดอายุ:/);
+      assert.doesNotMatch(reply, /https?:/);
+    }
+    assert.doesNotMatch(reply, /Points:|ประวัติการใช้บริการ:|CARE BACK|promotion\/6-years-care-back|CTA:|intent=renew/);
     assert.doesNotMatch(replies.at(-1).messages[0].text, /\d[\d,]*\s*(?:Points|แต้ม)/);
   });
 });
+
+for (const menu of ["guest", "public", "private"]) {
+  test(`${menu} SUPPORT leads to the canonical MY STATUS reply`, async () => {
+    const level = menu === "private" ? "private_premium" : "public_member";
+    let reads = 0;
+    await conversation(async ({ tap, send, replies }) => {
+      await tap(`mmd_action=rich_menu&menu=${menu}&button=5`);
+      assert.match(replies.at(-1).messages[0].text, /พิมพ์ MY STATUS/);
+      const before = replies.length;
+      await send(textEvent("MY STATUS"));
+      assert.equal(replies.length, before + 1);
+      const text = replies.at(-1).messages[0].text;
+      assert.match(text, /สถานะลูกค้า:.*(?:Premium|Member)/i);
+      assert.match(text, /หมดอายุวันที่ 2027-01-01/);
+      assert.equal(reads, 1);
+    }, { MEMBER_PAGES_WORKER: { fetch: async request => {
+      assert.equal((await request.json()).intent, "my_status");
+      reads++;
+      return Response.json({
+        ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: "resolved",
+        membership: { level, lifecycle: "active", expire_at: "2027-01-01" },
+      });
+    } } });
+  });
+}
 
 test("no opt-in, different customer, expired window, disabled model-free lane and failed delivery cannot start menu chat", async () => {
   await conversation(async ({ tap, send, replies, matrices, set }) => {

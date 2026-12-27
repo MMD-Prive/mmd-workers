@@ -33,6 +33,7 @@ jobs:
       - name: Promote existing code-only candidate; preserve all configuration
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AIRTABLE_API_KEY: ${{ inputs.candidate_version == '747a4e20-e2c0-4774-bb6b-4d88eab9b28a' && secrets.AIRTABLE_API_KEY || '' }}
           BASELINE_VERSION: ${{ inputs.baseline_version }}
           CANDIDATE_VERSION: ${{ inputs.candidate_version }}
           SOURCE_SHA: ${{ inputs.source_sha }}

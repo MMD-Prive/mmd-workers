@@ -1,10 +1,12 @@
+import { membershipPrice } from "./membership-promotions-client.js";
 import { privateRenewalTiming } from "../../shared/membership-promotion-policy.mjs";
+import { PRIVATE_RENEWAL_POLICY } from "./renewal-offer.js";
 // Read-only guard around the existing renewal offer/purchase owner.
 // It never writes membership, Points, payment verification or historic evidence.
 export const RENEWAL_PRICE_POLICY = "renewal_90_days_20261027";
 const RULES = Object.freeze({
-  standard: Object.freeze({ amount: 1000 }),
-  premium: Object.freeze({ amount: 2500 }),
+  standard: Object.freeze({ get amount() { return membershipPrice("renewal", "standard", 1000); } }),
+  premium: Object.freeze({ get amount() { return membershipPrice("renewal", "premium", 2500); } }),
 });
 const token = value => String(value || "").trim().toLowerCase();
 const isPackage = value => Object.hasOwn(RULES, value);
@@ -18,7 +20,7 @@ export function evaluateRenewalEligibility(session, spend, requestedPackage = ""
   if (session?.memberExists !== true || !isPackage(current)) return { state: "defer" };
   if (!isPackage(selected)) return { state: "invalid" };
   const base = { package_code: selected, current_package_code: current,
-    current_expires_at: session.memberProfile?.membership_expires_at || null,
+    current_expires_at: session.verifiedRenewalExpiry || session.memberProfile?.membership_expires_at || null,
     pricing_policy: RENEWAL_PRICE_POLICY };
   if (["blocked", "suspended", "revoked", "pending_review", "under_review"].includes(token(session.memberProfile?.membership_status))) {
     return { ...base, state: "review", reason: "membership_review" };
@@ -26,18 +28,17 @@ export function evaluateRenewalEligibility(session, spend, requestedPackage = ""
   // Switching an active tier requires reviewed settlement semantics, not merely
   // replacing the current member tier in the quote. Do not downgrade benefits.
   if (selected !== current) return { ...base, state: "review", reason: "package_change_review" };
-  // Existing active members may prepay from their verified future expiry even
-  // when their service spend is below a spend-based renewal threshold.
-  // The existing offer owner still resolves the term, promotion and settlement.
-  const timing = privateRenewalTiming(session.memberProfile?.membership_expires_at, now);
+  // This guard only covers membership state and expiry windows. The offer owner
+  // applies the 365-day service spend rule before any price or payment intent.
+  const timing = privateRenewalTiming(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, now);
   if (timing?.active && token(session.memberProfile?.membership_status) === "active") {
     return { ...base, state: "eligible", amount_thb: RULES[selected].amount,
       price_rule: `active_advance_${selected}`, renewal_starts_at: timing.start_at,
-      history_status: "not_required_for_advance", discount_verified: true };
+      discount_verified: true };
   }
   if (timing?.expired_within_90_days) return { ...base, state: "eligible", amount_thb: RULES[selected].amount,
     price_rule: `expired_within_90_days_${selected}`, renewal_starts_at: timing.start_at,
-    history_status: "not_required_for_90_day_renewal", discount_verified: true };
+    discount_verified: true };
   return { ...base, state: "review", reason: timing?.expiry_known
     ? "renewal_expired_over_90_days_review_required" : "canonical_expiry_required" };
 }
@@ -91,12 +92,16 @@ export async function withLiffRenewalEligibility(request, env, next, { readSessi
   if (!offer || !response.ok || !String(response.headers.get("content-type") || "").includes("application/json")) return response;
   const payload = await response.clone().json().catch(() => null);
   if (payload?.ok !== true || payload.status !== "ready") return response;
-  if (payload.package_code !== context.package_code || payload.amount_thb !== context.amount_thb) {
+  // Below the spend threshold the offer owner quotes the signup price instead.
+  const amount = payload.price_rule === `signup_terms_${context.package_code}`
+    ? PRIVATE_RENEWAL_POLICY[context.package_code].signup_amount_thb : context.amount_thb;
+  if (payload.package_code !== context.package_code || payload.amount_thb !== amount) {
     return reviewResponse({ ...context, state: "review", reason: "price_policy_review" }, "GET");
   }
   const headers = new Headers(response.headers);
   headers.delete("content-length"); headers.delete("etag");
   headers.set("cache-control", "no-store"); headers.set("x-mmd-renewal-policy", RENEWAL_PRICE_POLICY);
   const { state, ...safe } = context;
-  return new Response(JSON.stringify({ ...payload, ...safe }), { status: response.status, headers });
+  if (payload.renewal_eligibility && payload.renewal_eligibility !== "eligible") safe.discount_verified = false;
+  return new Response(JSON.stringify({ ...safe, ...payload }), { status: response.status, headers });
 }

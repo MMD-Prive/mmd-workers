@@ -25,7 +25,7 @@ const REVIEWED_CARD_ROUTES = Object.freeze({
 export const SALES_ROUTES = Object.freeze({
   status: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview",
   signup: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
-  privateSignup: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
+  privateSignup: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private",
   renewal: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package",
   membership: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview",
   payment: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment",

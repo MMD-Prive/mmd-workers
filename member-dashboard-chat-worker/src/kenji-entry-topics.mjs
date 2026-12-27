@@ -8,6 +8,7 @@ const commands = new Map([
   ['เปิด booking', 'model_request_booking'],
   ['พร้อมส่งคำขอจอง'.normalize('NFKC'), 'model_request_booking'],
   ['my status', 'my_status'],
+  ['คุยกับเปอร์', 'per_review'],
   ['promotion', 'promotion'],
   ['find model', 'models'],
   ['apply job', 'jobs'],
@@ -25,10 +26,10 @@ export function entryTopicCommand(event = {}) {
   if(event.type !== 'message' || event.message?.type !== 'text' || event.source?.type !== 'user') return '';
   return commands.get(String(event.message.text || '').normalize('NFKC').trim().toLowerCase()) || '';
 }
-const status='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
+const status='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const signup='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private';
 const profiles='https://mmdbkk.com/profiles';
-const booking='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=jobs';
+const booking='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&return_to=%2Fbooking';
 const yourRequest='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=my-requests';
 export function entryTopicReply(command) {
   const text={

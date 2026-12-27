@@ -76,7 +76,7 @@ test('Console A remains A after refresh and reopening the same Dashboard link',a
   const reopened=await run(200,payload,'?session_id=sess_A');
   assert.equal(reopened.context.ses.session_id,'sess_A');
   assert.ok(f.requests.every(x=>x.options.method===undefined));
-  assert.ok(f.requests.every(x=>x.url==='/v1/model/session/current'),'context does not select or authorize an API record');
+  assert.ok(f.requests.every(x=>x.url==='/v1/model/session/current?session_id=sess_A'),'the same selector is requested after reload');
 });
 for(const [status,payload] of [[200,{ok:true,session:{session_id:'sess_B'}}],[200,{ok:true,session:null}],[404,{ok:false,error:'session_not_found'}]]){
  test('pinned A blocks '+status+'/'+(payload.session?.session_id||'missing')+' without showing another job or sending an action',async()=>{

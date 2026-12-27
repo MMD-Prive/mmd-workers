@@ -75,6 +75,14 @@ export async function buildCustomer360MemberProfile({ env = {}, memberFields = {
   };
 }
 
+export async function readQaSigilWorld(env, fields, listRecords) {
+  // The QA projection uses the confirmed member key only, never an email alias.
+  if (!env.AIRTABLE_MEMBER_PACKAGES_MEMBER_ID_FIELD) return null;
+  const result = await readPackages(env, { member_id: fields.member_id, memberFields: fields },
+    listRecords, historyWindow(new Date()));
+  return result.worlds.sigil;
+}
+
 async function readPackages(env, identity, listRecords, window) {
   const formula = formulaForIdentity({
     email: { field: configuredField(env, "AIRTABLE_MEMBER_PACKAGES_EMAIL_FIELD", "member_email"), value: identity.email, lower: true },

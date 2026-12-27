@@ -20,6 +20,12 @@ function bangkokDate(now) {
 
 function campaignOpen(now) {
   const today = bangkokDate(now);
+  return today >= "2026-09-01" && today <= "2026-12-31";
+}
+
+// Phase 1 pre-renewal window stays separate from the campaign window.
+function phase1RenewalOpen(now) {
+  const today = bangkokDate(now);
   return today >= "2026-09-01" && today <= "2026-10-31";
 }
 
@@ -64,8 +70,9 @@ function checkptsCta(liveTruth = {}, now = Date.now()) {
   const membership = liveTruth.membership || {};
   const lifecycle = String(membership.lifecycle || "").trim().toLowerCase();
   const open = campaignOpen(now);
+  const renewalOpen = phase1RenewalOpen(now);
   const campaign = open
-    ? `CARE BACK ถึง 31 ต.ค. 2569: บันทึก Birthday Wish สำเร็จแล้วจึงรับคูปองส่วนตัวสูงสุด 10% ใช้ได้ 1 ครั้ง; ส่วนลดจริงขึ้นกับระดับนายแบบและรูปแบบบริการ. รายละเอียดและโปสเตอร์: ${CARE_BACK_URL}`
+    ? `CARE BACK ถึง 31 ธ.ค. 2569: บันทึก Birthday Wish สำเร็จแล้วจึงรับคูปองส่วนตัวสูงสุด 10% ใช้ได้ 1 ครั้ง; ส่วนลดจริงขึ้นกับระดับนายแบบและรูปแบบบริการ. รายละเอียดและโปสเตอร์: ${CARE_BACK_URL}`
     : `ดูสิทธิ์และเงื่อนไขล่าสุดได้ที่ ${CARE_BACK_URL}`;
 
   if (liveTruth.ok !== true || liveTruth.authority !== POINTS_AUTHORITY || liveTruth.identity_status !== "resolved") {
@@ -75,7 +82,7 @@ function checkptsCta(liveTruth = {}, now = Date.now()) {
     if (isCuratedTier(membership)) {
       return `CTA: สิทธิ์ ${String(membership.label || "สมาชิก")} ต้องให้เปอร์ดูแลเป็นรายบุคคลครับ ยังไม่แสดงแพ็กเกจต่ออายุทั่วไป. ${campaign}`;
     }
-    if (isPaidPrivateTier(membership) && open) {
+    if (isPaidPrivateTier(membership) && renewalOpen) {
       return `CTA: สมาชิกยังใช้งานอยู่ ต่ออายุล่วงหน้าได้ถึง 31 ต.ค. 2569 เท่านั้นครับ. ดูแพ็กเกจต่ออายุ: ${RENEW_URL}. Verify CARE BACK เพิ่มสมาชิก 1 ปีจากวันหมดอายุจริง; Standard ที่เข้าเงื่อนไขเพิ่ม 180 วัน, Premium เพิ่ม 1 ปี. ${campaign}`;
     }
     return `CTA: หน้าต่างต่ออายุล่วงหน้าถึง 31 ต.ค. 2569 ปิดแล้วครับ ส่งคำว่า “คุยกับเปอร์” หากต้องการให้ตรวจทางเลือกต่อไป. ${campaign}`;

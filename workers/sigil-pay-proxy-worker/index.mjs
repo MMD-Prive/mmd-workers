@@ -72,6 +72,67 @@ export const BOOTSTRAP = `<script data-sigil-pay-liff>
 })();
 </script>`;
 
+// The Webflow page now loads the checkout runtime from a pinned, SRI-protected file.
+// Only that exact repository file, at a full commit SHA, is accepted.
+const RUNTIME_SRC = /\ssrc="(https:\/\/cdn\.jsdelivr\.net\/gh\/MMD-Prive\/mmd-workers@[0-9a-f]{40}\/webflow\/sigil\/pay\/sigil-pay-v21\.js)"/;
+const RUNTIME_INTEGRITY = /\sintegrity="(sha384-[A-Za-z0-9+/]{64})"/;
+const SCRIPTS = /(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi;
+
+// Runs in the browser: wait for LINE, normalize the token, then load the untouched runtime.
+function startRuntime(runtime, tokenFromSearch) {
+  function fail(title, message) {
+    var root = document.getElementById('sigil-pay-v21');
+    if (!root) return;
+    var find = function (name) { return root.querySelector('[data-sp21-' + name + ']'); };
+    var put = function (name, value) { var node = find(name); if (node) node.textContent = value; };
+    var hide = function (name, hidden) { var node = find(name); if (node) node.hidden = hidden; };
+    put('error-title', title);
+    put('error-message', message);
+    hide('loading', true);
+    hide('content', true);
+    hide('error', false);
+    root.removeAttribute('aria-busy');
+    // The runtime owns this button normally; it is not on the page in this state.
+    var retry = find('retry');
+    if (retry) retry.onclick = function () { location.reload(); };
+  }
+  Promise.resolve(window.__sigilPayReady).then(function (ready) {
+    if (ready === false) {
+      fail('เปิดผ่าน LINE ไม่สำเร็จครับ', 'กรุณาปิดหน้านี้แล้วเปิดจากลิงก์ล่าสุดอีกครั้ง');
+      return;
+    }
+    // The runtime reads ?t= itself but misses a LIFF state that contains a path (/?t=...).
+    var token = tokenFromSearch(location.search);
+    if (token && !(new URLSearchParams(location.search).get('t') || '').trim()) {
+      var url = new URL(location.href);
+      url.searchParams.set('t', token);
+      history.replaceState(history.state, '', url.href);
+    }
+    var script = document.createElement('script');
+    script.id = 'mmd-sigil-pay-v21-runtime';
+    script.integrity = runtime.integrity;
+    script.crossOrigin = 'anonymous';
+    script.onerror = function () {
+      fail('โหลดหน้าชำระเงินไม่สำเร็จครับ', 'กรุณาตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง หรือติดต่อ MMD');
+    };
+    script.src = runtime.src;
+    document.body.appendChild(script);
+  });
+}
+
+export function gateExternalRuntime(html) {
+  const tags = [...html.matchAll(SCRIPTS)].filter(([, open]) => /\ssrc=/i.test(open) && /\/sigil-pay-v21\.js|mmd-sigil-pay-v21-runtime/.test(open));
+  if (!tags.length) return null;
+  const src = tags[0][1].match(RUNTIME_SRC);
+  const integrity = tags[0][1].match(RUNTIME_INTEGRITY);
+  const inlineCopy = [...html.matchAll(SCRIPTS)].some(([, , code]) => code.includes('function tokenFromUrl(){'));
+  if (tags.length !== 1 || inlineCopy || !src || !integrity) throw new Error('payment_runtime_contract_changed');
+  const runtime = JSON.stringify({src: src[1], integrity: integrity[1]});
+  const gate = '<script data-sigil-pay-qr>' + QR_LIBRARY + '</script>' +
+    `<script data-sigil-pay-runtime>(${startRuntime.toString()})(${runtime},${tokenFromSearch.toString()});</script>`;
+  return html.replace(tags[0][0], () => gate);
+}
+
 export async function readBounded(response) {
   const reader = response.body.getReader();
   const chunks = [];
@@ -92,15 +153,16 @@ export async function readBounded(response) {
 }
 
 export function prepareHtml(html) {
-  let patched = false;
-  const result = html.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi, (all, open, code, close) => {
+  const gated = gateExternalRuntime(html);
+  let patched = gated !== null;
+  const result = gated ?? html.replace(SCRIPTS, (all, open, code, close) => {
     if (!code.includes('document.getElementById("sigil-pay-v21")')) return all;
     patched = true;
     return open + QR_LIBRARY + '\n' + patchPaymentRuntime(code) + close;
   });
   if (!patched || !/<\/head>/i.test(result)) throw new Error('payment_page_contract_changed');
   return result.replace(/<div class="sp21__qr-ref">[\s\S]*?<\/div>/g,'')
-    .replace(/<small>PromptPay<\/small>\s*<strong data-sp21-promptpay-ref>[\s\S]*?<\/strong>/g,'โหลด QR ไม่สำเร็จ กรุณาลองใหม่หรือเลือกโอนธนาคาร')
+    .replace(/<small>PromptPay<\/small>\s*<strong data-sp21-promptpay-ref(?:="")?>[\s\S]*?<\/strong>/g,'โหลด QR ไม่สำเร็จ กรุณาลองใหม่หรือเลือกโอนธนาคาร')
     .replace(/<\/head>/i, '<style data-private-payment-theme>'+PRIVATE_PAYMENT_THEME+'</style>'+BOOTSTRAP + '</head>');
 }
 
@@ -140,7 +202,10 @@ export async function handle(request, fetcher = fetch, rewriter = () => new HTML
         element.setAttribute('href', new URL(href, UPSTREAM).href);
       }
     }}).transform(response);
-  } catch {
+  } catch (error) {
+    // Fixed codes only: never log the request URL, which carries the signed token.
+    const code = /^payment_[a-z_]+$/.test(error?.message) ? error.message : 'payment_upstream_error';
+    console.error('sigil-pay-proxy 503', code);
     return new Response('เปิดหน้าชำระเงินไม่ได้ชั่วคราว กรุณาลองอีกครั้ง', {
       status: 503, headers: {...headers, 'content-type': 'text/plain; charset=utf-8', 'retry-after': '30'}
     });

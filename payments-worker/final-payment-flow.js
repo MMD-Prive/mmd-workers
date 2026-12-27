@@ -1,3 +1,5 @@
+import { customerChoiceTerms } from "./customer-choice-terms.js";
+import { readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { requestSessionPaidProjection } from './session-paid-projection.js';
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
@@ -128,6 +130,10 @@ export async function ensureFinalPaymentIntentUnlocked(env, sessionId, beforeCre
   const session = await findSession(env, sessionId, true);
   if (!session?.id) throw httpError(404, "session_not_found");
 
+  const collection = readCuratedPaymentTerms(session.fields);
+  if (collection?.balance_due_when === "after_work" && !hasFinishedCuratedWork(session.fields, env)) {
+    throw httpError(409, "curated_balance_due_after_work");
+  }
   const summary = await readVerifiedSessionBalance(env, session);
   const balance = summary.remaining_amount_thb;
   if (balance > 0 && summary.verified_deposit_thb <= 0) throw httpError(409, "verified_deposit_required");
@@ -156,7 +162,22 @@ export async function ensureFinalPaymentIntentUnlocked(env, sessionId, beforeCre
     };
   }
 
-  if (!(balance > 0)) throw httpError(409, "no_amount_due");
+  if (!(balance > 0)) {
+    const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
+    if (!verifiedFull) throw httpError(409, "no_amount_due");
+    if(!beforeCreate)await syncDerivedBalance(env, session.id, summary);
+    return {
+      schema: "final_payment_intent_v1",
+      activated: true,
+      idempotent: true,
+      session_id: sessionId,
+      payment_ref: null,
+      payment_stage: "full",
+      amount_due_thb: 0,
+      final_payment_confirmed: true,
+      already_paid_in_full: true,
+    };
+  }
   if(beforeCreate)await beforeCreate();
   const now = new Date().toISOString();
   const created = await createRecord(env, paymentsTable(env), {
@@ -191,6 +212,25 @@ export async function finalPaymentSnapshot(env, sessionId) {
   const paymentRef = await stablePaymentRef(sessionId, "final");
   const payment = await findPaymentByRef(env, paymentRef, true);
   if (!payment?.id) {
+    // A customer-chosen full payment settles the original Public checkout;
+    // there is no final intent to find or create. Only verified ledger money
+    // can confirm the work gate.
+    const session = await findSession(env, sessionId, true);
+    if (session?.id && customerChoiceTerms(session.fields, env)) {
+      const summary = await readVerifiedSessionBalance(env, session);
+      const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
+      if (verifiedFull && summary.verified_paid_thb >= summary.total_amount_thb && summary.remaining_amount_thb <= 0) {
+        return {
+          schema: "final_payment_status_v1",
+          session_id: sessionId,
+          payment_ref: paymentRef,
+          payment_stage: "full",
+          intent_exists: false,
+          final_payment_confirmed: true,
+          final_payment_status: "final_payment_confirmed",
+        };
+      }
+    }
     return {
       schema: "final_payment_status_v1",
       session_id: sessionId,
@@ -245,6 +285,10 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
   const sessionFields = session.fields || {};
   const lifecycleField = resolveLifecycleField(sessionFields);
   const current = code(sessionFields[lifecycleField]);
+  if (readCuratedPaymentTerms(sessionFields)?.balance_due_when === "after_work" && hasFinishedCuratedWork(sessionFields, env)) {
+    // Verification belongs to Payments. A payment after the job cannot rewind the work lifecycle.
+    return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false };
+  }
   if (current && current !== "final_payment_confirmed" && !FINAL_WAITING_STATES.has(current)) {
     throw httpError(409, "final_payment_lifecycle_conflict");
   }

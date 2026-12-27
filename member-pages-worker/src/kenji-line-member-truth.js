@@ -1,10 +1,12 @@
 import { readKenjiOwnerMembershipContext } from "./kenji-owner-membership-context.js";
+import { readVerifiedWalletBalance } from "./member-app-client-credits.js";
 import { readMyMmdVerifiedPointsContext } from "./my-mmd-lifetime-points.js";
 import { projectKenjiRenewalPromotion, readKenjiCareBackCoupon } from "./kenji-member-benefits.js";
 import { readKenjiPrivateSignupCatalog } from "./kenji-private-interest.js";
+import { readCurrentPromotions } from "./membership-promotions-client.js";
 import { resolveCanonicalRenewalOffer, renewalPriceForSpend } from "./renewal-offer.js";
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
-import { resolveCanonicalClientForLine } from "./member-app-client-history.js";
+import { readVerifiedLineServiceDates, resolveCanonicalClientForLine } from "./member-app-client-history.js";
 
 const PATH = "/__internal/kenji/member-truth";
 const SERVICE_HOST = "member-pages-worker.internal";
@@ -17,7 +19,7 @@ const TIMEOUT_MS = 2500;
 const ENTITLEMENT_TIMEOUT_MS = 900;
 const ENTITLEMENT_TABLE_FALLBACK = "MMD — Member Entitlements";
 const ENTITLEMENT_LINE_FIELD_FALLBACK = "line_user_id";
-const EXPLICIT_INTENTS = new Set(["membership_status", "membership_renewal", "points_status", "rights_check", "private_interest"]);
+const EXPLICIT_INTENTS = new Set(["my_status", "membership_status", "membership_renewal", "points_status", "rights_check", "private_interest"]);
 
 const CAPABILITY_PRIORITY = Object.freeze([
   "black_card",
@@ -66,7 +68,7 @@ function canonicalLineId(value) {
 }
 
 function safeDisplayName(value) {
-  return text(value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").slice(0, 120);
+  return text(value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 function safeTokens(value) {
@@ -189,9 +191,10 @@ async function readCanonicalEntitlementSnapshot(env, lineUserId, identity = {}) 
 
 async function readTruthContext(env, lineUserId, intent) {
   if (intent === "private_interest") {
-    return readCanonicalEntitlementSnapshot(env, lineUserId);
+    const snapshot = await readCanonicalEntitlementSnapshot(env, lineUserId);
+    return { status: snapshot.status, snapshot };
   }
-  if (["membership_status", "membership_renewal"].includes(intent)) {
+  if (["my_status", "membership_status", "membership_renewal"].includes(intent)) {
     const member = await readCanonicalMemberProfile(env, lineUserId);
     if (member.status === "resolved") return member;
     let client = null;
@@ -212,6 +215,11 @@ async function readTruthContext(env, lineUserId, intent) {
           snapshot,
           memberId: "",
         };
+      }
+      if (intent === "my_status" && member.status === "identity_unresolved" &&
+          snapshot.status === "no_entitlement" && ["prospect", "interested", "ลูกค้าที่สนใจ"].includes(
+            text(fields["Membership Status"] || fields.member_status).toLowerCase())) {
+        return { status: "prospect" };
       }
       return { status: snapshot.status };
     }
@@ -377,14 +385,26 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
   if (!lineUserId || (intent && !EXPLICIT_INTENTS.has(intent))) return json({ ok: false, error: "invalid_request" }, 400);
 
   const resolved = await readTruthContext(env, lineUserId, intent);
+  if (intent === "my_status" && resolved.status === "prospect") {
+    return json({ ok: true, authority: RESOLVER_SCHEMA, identity_status: "resolved", customer_status: "prospect",
+      service_history: await readVerifiedLineServiceDates(env, lineUserId) });
+  }
   const projection = projectKenjiLineMemberTruth(resolved?.status === "resolved" ? resolved : {});
-  const ownerContext = !projection && ["rights_check", "private_interest", "membership_status", "membership_renewal"].includes(intent)
+  const readStatusHistory = intent === "my_status" && ["identity_unresolved", "no_entitlement"].includes(resolved?.status);
+  const ownerContext = !projection && (readStatusHistory ||
+    ["rights_check", "private_interest", "membership_status", "membership_renewal"].includes(intent))
     ? await readKenjiOwnerMembershipContext(env, lineUserId) : null;
   const ownerProjection = ownerContext ? { ok: true, authority: RESOLVER_SCHEMA, identity_status: "owner_oa_linked", owner_membership_context: ownerContext } : null;
   if (intent === "private_interest") {
     // Read-only entitlement/catalog lane: no identity-link recovery or claim.
     const catalog = await readKenjiPrivateSignupCatalog(env);
-    return json({ ...(projection || ownerProjection || { ok: true, authority: RESOLVER_SCHEMA, identity_status: "unresolved" }), private_signup_catalog: catalog });
+    const member = projection?.membership;
+    // Keep OA history for internal callers without representing it as current entitlement.
+    const interestTruth = member
+      ? { ok: true, authority: RESOLVER_SCHEMA, identity_status: "resolved",
+        membership: { level: member.level, member_blocked: member.member_blocked } }
+      : ownerProjection || { ok: true, authority: RESOLVER_SCHEMA, identity_status: "unresolved" };
+    return json({ ...interestTruth, private_signup_catalog: catalog });
   }
   if (!projection) {
     if (ownerProjection) return json(ownerProjection);
@@ -392,12 +412,25 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     const body = { ok: false, status, failure_class: status, authority: RESOLVER_SCHEMA };
     return json(body, ["identity_unresolved", "no_entitlement"].includes(status) ? 200 : 503);
   }
-  if (intent === "points_status") {
+  if (["points_status", "my_status"].includes(intent)) {
     // Use the same read-only, payment-source-guarded ledger as My MMD.
     // A profile snapshot is never a fallback for an unavailable current read.
-    const context = await readMyMmdVerifiedPointsContext(env, { memberId: resolved.memberId, lineUserId, strictIdentity: true });
+    const showSummary = intent === "my_status" && projection.membership?.member_blocked === false
+      && ["active", "expiring_soon", "grace", "expired"].includes(projection.membership.lifecycle);
+    const canReadWallet = ["active", "expiring_soon"].includes(projection.membership.lifecycle);
+    let details;
+    const context = intent === "my_status" && !showSummary ? {} : await readMyMmdVerifiedPointsContext(
+      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, showSummary ? (clientId, pending, member) => {
+        details = Promise.all([
+          canReadWallet && !pending ? readVerifiedWalletBalance(env, clientId, member) : {status:"unavailable"},
+          readVerifiedLineServiceDates(env, lineUserId, new Date(), clientId),
+        ]);
+      } : undefined);
+    if (details) [projection.wallet, projection.service_history] = await details;
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance) && context.confirmedBalance >= 0
-      ? { status: "verified", active_points: context.confirmedBalance, valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
+      ? { status: "verified", active_points: context.confirmedBalance,
+          ...(showSummary ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints, carry_thb: context.carryThb ?? null } : {}),
+          valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
       : { status: "unavailable", active_points: null };
   }
   if (intent === "membership_renewal") {
@@ -412,7 +445,7 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     const promotionMembership = projection.former_private_membership
       ? { ...projection.former_private_membership, member_blocked: projection.membership.member_blocked }
       : projection.membership;
-    projection.promotion = projectKenjiRenewalPromotion(promotionMembership);
+    projection.promotion = projectKenjiRenewalPromotion(promotionMembership, new Date(), await readCurrentPromotions(env));
     projection.coupon = await readKenjiCareBackCoupon(env, lineUserId, resolved.memberId);
     const context = await readMyMmdVerifiedPointsContext(env, { memberId: resolved.memberId, lineUserId, strictIdentity: true });
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance)

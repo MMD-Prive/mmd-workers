@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import worker, { createLineSignature, inferLineIntent, KenjiModelIdempotency, resolveKenjiLineReply } from "../src/index.js";
+import worker, { claimKenjiModelEvent, createLineSignature, inferLineIntent, KenjiModelIdempotency, resolveKenjiLineReply } from "../src/index.js";
 import {
   generateKenjiModelReply,
   guardKenjiModelOutput,
@@ -828,4 +828,71 @@ test("per-user quota permits exact limit under concurrency, blocks over limit, a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("one-use round cannot claim a second message in another quota window or after expiry", async () => {
+  const values = new Map();
+  const object = new KenjiModelIdempotency({ storage: {
+    transaction: callback => callback({
+      get: async key => values.get(key),
+      put: async (key, value) => values.set(key, value),
+    }),
+  } });
+  const deadline = Date.now() + 300_000;
+  const claim = (key, window, expires = deadline) => object.fetch(new Request("https://dedupe/claim", {
+    method: "POST",
+    body: JSON.stringify({ key: key.repeat(64), quota_key: "c".repeat(64), quota_limit: 3,
+      quota_window: window, quota_window_seconds: 900, canary_deadline: expires }),
+  }));
+  assert.equal((await (await claim("a", 1)).json()).quota_allowed, true);
+  assert.equal((await (await claim("b", 2)).json()).quota_allowed, false);
+  assert.equal((await claim("d", 2, Date.now() - 1)).status, 400);
+  assert.equal((await claim("e", 2, Date.now() + 301_000)).status, 400);
+});
+
+test("one-use transport requires a matching unexpired claim and enforces the priced text request", async () => {
+  const deadline = Date.now() + 240_000;
+  const env = {
+    OPENAI_API_KEY: "test-key",
+    OPENAI_MODEL: "expensive-model",
+    LINE_KENJI_ONE_USE_CANARY_DEADLINE: new Date(deadline).toISOString(),
+  };
+  const calls = [];
+  const base = {
+    capability: "safe_conversation", text: "hello", env,
+    fetchImpl: async (_, request) => {
+      calls.push(JSON.parse(request.body));
+      return new Response(null, { status: 500 });
+    },
+  };
+  assert.equal((await generateKenjiModelReply(base)).attempted, false);
+  const claimed = { ...base, oneUseCanaryClaim: deadline };
+  assert.equal((await generateKenjiModelReply({
+    ...claimed, knowledge: [{ customer_answer: "ก".repeat(10_000) }],
+  })).attempted, false);
+  assert.equal((await generateKenjiModelReply(claimed)).attempted, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "gpt-5.4-mini");
+  assert.equal(calls[0].service_tier, "default");
+  assert.equal(calls[0].max_output_tokens, 320);
+  assert.equal(calls[0].tools, undefined);
+});
+
+test("one-use cohort blocks an unmatched account, a multi-account list and a pre-round message", async () => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(LINE_USER_ID));
+  const hash = Buffer.from(digest).toString("hex");
+  const deadline = Date.now() + 240_000;
+  const event = { type: "message", message: { type: "text", id: "fixture-message" },
+    source: { type: "user", userId: LINE_USER_ID }, timestamp: deadline - 100_000 };
+  const env = {
+    LINE_KENJI_MODEL_CANARY_HASHES: hash,
+    LINE_KENJI_ONE_USE_CANARY_DEADLINE: new Date(deadline).toISOString(),
+  };
+  const intake = { currentIntake: {} };
+  assert.equal((await claimKenjiModelEvent({ ...env, LINE_KENJI_MODEL_CANARY_HASHES: "b".repeat(64) }, event, intake)).reason,
+    "model_canary_not_eligible");
+  assert.equal((await claimKenjiModelEvent({ ...env, LINE_KENJI_MODEL_CANARY_HASHES: hash + "," + "b".repeat(64) }, event, intake)).reason,
+    "model_one_use_canary_ineligible");
+  assert.equal((await claimKenjiModelEvent(env, { ...event, timestamp: deadline - 300_001 }, intake)).reason,
+    "model_one_use_canary_ineligible");
 });

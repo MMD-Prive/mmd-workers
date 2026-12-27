@@ -40,10 +40,51 @@ test('no default or unknown operation makes a request', async () => {
 for (const [operation, key] of [
   ['sync-routes', 'CLOUDFLARE_ROUTES_API_TOKEN'], ['webhook', 'CLOUDFLARE_API_TOKEN'],
   ['menu', 'TELEGRAM_BOT_TOKEN'], ['premium-room', 'INTERNAL_API_TOKEN'], ['topic-smoke', 'INTERNAL_API_TOKEN'],
+  ['blackcard-membership-smoke', 'PAYMENTS_TELEGRAM_TOKEN'],
 ]) test(`${operation}: missing credential fails before I/O`, async () => {
   const f = fixture([]);
   await assert.rejects(runTelegramOperation(operation, { ...env, [key]: '' }, f.request), /missing_/);
   assert.equal(f.calls.length, 0);
+});
+
+const blackcardEnv = {
+  PAYMENTS_TELEGRAM_TOKEN: 'fixture-payments', TELEGRAM_CHAT_ID: 'wrong-group',
+  TG_THREAD_MEMBERSHIP: '61', TG_THREAD_PAYMENTS_MEMBERSHIP: '22', TEXT: 'untrusted override',
+};
+const receipt = {
+  chat: { id: -1003546439681 }, message_thread_id: 20, message_id: 123,
+  text: '[TEST] BLACK CARD\nทดสอบการแจ้งเตือนสมาชิกเท่านั้น ไม่มีธุรกรรมจริง ไม่ต้องตรวจยอดหรือเปิดสิทธิ์',
+};
+const accepted = result => ({ ok: true, telegram: { ok: true, result } });
+
+test('Black Card sends only the fixed, silent Membership text and returns a minimal receipt', async () => {
+  const f = fixture([accepted(receipt)]);
+  const result = await runTelegramOperation('blackcard-membership-smoke', blackcardEnv, f.request);
+  assert.deepEqual(result, { verified: true, topic: 20, message_id: 123 });
+  assert.equal(f.calls.length, 1);
+  const [call] = f.calls;
+  assert.equal(call.method, 'POST');
+  assert.equal(call.url, 'https://telegram-worker.malemodel-bkk.workers.dev/telegram/internal/send');
+  assert.equal(call.headers.Authorization, 'Bearer fixture-payments');
+  assert.deepEqual(call.body, {
+    chat_id: '-1003546439681', message_thread_id: 20, text: receipt.text,
+    disable_notification: true, disable_web_page_preview: true,
+  });
+});
+
+test('Black Card never retries or reports success on ambiguous or mismatched delivery', async () => {
+  for (const response of [
+    new Error('timeout'), new Response('bad response'), Response.json({ ok: false }, { status: 401 }),
+    { ok: true, telegram: { ok: false, result: receipt } }, accepted(null),
+    accepted({ ...receipt, chat: { id: 123 } }), accepted({ ...receipt, message_thread_id: 61 }),
+    accepted({ ...receipt, message_thread_id: 22 }), accepted({ ...receipt, text: 'wrong' }),
+    accepted({ ...receipt, message_id: 0 }), accepted({ ...receipt, message_id: undefined }),
+  ]) {
+    const f = fixture([response]);
+    await assert.rejects(runTelegramOperation('blackcard-membership-smoke', blackcardEnv, f.request),
+      /readback_required/);
+    assert.equal(f.calls.length, 1);
+  }
 });
 
 test('route sync is GET-only when the ten existing patterns already match', async () => {

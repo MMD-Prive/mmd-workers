@@ -4,10 +4,19 @@ import { pathToFileURL } from 'node:url';
 export const environmentName = 'mmd-production-mutation';
 export const adminWorkerSoloEnvironmentName = 'mmd-admin-worker-solo-mutation';
 export const soloReviewer = { login: 'mmdprive', id: 216427112 };
+export const secondReviewer = { login: 'ittchie', id: 59117682 };
 
-// The owner-authorized single-operator policy applies to every approved
-// production environment: Per is the sole required reviewer, self-review is
-// allowed, and administrator bypass remains disabled. Never mutate environment
+// Per must always be a reviewer. The only other accepted list is Per plus the
+// one named team account; either of them can then approve a release.
+export function validReleaseReviewers(reviewers) {
+  if (!Array.isArray(reviewers) || ![1, 2].includes(reviewers.length)) return false;
+  const expected = reviewers.length === 1 ? [soloReviewer] : [soloReviewer, secondReviewer];
+  return expected.every(person => reviewers.some(item => item?.type === 'User' &&
+    item.reviewer?.login === person.login && item.reviewer?.id === person.id));
+}
+
+// This policy applies to every approved production environment: the reviewers
+// are Per, or Per and the named team account, self-review is allowed, and administrator bypass remains disabled. Never mutate environment
 // settings here; missing, forbidden, or ambiguous protection stops release.
 export async function verifyProductionApproval(env, request = fetch) {
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch', 'manual dispatch required');
@@ -34,10 +43,7 @@ export async function verifyProductionApproval(env, request = fetch) {
   const reviewers = protection.protection_rules?.filter(rule => rule.type === 'required_reviewers');
   assert.equal(reviewers?.length, 1, 'one required-reviewer rule must exist');
   assert.equal(reviewers[0].prevent_self_review, false, 'owner-only production policy must allow self-review');
-  assert.equal(reviewers[0].reviewers?.length, 1, 'Per must be the sole required reviewer');
-  assert.equal(reviewers[0].reviewers[0].type, 'User', 'required reviewer must be an individual user');
-  assert.equal(reviewers[0].reviewers[0].reviewer?.login, soloReviewer.login, 'Per must be the required reviewer');
-  assert.equal(reviewers[0].reviewers[0].reviewer?.id, soloReviewer.id, 'required reviewer identity must match Per');
+  assert.ok(validReleaseReviewers(reviewers[0].reviewers), 'reviewers must be Per, or Per and the named team account');
   return { environment: targetEnvironment, approved_sha: env.GITHUB_SHA };
 }
 

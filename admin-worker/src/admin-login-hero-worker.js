@@ -1,4 +1,8 @@
 import {handleCoModelOwner} from "./co-model-owner.js";
+
+import { drainModelCompletionOwner } from "./model-completion-notification.js";
+import { drainTravelNotices } from "./model-travel-notification.js";
+import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';
 import { handlePartnerCoModelRead } from './co-model-partner-read.js';
 import { CO_MODEL_PATH } from '../../shared/co-model-service.mjs';
 import { allowAdminConsoleFrame } from "../../webflow/global/admin-console-views.mjs";
@@ -89,7 +93,10 @@ import {
   handleClientProfilePhotoSync,
   isClientProfilePhotoSyncRequest,
 } from "./client-profile-photo-history.js";
-import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage } from "./by-your-request-admin.js";
+import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage, checkCuratedRequestActive } from "./by-your-request-admin.js";
+import { CURATED_PAYMENT_CHECK_PATH, handleCuratedSelectionPayment } from "./curated-selection-payment.js";
+import { JOB_BOARD_CONTACT_ALERT_PATH, handleJobBoardContactAlert } from "./job-board-owner-publish.js";
+import { JOB_BOARD_CURATED_ADMISSION_PATH, handleJobBoardCuratedAdmission, drainCuratedReleaseNotices } from "./job-board-curated-admission.js";
 import { handleHistoricalImport, isHistoricalImportRequest } from "./by-your-request-historical-import.js";
 
 import {
@@ -109,6 +116,12 @@ import {
   isAdminBroadcastReadRequest,
   handleAdminJobBoardPublish,
   isAdminJobBoardPublishRequest,
+  handleAdminJobBoardEntryMode,
+  isAdminJobBoardEntryModeRequest,
+  handleAdminJobBoardBrief,
+  isAdminJobBoardBriefRequest,
+  handleAdminJobBoardClose,
+  isAdminJobBoardCloseRequest,
 } from "./job-board-owner-publish.js";
 import {
   handleSessionCreatorPageRequest,
@@ -288,13 +301,17 @@ const adminLoginHeroWorker = {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(hypeJobDaily);
     else await hypeJobDaily;
     await drainApprovedJobLinkNotifications(runtimeEnv);
-    await Promise.allSettled([drainOwnerTravelAlerts(runtimeEnv),drainOwnerPayoutInstructions(runtimeEnv)]);
+    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv), drainCuratedReleaseNotices(runtimeEnv)]);
     await reconcilePendingMembershipRecoveries(runtimeEnv);
     await observeGenuineLiffAcceptance(runtimeEnv);
     if (typeof worker.scheduled === "function") await worker.scheduled(event, runtimeEnv, ctx);
   },
   async fetch(request, env, ctx) {
     const runtimeEnv = modelMoneyRuntimeEnv(env);
+    if (new URL(request.url).pathname === "/__internal/admin/curated-request-check") return checkCuratedRequestActive(request, runtimeEnv);
+    if (new URL(request.url).pathname === CURATED_PAYMENT_CHECK_PATH) return handleCuratedSelectionPayment(request, runtimeEnv);
+    if (new URL(request.url).pathname === JOB_BOARD_CONTACT_ALERT_PATH) return handleJobBoardContactAlert(request, runtimeEnv);
+    if (new URL(request.url).pathname === JOB_BOARD_CURATED_ADMISSION_PATH) return handleJobBoardCuratedAdmission(request, runtimeEnv);
     // Read-only RPC must return before the generic contact backfill scheduler.
     if (new URL(request.url).pathname === CO_MODEL_PATH) return handlePartnerCoModelRead(request, runtimeEnv);
     const consolePath = new URL(request.url).pathname.replace(/\/+$/g, "") || "/";
@@ -322,7 +339,7 @@ const adminLoginHeroWorker = {
       }
       // Render before the generic admin backfill scheduling path. Opening this
       // read-only workspace must not start a background identity write.
-      return renderAdminConsolePage(gate.request || request);
+      return renderAdminConsolePage(gate.request || request, { owner: gate.actor?.role === "owner" });
     }
     // Trusted Telegram -> Admin Worker service-binding-only Standard group intake (#2141).
     // Do not let the public admin controller or its generic proxy handle this path.
@@ -398,6 +415,11 @@ const adminLoginHeroWorker = {
       const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
       if (gate.response) return gate.response;
       return handleModelJobPreview(gate.request, runtimeEnv);
+    }
+
+    if (normalizedPath === PUBLIC_REQUEST_PATH && method === 'GET') {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return readCreateJobPublicRequest(request, runtimeEnv, actor);
     }
 
     if (normalizedPath === JOB_PREFLIGHT_PATH && method === 'POST') {
@@ -476,6 +498,19 @@ const adminLoginHeroWorker = {
     if (isAdminJobBoardPublishRequest(normalizedPath, method)) {
       const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
       return handleAdminJobBoardPublish(request, runtimeEnv, actor);
+    }
+
+    if (isAdminJobBoardEntryModeRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardEntryMode(request, runtimeEnv, actor);
+    }
+    if (isAdminJobBoardBriefRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardBrief(request, runtimeEnv, actor);
+    }
+    if (isAdminJobBoardCloseRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardClose(request, runtimeEnv, actor);
     }
 
     // SIGIL Availability Snapshot is a service-only write boundary. It accepts
@@ -585,6 +620,7 @@ export default {
       ownerHtml: OWNER_HTML,
     });
     if (verification) return verification;
+    // Keep this call compatible with pinned Job Board bundles. The Admin Console installs its theme at module load.
     const response = await decorateInternalSilverTheme(request, await adminLoginHeroWorker.fetch(request, env, ctx));
     return allowAdminConsoleFrame(request, response);
   },

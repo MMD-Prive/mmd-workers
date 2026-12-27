@@ -1,3 +1,4 @@
+import { recoveryOtpState } from "./recovery-otp-state.js";
 // Recovered from live version 43f372c1; keep reconciliation semantics intact.
 export const CustomerRequestMutationCoordinator = class {
     constructor(state) {
@@ -5,6 +6,7 @@ export const CustomerRequestMutationCoordinator = class {
     }
     async fetch(request) {
       const body = await request.json().catch(() => null);
+      if (body?.action === "recovery-otp") return recoveryOtpState(this.state, body);
       if (!body?.action || body.action !== "inspect" && !body.operation_id) return Response.json({ ok: false, error: "invalid_request" }, { status: 400 });
       return this.state.blockConcurrencyWhile(async () => {
         const current = await this.state.storage.get("lease");

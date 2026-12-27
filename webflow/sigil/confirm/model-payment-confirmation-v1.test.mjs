@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-// sha256 of the original Webflow inline blocks (taken before the move)
+// SHA-256 of the reviewed Webflow blocks, including the Private payment artwork revision.
 const EXPECT = {
  "mc_css": [
   "b37f990839b4af3b1023ec05a0a8ea2b2b4786845017ce02d2808d1f7592c474",
@@ -22,7 +22,7 @@ const EXPECT = {
   "7ba09b7d9763e44a72a34e7c18ac73e6f6d538d3fba3f4922a77961dfebe68b2"
  ],
  "pc_js": [
-  "afe3abeed8a672089a408a9d7418fbfdae7b6bb42524065968e3e8c56c98e5d7"
+  "19d2f4e035c01f33f23fb82ccc9c0da582b0e0e16a505839d82d024629b2b10f"
  ]
 };
 

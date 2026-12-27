@@ -1,0 +1,7 @@
+# Protected room activation
+
+Staging runs at https://mmd-hype-protected-staging.malemodel-bkk.workers.dev/health with its own SQLite Durable Object. The health endpoint reads storage and reports configuration booleans. Both room switches start disabled.
+
+Use the designated test bot and two private test chats. Configure the bot token and webhook secret in Cloudflare Secrets, along with a scoped test Airtable token. Set a separate test Airtable base and its Client, Member Entitlements and Telegram Identity Binds table IDs. Configure the test room IDs and HYPE_PROTECTED_ROOM_TEST_USERS. Point only the test bot webhook at this staging service's /telegram/webhook. Use the staging MY MMD bind flow and an authorized test account. Confirm one private invitation, a forwarded request left pending, one matching approval, an idempotent replay and preservation of Black Room access on promotion.
+
+For a separately approved production release, configure the action ID and matching presence ID for each authorized room. Production dispatch requires HYPE_ROOM_RELEASE_MODE=production_canary, the room switch and an exact verified numeric ID in HYPE_PROTECTED_ROOM_CANARY_USERS. The staging allowlist cannot activate a production room. The canonical resolver and verified Client binding are still checked at invitation and join. Disable the room switch or remove its canary account to stop new dispatch. Keep the legacy VIP room variable unset. A green health check alone does not prove Telegram delivery.

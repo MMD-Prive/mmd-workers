@@ -186,7 +186,7 @@ async function readIdentityRecoveryRequest(env, lineUserId, mergeRequestId = "")
         candidate_member_ids: candidateMemberIds,
         candidate_client_ids: candidateClientIds,
       },
-      unresolved: ["review_required", "not_found", "unknown"].includes(safeText(fields.status, 80).toLowerCase()) || candidateMemberIds.length !== 1 && candidateClientIds.length !== 1,
+      unresolved: ["pending_verification", "email_verified", "approved", "review_required", "not_found", "unknown"].includes(safeText(fields.status, 80).toLowerCase()) || candidateMemberIds.length !== 1 && candidateClientIds.length !== 1,
       source_path: safeText(fields.source_path, 160) || null,
       created_at: safeTimestamp(fields.created_at),
       updated_at: safeTimestamp(fields.updated_at),
@@ -208,7 +208,7 @@ async function readIdentityRecoveryInbox(env) {
     const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(new Request(url, { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, signal: controller.signal })) : await fetch(new Request(url, { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, signal: controller.signal }));
     const payload = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(payload?.records)) return { state: "unavailable", items: [] };
-    return { state: "available", items: payload.records.map((record) => { const f = plain(record.fields) ? record.fields : {}; let d = {}; try { d = plain(JSON.parse(String(f.payload_json || "{}"))) ? JSON.parse(String(f.payload_json || "{}")) : {}; } catch {} return { request_id: safeText(f.merge_request_id, 80) || null, status: safeText(f.status, 80) || "unknown", submitted: { email: safeContact(f.identity_email) || null, phone: safeContact(f.identity_phone) || null }, claimed_name: safeText(d.nickname_hint, 120) || null, match_type: safeText(f.match_type, 100) || null, unresolved: ["review_required", "unknown"].includes(safeText(f.status, 80).toLowerCase()), created_at: safeTimestamp(f.created_at) }; }) };
+    return { state: "available", items: payload.records.map((record) => { const f = plain(record.fields) ? record.fields : {}; let d = {}; try { d = plain(JSON.parse(String(f.payload_json || "{}"))) ? JSON.parse(String(f.payload_json || "{}")) : {}; } catch {} return { request_id: safeText(f.merge_request_id, 80) || null, status: safeText(f.status, 80) || "unknown", submitted: { email: safeContact(f.identity_email) || null, phone: safeContact(f.identity_phone) || null }, claimed_name: safeText(d.nickname_hint, 120) || null, match_type: safeText(f.match_type, 100) || null, unresolved: ["pending_verification", "email_verified", "approved", "review_required", "unknown"].includes(safeText(f.status, 80).toLowerCase()), created_at: safeTimestamp(f.created_at) }; }) };
   } catch { return { state: "unavailable", items: [] }; } finally { clearTimeout(timer); }
 }
 

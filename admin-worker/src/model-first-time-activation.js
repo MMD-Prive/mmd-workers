@@ -1,4 +1,4 @@
-import { handlePhaseADurableRequest } from "./model-onboarding-phase-a.js";
+import { handlePhaseAControlDurableRequest, handlePhaseADurableRequest } from "./model-onboarding-phase-a.js";
 import { handleLineJobBriefDurableRequest } from "./model-line-job-briefs.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -281,6 +281,16 @@ export class ModelActivationCoordinator {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/job-board-curated" && request.method.toUpperCase() === "POST") {
+      const run = async () => {
+        const input = await request.json().catch(() => null);
+        const { handleJobBoardCuratedDurableMutation } = await import("./job-board-curated-admission.js");
+        return handleJobBoardCuratedDurableMutation(this.state, this.env, input);
+      };
+      const pending = (this.jobBoardCuratedQueue || Promise.resolve()).then(run);
+      this.jobBoardCuratedQueue = pending.catch(() => {});
+      return pending;
+    }
     if (url.pathname === "/public-model-review" && request.method.toUpperCase() === "POST") {
       // Promise queue spans awaits without the 30-second blockConcurrencyWhile
       // timeout. These objects are keyed per application, separate from model creation.
@@ -296,6 +306,7 @@ export class ModelActivationCoordinator {
       return pending;
     }
     if (url.pathname === "/phase-a") return handlePhaseADurableRequest(this.state, this.env, request);
+    if (url.pathname === "/phase-a-control") return handlePhaseAControlDurableRequest(this.state, request);
     if (url.pathname === "/line-job-briefs") return handleLineJobBriefDurableRequest(this.state, this.env, request);
     if ((url.pathname === "/resolve-private-model" || url.pathname === "/resolve-public-model") && request.method.toUpperCase() === "POST") {
       const isPublic = url.pathname === "/resolve-public-model";

@@ -150,3 +150,53 @@ test('missing amount retry failure preserves evidence and terminates', async () 
   assert.equal(result.payment_ref, 'FIRST-123456');
   assert.equal(terminated, true);
 });
+
+test("warm OCR engine is created once, reused in order, and reset between slips", async () => {
+  const { extractOcrWarm, stopWarmOcr } = await import("../lib/extractor.mjs");
+  let created = 0, terminated = 0, active = 0, overlap = false;
+  const modes = [];
+  const factory = async () => {
+    created += 1;
+    return {
+      recognize: async () => {
+        active += 1; if (active > 1) overlap = true;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return { data: { text: "Amount: 500\nTransaction ID: OCR-123456\n23 Dec 2026 20:19", confidence: 90 } };
+      },
+      setParameters: async (value) => { modes.push(value.tessedit_pageseg_mode); },
+      terminate: async () => { terminated += 1; },
+    };
+  };
+  const [first, second] = await Promise.all([
+    extractOcrWarm(Buffer.from("one"), factory),
+    extractOcrWarm(Buffer.from("two"), factory),
+  ]);
+  assert.equal(first.amount_thb, 500);
+  assert.equal(second.payment_ref, "OCR-123456");
+  assert.equal(created, 1);
+  assert.equal(overlap, false);
+  assert.deepEqual(modes, ["6", "6"]);
+  assert.equal(terminated, 0);
+  await stopWarmOcr();
+  assert.equal(terminated, 1);
+});
+
+test("a failed warm read discards the engine and the next slip gets a fresh one", async () => {
+  const { extractOcrWarm, stopWarmOcr } = await import("../lib/extractor.mjs");
+  let created = 0, terminated = 0;
+  const factory = async () => {
+    const index = created += 1;
+    return {
+      recognize: async () => { if (index === 1) throw new Error("engine_crashed"); return { data: { text: "Amount: 700\nTransaction ID: OCR-777777\n23 Dec 2026 20:19", confidence: 90 } }; },
+      setParameters: async () => {},
+      terminate: async () => { terminated += 1; },
+    };
+  };
+  await assert.rejects(extractOcrWarm(Buffer.from("one"), factory), /engine_crashed/);
+  assert.equal(terminated, 1);
+  const result = await extractOcrWarm(Buffer.from("two"), factory);
+  assert.equal(result.amount_thb, 700);
+  assert.equal(created, 2);
+  await stopWarmOcr();
+});

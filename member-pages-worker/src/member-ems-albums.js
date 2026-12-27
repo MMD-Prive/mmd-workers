@@ -1,6 +1,7 @@
 import { projectKenjiSafeModel, privateCampaignInternalGroup } from '../../admin-worker/src/kenji-model-access-rpc.js';
 import { assertPrivateObject, privateBucket } from '../../shared/private-media.mjs';
-import { customerDiscoveryAllowed } from '../../sigil-booking-worker/src/customer-discovery-policy.js';
+import { memberVisibilityContext } from './model-discovery-viewer.js';
+import { customerDiscoveryAllowed, visibilityRequirements } from '../../sigil-booking-worker/src/customer-discovery-policy.js';
 
 export const EMS_ALBUM_API = '/api/member/app/albums/ems';
 export const EMS_ALBUM_AUTHORITY = 'mmd_workers_ems_album_v1';
@@ -97,13 +98,22 @@ export async function handleEmsAlbums(request,env,{readSession,readEntitlement})
     const accountScope=await digest('mmd-ems-album-scope-v1:'+session.memberId+':'+client.id);
     const viewerRef=await digest('mmd-discovery-member-v1:'+session.memberId);
     const models=[];
+    const visibilityViewers=new Map();
     for(const decision of unique){
       if(match && text(decision.fields.model_key).toLowerCase()!==match[1].toLowerCase())continue;
       const modelId=links(decision.fields.Model)[0];
       const records=await list(env,env.AIRTABLE_TABLE_MODELS||'tblI4B0bI446vp9GX',`RECORD_ID()=${quote(modelId)}`,2,['working_name','unique_key','recognition_class','exclusive_group','status','visibility','customer_discovery_policy_json']);
       if(records.length!==1)continue;
       const model=records[0],f=model.fields||{};
-      if(model.id!==modelId||text(f.status).toLowerCase()!=='active'||text(f.visibility).toLowerCase()!=='private'||!customerDiscoveryAllowed(f,viewerRef))continue;
+      if(model.id!==modelId||text(f.status).toLowerCase()!=='active'||text(f.visibility).toLowerCase()!=='private')continue;
+      const requirements=visibilityRequirements([model]);
+      let viewer=viewerRef;
+      if(Object.values(requirements).some(Boolean)){
+        const key=JSON.stringify(requirements);
+        if(!visibilityViewers.has(key))visibilityViewers.set(key,await memberVisibilityContext(env,session,requirements));
+        viewer=visibilityViewers.get(key);
+      }
+      if(!customerDiscoveryAllowed(f,viewer))continue;
       const safe=projectKenjiSafeModel(model);
       const approvedCode=text(decision.fields.model_key);
       if(!safe||!code(safe.model_code)||safe.model_code.toLowerCase()!==approvedCode.toLowerCase())continue;

@@ -495,3 +495,18 @@ html,body{background:#0B0E10}
   color:#fff!important;
 }
 #sigil-pay-v21[data-payment-world="public"] .sp21__method[aria-selected=true]{background:#f6e4e8}
+
+#sigil-pay-v21 [data-sp21-service-line] {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+#sigil-pay-v21 [data-sp21-service-line] span {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#sigil-pay-v21 [data-sp21-service-line] strong {
+  white-space: nowrap;
+}

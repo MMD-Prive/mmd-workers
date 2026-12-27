@@ -1,4 +1,4 @@
-name: Release events model rotation only
+name: Stop legacy HYPE Compcard publisher only
 on:
   pull_request:
     paths:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       production_approved:
-        description: 'Owner authorization for Tinn exclusion and independent room selection only'
+        description: 'Owner authorization for the #3313 Compcard scheduler stop only'
         type: boolean
         required: true
         default: false
@@ -19,15 +19,15 @@ on:
         type: string
         required: true
       approved_sha:
-        description: 'Exact full main SHA of reviewed release tooling and pinned overlay'
+        description: 'Exact full main SHA of reviewed #3313 release tooling'
         type: string
         required: true
       expected_version:
-        description: 'Exact active events-worker version pinned in overlay manifest'
+        description: 'Exact active events-worker version pinned for this release'
         type: string
         required: true
       expected_deployment:
-        description: 'Exact active deployment pinned in overlay manifest'
+        description: 'Exact active deployment pinned for this release'
         type: string
         required: true
 permissions:

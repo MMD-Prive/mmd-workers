@@ -27,7 +27,7 @@ function success(action, extra = {}) {
   return {
     ok: true,
     customer_approved: true,
-    aftercare_complete: action === "submit_review",
+    aftercare_complete: ["submit_review", "submit_private_review"].includes(action),
     state: "under_review",
     private_care: { recommended: false, url: null },
     ...extra,
@@ -178,27 +178,27 @@ test("explicit completion approval sends no review and leaves optional review en
   assert.equal(ui.submissions().length, 1);
 });
 
-test("review requires prior approval and its own 1..5 rating, with distinct idempotency key", async () => {
+test("review requires prior approval and a rating or a private message, with distinct idempotency key", async () => {
   const ui = await boot();
   await ui.review();
   assert.equal(ui.submissions().length, 0);
   await ui.approve.fire("click");
   await ui.review();
   assert.equal(ui.submissions().length, 1);
-  assert.match(ui.select('[data-toast]').textContent, /1–5/);
+  assert.match(ui.select('[data-toast]').textContent, /ให้ดาวหรือเขียนข้อความ/);
   await ui.rate(4);
   await ui.groups.get('[data-quick-tag]')[0].fire("click");
-  await ui.groups.get('[data-issue-tag]')[0].fire("click");
   ui.form.values.set("private_model_message", "PRIVATE_MODEL_SENTINEL");
   ui.form.values.set("private_mmd_message", "PRIVATE_MMD_SENTINEL");
   await ui.review();
   const [approval, review] = ui.submissions();
-  assert.equal(review.action, "submit_review");
+  assert.equal(review.action, "submit_private_review");
   assert.equal(review.rating, 4);
   assert.deepEqual(review.quick_tags, ["on_time"]);
-  assert.deepEqual(review.issue_tags, ["privacy"]);
-  assert.equal(review.private_model_message, "PRIVATE_MODEL_SENTINEL");
+  assert.equal("issue_tags" in review, false);
+  assert.equal("private_model_message" in review, false);
   assert.equal(review.private_mmd_message, "PRIVATE_MMD_SENTINEL");
+  assert.match(ui.select('[data-private-complaint]').href, /session_id=session-fixture/);
   assert.equal("confirm_completed" in review, false);
   assert.notEqual(review.idempotency_key, approval.idempotency_key);
   assert.equal(ui.fields.disabled, true);

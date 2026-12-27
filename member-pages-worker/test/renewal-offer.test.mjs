@@ -1,3 +1,4 @@
+import { withSpend } from "./fixtures/renewal-spend.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -99,10 +100,10 @@ test("unsupported private tier never silently selects a renewal package", async 
   assert.equal(offer.reason, "renewal_current_package_not_supported");
 });
 
-test('active (advance) renewal uses the approved fixed price, ignores spend estimates and starts from the future expiry',async()=>{
+test('active (advance) renewal uses the approved fixed price, ignores injected price estimates and starts from the future expiry',async()=>{
  for(const [tier,price,rule] of [['Standard',1000,'active_advance_standard'],['Premium',2500,'active_advance_premium']]) {
   const session={liff_intent:'renew',member_exists:true,line_user_id:'U'+'a'.repeat(32),member_profile:{tier,membership_expires_at:'2027-03-01T00:00:00Z'}};
-  const env={RENEWAL_OFFER_RESOLVER:{resolve:async()=>({status:'ready',package_code:tier.toLowerCase(),amount_thb:799,service_spend_365_thb:10000})}};
+  const env=withSpend({RENEWAL_OFFER_RESOLVER:{resolve:async()=>({status:'ready',package_code:tier.toLowerCase(),amount_thb:799,service_spend_365_thb:10000})}});
   const offer=await resolveCanonicalRenewalOffer(env,session,new Date('2026-10-12T03:00:00Z'));
   assert.equal(offer.status,'ready');assert.equal(offer.amount_thb,price);assert.equal(offer.price_rule,rule);
   assert.equal(offer.membership_start_at,'2027-03-01T00:00:00.000Z');assert.equal(offer.promotion_requires_verified_payment,true);
@@ -120,14 +121,71 @@ test('exact expiry anniversary and older require separate policy review',async()
 test('expired within 90 days uses approved fixed price and keeps base term separate',async()=>{
  for(const [tier,price,years,bonus] of [['Standard',1000,1,180],['Premium',2500,1,1]]) {
  const session={liff_intent:'renew',member_exists:true,line_user_id:'U'+'a'.repeat(32),member_profile:{tier,membership_expires_at:'2026-10-01T00:00:00Z'}};
- const offer=await resolveCanonicalRenewalOffer({},session,new Date('2026-10-31T16:59:59Z'));
+ const offer=await resolveCanonicalRenewalOffer(withSpend(),session,new Date('2026-10-31T16:59:59Z'));
  assert.equal(offer.status,'ready');assert.equal(offer.amount_thb,price);assert.equal(offer.membership_years,years);assert.equal(offer.promotion[tier==='Standard'?'bonus_days':'bonus_years'],bonus);assert.equal(offer.promotion_requires_verified_payment,true);
- assert.equal((await resolveCanonicalRenewalOffer({},session,new Date('2026-12-31T17:00:00Z'))).status,'review_required');
+ assert.equal((await resolveCanonicalRenewalOffer(withSpend(),session,new Date('2026-12-31T17:00:00Z'))).status,'review_required');
  }
 });
 
 test('Premium renewal is one purchased year plus the promo year (two years total), never three', async()=>{
   const session={liff_intent:'renew',member_exists:true,line_user_id:'U'+'a'.repeat(32),member_profile:{tier:'Premium',membership_expires_at:'2027-03-01T00:00:00Z'}};
-  const offer=await resolveCanonicalRenewalOffer({},session,new Date('2026-10-12T03:00:00Z'));
+  const offer=await resolveCanonicalRenewalOffer(withSpend(),session,new Date('2026-10-12T03:00:00Z'));
   assert.equal(offer.membership_years,1);assert.equal(offer.promotion.bonus_years,1);
+});
+
+const boundaryNow = new Date('2026-12-18T03:00:00Z');
+const member = (tier, expires = '2027-03-01T00:00:00Z') => ({ liff_intent: 'renew', member_exists: true,
+  line_user_id: 'U' + 'b'.repeat(32), member_profile: { tier, membership_status: 'active', membership_expires_at: expires } });
+const offerFor = (tier, overrides, expires) => resolveCanonicalRenewalOffer(
+  withSpend({}, overrides), member(tier, expires), boundaryNow);
+
+for (const [tier, renewal, signup, years, spends] of [
+  ['Standard', 1000, 1199, 1, [0, 9999, 10000, 10001]],
+  ['Premium', 2500, 2999, 2, [0, 19999, 20000, 20001]],
+]) for (const spend of spends) {
+  const threshold = spends[2];
+  for (const [state, expires] of [['active', '2027-03-01T00:00:00Z'], ['expired', '2026-12-01T00:00:00Z']]) {
+    test(`${tier} ${state} with ${spend} THB verified spend`, async () => {
+      const offer = await offerFor(tier, { eligible_service_spend_365d_thb: spend }, expires);
+      assert.equal(offer.service_spend_365_thb, spend);
+      if (spend >= threshold) {
+        assert.equal(offer.status, 'ready'); assert.equal(offer.amount_thb, renewal);
+      } else {
+        assert.equal(offer.status, 'signup_terms'); assert.equal(offer.applicable_price_thb, signup);
+        assert.equal(offer.membership_years, years); assert.equal(offer.amount_thb, undefined);
+      }
+    });
+  }
+}
+
+test('unverifiable spend is pending, never zero and never priced', async () => {
+  for (const overrides of [
+    { history_backfill_status: 'review_required', eligible_service_spend_365d_thb: 0 },
+    { history_backfill_status: 'blocked' },
+    { completed_service_count: 0, eligible_service_spend_365d_thb: 0 },
+    { missing_or_unverified_amount_count: 1, eligible_service_spend_365d_thb: 9999 },
+    { eligible_service_spend_365d_thb: null },
+    { identity: { state: 'ready', member_linked: true, member_match_count: 2 } },
+    { computed_at: '2026-12-16T00:00:00Z' },
+  ]) {
+    const offer = await offerFor('Standard', overrides);
+    assert.equal(offer.status, 'pending_verification', JSON.stringify(overrides));
+    assert.equal(offer.service_spend_365_thb, null);
+    assert.equal(offer.amount_thb, undefined);
+    assert.equal(offer.applicable_price_thb, undefined);
+  }
+  const unreadable = await resolveCanonicalRenewalOffer({}, member('Premium'), boundaryNow);
+  assert.equal(unreadable.status, 'pending_verification');
+});
+
+test('confirmed spend at the threshold is enough while older history is still under review', async () => {
+  const offer = await offerFor('Premium', { history_backfill_status: 'review_required',
+    unresolved_history_reviews: 2, eligible_service_spend_365d_thb: 20000 });
+  assert.equal(offer.status, 'ready'); assert.equal(offer.amount_thb, 2500);
+});
+
+test('another member\'s projection is never used', async () => {
+  const offer = await resolveCanonicalRenewalOffer(withSpend({}, { member_id: 'mem_other' }),
+    { ...member('Standard'), member_id: 'mem_1' }, boundaryNow);
+  assert.equal(offer.status, 'pending_verification');
 });

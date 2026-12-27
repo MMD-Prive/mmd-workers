@@ -52,6 +52,43 @@ test('unauthenticated API 401 and page uses existing login; no R2 reads', async 
   assert.equal(page.status, 303); assert.match(page.headers.get('location'), /internal\/admin\/login\?next=/);
   assert.equal(calls.length, 0);
 });
+test('Telegram page navigation stays behind Admin login and opens the held queue for an owner', async () => {
+  const { env, calls } = setup();
+  const path = '/internal/admin/payments?view=held-images';
+  const headers = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' };
+  const signedOut = await run(env, path, { cookie: null, headers });
+  assert.equal(signedOut.status, 303);
+  const login = new URL(signedOut.headers.get('location'));
+  assert.equal(login.origin, origin);
+  assert.equal(login.pathname, '/internal/admin/login');
+  assert.equal(login.searchParams.get('next'), path);
+
+  const owner = await run(env, path, { headers });
+  assert.equal(owner.status, 200);
+  assert.match(await owner.text(), /held-images/);
+  assert.equal((await run(env, path, { cookie: await cookie(env, 'mms_partner'), headers })).status, 403);
+  assert.equal(calls.length, 0);
+});
+
+test('external navigation exception is limited to top-level GETs of the held page', async () => {
+  const { env, calls } = setup();
+  const path = '/internal/admin/payments?view=held-images';
+  const headers = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' };
+  for (const api of [HELD_DOCUMENT_API, `${HELD_DOCUMENT_API}/image`]) {
+    assert.equal((await run(env, api, { headers })).status, 403);
+  }
+  for (const options of [
+    { headers: { ...headers, 'Sec-Fetch-Dest': 'iframe' } },
+    { headers: { ...headers, 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' } },
+    { headers: { ...headers, Origin: 'https://evil.example' } },
+    { method: 'POST', headers },
+    { method: 'HEAD', headers },
+  ]) {
+    assert.equal((await run(env, path, options)).status, 403);
+  }
+  assert.equal(calls.length, 0);
+});
+
 test('service bearer, confirmation key, cross-origin and partner cannot read', async () => {
   const { env, calls } = setup();
   for (const headers of [{ Authorization: 'Bearer service' }, { 'X-Confirm-Key': 'anything' }, { Origin: 'https://evil.example' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'x-mmd-admin-role': 'owner' }]) {
@@ -170,7 +207,7 @@ test('unique canonical Client and provenance-bound rename only; ambiguity/failur
   } finally { globalThis.fetch = originalFetch; }
 });
 test('existing Money Control navigation and read-only held view have no payment decision script', async () => {
-  const { env } = setup(); const normal = await handleMoneyControlWorkerHome(new Request(`${origin}/internal/admin/payments`)).text();
+  const { env } = setup(); const normal = await handleMoneyControlWorkerHome(new Request(`${origin}/internal/admin/payments?mmd_worker_view=home`)).text();
   assert.match(normal, /href="\/internal\/admin\/payments\?view=held-images"/); assert.match(normal, /id="extract-slip"/);
   const response = await run(env, '/internal/admin/payments?view=held-images'); const html = await response.text();
   assert.match(html, /สลิปรอตรวจ/); assert.doesNotMatch(html, /ภาพรอตรวจ/); assert.match(html, /id="held-viewer"/); assert.match(html, /หน้านี้ไม่มีคำสั่งลบภาพ/);

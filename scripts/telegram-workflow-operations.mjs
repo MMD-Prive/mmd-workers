@@ -108,6 +108,24 @@ export async function runTelegramOperation(operation, env, request = fetch) {
       || !['already_ready', 'welcome_pinned'].includes(result.welcome?.state)) throw new Error('room_verification_failed');
     return { verified: true };
   }
+  if (operation === 'blackcard-membership-smoke') {
+    // Pin the private forum and topic; never fall back to a general payment room.
+    const token = requireValue(env, 'PAYMENTS_TELEGRAM_TOKEN');
+    const chat = '-1003546439681';
+    const topic = 20;
+    const text = '[TEST] BLACK CARD\nทดสอบการแจ้งเตือนสมาชิกเท่านั้น ไม่มีธุรกรรมจริง ไม่ต้องตรวจยอดหรือเปิดสิทธิ์';
+    const result = await requestJson(request, `${workerOrigin}/telegram/internal/send`, token, {
+      chat_id: chat, message_thread_id: topic, text,
+      disable_notification: true, disable_web_page_preview: true,
+    });
+    const message = result.telegram?.result;
+    if (result.ok !== true || result.telegram?.ok !== true || String(message?.chat?.id) !== chat
+      || message.message_thread_id !== topic || message.text !== text
+      || !Number.isSafeInteger(message.message_id) || message.message_id <= 0) {
+      throw new Error('blackcard_smoke_unverified_readback_required');
+    }
+    return { verified: true, topic, message_id: message.message_id };
+  }
   if (operation === 'topic-smoke') {
     const token = requireValue(env, 'INTERNAL_API_TOKEN');
     const result = await requestJson(request, `${workerOrigin}/telegram/internal/topics/smoke`, token,

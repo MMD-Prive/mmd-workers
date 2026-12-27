@@ -282,3 +282,20 @@ test("nearby non-LIFF paths do not enter the LIFF front gate", async () => {
   assert.equal(response.status, 404);
   assert.equal(calls, 0);
 });
+
+test("CARE BACK renewal GET reaches the existing authenticated member payments handler", async () => {
+  const url = "https://mmdbkk.com/v1/member/payments/care-back-renewal";
+  let calls=0;
+  const response = await worker.fetch(new Request(url,{headers:{cookie:"__Host-mmd_liff_session=fixture"}}), {
+    MEMBER_PAGES_WORKER:{async fetch(request) {
+      calls++;
+      assert.equal(request.url,url);
+      assert.equal(request.method,"GET");
+      assert.equal(request.headers.get("cookie"),"__Host-mmd_liff_session=fixture");
+      return Response.json({ok:false},{status:401,headers:{"cache-control":"no-store"}});
+    }},
+  });
+  assert.equal(calls,1);
+  assert.equal(response.status,401);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+});

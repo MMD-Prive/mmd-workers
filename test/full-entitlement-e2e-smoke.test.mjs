@@ -9,11 +9,12 @@ import { computePhase1Points } from "../payments-worker/points-phase1.js";
 const NOW = Date.parse("2026-09-03T00:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
 
-function row(capability, { status = "active", start = -30, expire = 30 } = {}) {
+function row(capability, { status = "active", start = -30, expire = 30, source } = {}) {
   return {
     fields: {
       entitlement_id: `ent_${capability}_${status}`,
       capability,
+      source,
       member_lifecycle_status: status,
       access_status: status,
       start_at: new Date(NOW + start * DAY).toISOString(),
@@ -34,8 +35,8 @@ const matrix = [
   ["premium active", [row("private_premium")], "premium", ["standard", "premium"], []],
   ["guest pass active", [row("guest_pass")], "none", [], []],
   ["red card active", [row("red_card")], "none", [], []],
-  ["vip active", [row("vip")], "vip", ["standard", "premium"], ["vip"]],
-  ["svip active", [row("svip")], "svip", ["standard", "premium"], ["svip"]],
+  ["vip active", [row("vip")], "vip", ["standard", "premium"], ["black"]],
+  ["svip active", [row("svip", { source: "owner_grant" })], "svip", ["standard", "premium"], ["svip"]],
   ["black card active", [row("black_card")], "black_card", ["standard", "premium"], ["black"]],
 ];
 
@@ -82,12 +83,13 @@ test("Guest Pass has no grace and expires closed", () => {
   assert.equal(snapshot.access.existing_grants_may_continue_in_grace, false);
 });
 
-test("Blocked member revokes observed downstream grants", () => {
+test("Blocked member revokes observed Drive grants and routes Telegram access to owner review", () => {
   const snapshot = resolve([row("black_card", { status: "blocked" })]);
   assert.equal(snapshot.member_blocked, true);
   const plan = planDownstreamAccess(snapshot, { drive_layers: ["standard", "premium"], telegram_rooms: ["black"] });
   assert.deepEqual(plan.drive.revoke, ["standard", "premium"]);
-  assert.deepEqual(plan.telegram.revoke, ["black"]);
+  assert.deepEqual(plan.telegram.revoke, []);
+  assert.equal(plan.telegram.review.black.reason, "membership_blocked");
 });
 
 test("Points Phase 1 remains independent of membership expiry", () => {

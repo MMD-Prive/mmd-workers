@@ -27,6 +27,7 @@ test("LINE slip intake creates a pending Payment Proof visible in the admin revi
     const url = new URL(request.url);
     const table = decodeURIComponent(url.pathname.split("/").at(-1));
 
+    if (table === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
     if (table === "Members" && request.method === "GET") {
       return Response.json({ records: [member] });
     }

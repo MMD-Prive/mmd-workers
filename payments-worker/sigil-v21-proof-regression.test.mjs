@@ -22,7 +22,7 @@ async function fixture() {
       fldLTq2kZbyRv22IA: "sess-shared", fldojgjSQLaO0uQLX: paymentRef, fldhwC79ndbnEXSZz: 15000, fldvJowquu8RrsOMc: 7500, fldTY5lE6m0kQf72n: "pending",
     } }],
   };
-  const calls = { downstream: 0, proofCreates: 0, telegramDocuments: 0, telegramMessages: 0, telegramPayloads: [] };
+  const calls = { downstream: 0, proofCreates: 0, financialWrites: [], telegramDocuments: 0, telegramMessages: 0, telegramPayloads: [] };
   let telegramHealthy = true;
   const airtable = async (request) => {
     const url = new URL(request.url);
@@ -42,6 +42,7 @@ async function fixture() {
       assert.ok(clauses.length, "expected exact filter");
       return Response.json({ records: rows.filter((r) => clauses.every(([, field, value]) => r.fields[field] === value)) });
     }
+    if (["Payments", "Sessions"].includes(table)) calls.financialWrites.push({ table, method: request.method });
     const body = await request.json();
     if (request.method === "POST") {
       if (table === "Payments") { const row = { id: "recLegacyPayment", fields: body.fields || body.records[0].fields }; rows.push(row); calls.legacyPaymentCreates = (calls.legacyPaymentCreates || 0) + 1; return Response.json({ records: [row] }); }
@@ -71,7 +72,7 @@ async function fixture() {
         const form = await request.formData();
         assert.equal(form.get("message_thread_id"), "22");
         assert.match(String(form.get("caption") || ""), /สถานะ:/);
-        assert.match(String(form.get("caption") || ""), /ยังไม่ยืนยันเงินเข้า/);
+        assert.match(String(form.get("caption") || ""), /ยังไม่ยืนยันเงินเข้า|ได้รับสลิปแล้ว · รอเช็กยอด/);
         assert.match(String(form.get("caption") || ""), /บัดเจ็ตรวม:/);
         assert.ok((await form.get("document").arrayBuffer()).byteLength);
       } else {
@@ -97,11 +98,28 @@ const scenarios = [
   { name: "missing canonical payment", noPayment: true, status: 409, error: "canonical_payment_not_found" },
   { name: "missing slip file", noFile: true, status: 400, error: "payment_proof_file_required" },
   { name: "valid customer slip", status: 200 },
+  { name: "customer-chosen full payment slip with the original deposit token", stage: "full", chosenFull: true, status: 200 },
+  { name: "old deposit form rejected after changing the bill to full", chosenFull: true, status: 409, error: "confirmation_payment_stage_mismatch" },
 ];
 for (const scenario of scenarios) {
   test(`SIGIL V21 production review wrapper: ${scenario.name}`, async () => {
     const h = await fixture();
     if (scenario.noPayment) h.records.Payments.length = 0;
+    if (scenario.chosenFull) {
+      Object.assign(h.records.Payments[0].fields, {
+        payment_stage: "full", payment_type: "full", amount_thb: 15000,
+        fldrr9g8ZZjqAbdKQ: "full", fldydUWHhqVLMkNSC: "full", fldvCSwrUW8OMAooS: 15000,
+        fldEJ1hmm7KwWuI6q: "pending", fldJ7a0Ube9F0bmRy: "pending_review", fld04fr3bRJTohO6y: "Pending Confirmation",
+      });
+      Object.assign(h.records.Sessions[0].fields, {
+        fldzYGziqLqTQaoaK: "public_model", fldmwuvOaiCFdzzRa: "Pending",
+        fldEcDkF7CH9VixWM: "[SIGIL Pricing v1] " + JSON.stringify({
+          deposit_policy: "curated_agreed_v1", net_price_thb: 15000,
+          deposit_due_thb: 7500, balance_due_when: "before_start", balance_thb: 7500,
+        }),
+      });
+    }
+    const moneyBefore = structuredClone({ payments: h.records.Payments, sessions: h.records.Sessions });
     const original = globalThis.fetch;
     const externalCalls = [];
     globalThis.fetch = async (input, init) => {
@@ -129,6 +147,9 @@ for (const scenario of scenarios) {
       assert.equal(response.status, scenario.status, JSON.stringify({ body, calls: h.calls }));
       if (scenario.error) assert.equal(body.error, scenario.error);
       assert.ok(externalCalls.every(call => call.host === "api.airtable.com"));
+      assert.deepEqual(h.calls.financialWrites, [], "proof intake must not attempt Payment or Session writes");
+      assert.deepEqual({ payments: h.records.Payments, sessions: h.records.Sessions }, moneyBefore,
+        "proof intake must preserve all canonical financial rows and values");
       if (scenario.status !== 200) {
         assert.equal(h.calls.proofCreates, 0);
         assert.equal(h.calls.legacyPaymentCreates || 0, 0);
@@ -147,7 +168,6 @@ for (const scenario of scenarios) {
         assert.equal(h.calls.telegramDocuments, 1);
         assert.equal(h.records.Proofs[0].fields.status, "pending");
         assert.equal(h.records.Payments.length, 1);
-        assert.equal(h.records.Payments[0].fields.fldEJ1hmm7KwWuI6q, "Pending");
         assert.equal(body.customer_confirmation_url, undefined);
         assert.equal(body.model_confirmation_url, undefined);
       }

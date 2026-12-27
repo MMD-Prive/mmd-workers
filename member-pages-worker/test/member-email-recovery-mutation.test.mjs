@@ -1,3 +1,4 @@
+import { signupPaymentMutationFixture } from "./fixtures/signup-payment-mutation.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CustomerRequestMutationCoordinator } from "../src/customer-request-mutation-durable-object.js";
@@ -44,4 +45,34 @@ test("persist retry after lost finish response returns the one existing IMR by v
   const retried = await persistMergeRequest(env, input);
   assert.equal(retried.resumed, true);
   assert.equal(retried.record_id, "recPersistedIMR123");
+});
+
+test("two sets of evidence for the same LINE share one review and never schedule unavailable OTP", async () => {
+  const {binding, leaseStates} = signupPaymentMutationFixture();
+  const records = [];
+  let started, release;
+  const writing = new Promise(resolve => { started = resolve; });
+  const resume = new Promise(resolve => { release = resolve; });
+  const env = { AIRTABLE_API_KEY:"fixture", AIRTABLE_BASE_ID:"fixture", LIFF_SESSION_SECRET:"s".repeat(64), CUSTOMER_REQUEST_MUTATION:binding,
+    AIRTABLE_HTTP:{async fetch(request) {
+      if (request.method === "POST") {
+        started();
+        await resume;
+        const fields = (await request.json()).records[0].fields;
+        records.push({id:"recReviewABC12345",fields});
+      }
+      return Response.json({records});
+    }} };
+  const input = {lineUserId:"U"+"a".repeat(32), email:"prior@example.com", result:{
+    state:"known_identity",match_type:"exact_member_email",confidence:100,evidenceSources:[],preSessionIds:[],candidateClientIds:[],candidateMemberIds:[]}};
+  const first = persistMergeRequest(env,input);
+  await writing;
+  const other = {...input,nickname:"another"};
+  try { await assert.rejects(persistMergeRequest(env,other)); } finally { release(); }
+  const firstReceipt = await first;
+  assert.equal((await persistMergeRequest(env,other)).merge_request_id,firstReceipt.merge_request_id);
+  assert.equal(records.length,1);
+  assert.equal(records[0].fields.verification_method,"admin_review");
+  assert.equal(records[0].fields.status,"review_required");
+  assert.equal(leaseStates.size,0);
 });

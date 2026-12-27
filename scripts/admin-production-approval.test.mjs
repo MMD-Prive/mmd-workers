@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adminWorkerSoloEnvironmentName, environmentName, soloReviewer, verifyProductionApproval } from './admin-production-approval.mjs';
+import { adminWorkerSoloEnvironmentName, environmentName, secondReviewer, soloReviewer, verifyProductionApproval } from './admin-production-approval.mjs';
 
 const sha = 'a'.repeat(40);
 const base = {
@@ -98,6 +98,25 @@ for (const targetEnvironment of [environmentName, adminWorkerSoloEnvironmentName
     change(protection.protection_rules[0]);
     await assert.rejects(verifyProductionApproval(env, response(protection)));
   });
+}
+
+for (const targetEnvironment of [environmentName, adminWorkerSoloEnvironmentName]) {
+  const check = reviewers => {
+    const protection = protectedEnvironment(targetEnvironment);
+    protection.protection_rules[0].reviewers = reviewers.map(reviewer => ({ type: 'User', reviewer }));
+    return verifyProductionApproval({ ...base, PRODUCTION_ENVIRONMENT_NAME: targetEnvironment }, response(protection));
+  };
+  test(`${targetEnvironment} accepts Per with the named team account in any order`, async () => {
+    await check([soloReviewer, secondReviewer]);
+    await check([secondReviewer, soloReviewer]);
+  });
+  for (const [name, reviewers] of [
+    ['team account without Per', [secondReviewer]],
+    ['team account listed twice', [secondReviewer, secondReviewer]],
+    ['Per listed twice', [soloReviewer, soloReviewer]],
+    ['team login with another id', [soloReviewer, { ...secondReviewer, id: 1 }]],
+    ['a third reviewer', [soloReviewer, secondReviewer, { login: 'other', id: 2 }]],
+  ]) test(`${targetEnvironment} rejects ${name}`, async () => { await assert.rejects(check(reviewers)); });
 }
 
 test('reject unapproved environment before network request', async () => {

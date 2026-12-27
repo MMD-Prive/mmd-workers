@@ -1,3 +1,4 @@
+import { modelVisibilityAllowsMember } from "./model-discovery-viewer.js";
 import {
   isSvipPhotoRevealGrantPayload,
   svipPhotoRevealCanServe,
@@ -12,6 +13,117 @@ const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_CLIENTS = "tblVv58TCbwh5j1fS";
 const DEFAULT_GRANTS = "MMD — Private Flash Preview Grants";
 const DEFAULT_MEDIA = "MMD — Model Media Assets";
+export const PROFILE_DEPOSIT_LANE = "profile_booking_deposit";
+const RECORD_ID = /^rec[A-Za-z0-9]{14}$/;
+const SHA256 = /^[a-f0-9]{64}$/;
+const PROFILE_MEDIA_MAX_BYTES = 25 * 1024 ** 2;
+
+export function profileMediaBinding(recordId, key) {
+  return sha256(JSON.stringify([recordId,key]));
+}
+
+// Issued by the request-scoped server adapter, never a header or a client field.
+export async function currentProfileLane(env) {
+  if (typeof env.PROFILE_CURRENT_WORK_LANE !== "function") return null;
+  const lane = await env.PROFILE_CURRENT_WORK_LANE();
+  return lane === "public_model" || lane === "private_model" ? lane : null;
+}
+
+export function bookingLanePin(booking, workLane) {
+  return sha256(JSON.stringify([booking, workLane]));
+}
+
+export function profileDepositMatches(grant, clientId, session, payment, fields = {}) {
+  const s = session?.fields || {};
+  const p = payment?.fields || {};
+  const clientMatches = value => Array.isArray(value) && value.length === 1 && value[0] === clientId;
+  const modelMatches = value => Array.isArray(value) && value.length === 1 && value[0] === grant.modelId;
+  const sessionId = clean(s[fields.sessionId || "session_id"],160);
+  const amount = Number(p[fields.paymentAmount || "Amount"]);
+  return Boolean(sessionId && grant.verificationRef && session?.id === grant.sessionRecordId && payment?.id === grant.paymentRecordId
+    && (grant.workLane === "public_model" || grant.workLane === "private_model")
+    && s[fields.sessionWorkLane || "model_work_lane"] === grant.workLane
+    && (grant.bookingRef === undefined || sessionId === grant.bookingRef)
+    && clientMatches(s[fields.sessionClient || "Client"]) && modelMatches(s[fields.sessionModel || "Canonical Model"])
+    && clientMatches(p[fields.paymentClient || "Client"])
+    && word(s[fields.sessionConfirmation || "confirmation_status"]) === "confirmed"
+    && ["deposit_paid","paid","settled"].includes(word(s[fields.sessionPaymentStatus || "payment_status"]))
+    && ![s[fields.sessionStatus || "status"],s[fields.sessionLifecycle || "lifecycle_status"]]
+      .some(value => /^(cancel|void|refund|reject)/.test(word(value)))
+    && clean(p[fields.paymentSession || "session_id"],160) === sessionId
+    && word(p[fields.paymentStage || "payment_stage"]) === "deposit"
+    && word(p[fields.paymentStatus || "Payment Status"]) === "paid"
+    && word(p[fields.paymentVerification || "Verification Status"]) === "verified"
+    && Number.isFinite(amount) && amount > 0
+    && clean(p[fields.paymentOfficialRef || "official_verification_ref"],220) === grant.verificationRef);
+}
+
+async function verifyProfileDeposit(env, grant, clientId) {
+  const [session,payment] = await Promise.all([
+    get(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",grant.sessionRecordId),
+    get(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",grant.paymentRecordId),
+  ]);
+  const fields = profileDepositFields(env);
+  return profileDepositMatches(grant,clientId,session,payment,fields)
+    && await bookingLanePin(clean(session.fields[fields.sessionId || "session_id"],160),grant.workLane) === grant.bookingSha256
+    && await currentProfileLane(env) === grant.workLane;
+}
+
+export function profileDepositFields(env) {
+  return {
+    sessionId:env.AT_SESSIONS__SESSION_ID,
+    sessionWorkLane:env.AT_SESSIONS__MODEL_WORK_LANE,
+    sessionClient:env.AT_SESSIONS__CLIENT,
+    sessionModel:env.AT_SESSIONS__MODEL,
+    sessionConfirmation:env.AT_SESSIONS__CONFIRMATION_STATUS,
+    sessionPaymentStatus:env.AT_SESSIONS__PAYMENT_STATUS,
+    sessionStatus:env.AT_SESSIONS__STATUS,
+    sessionLifecycle:env.AT_SESSIONS__LIFECYCLE_STATUS,
+    paymentClient:env.AT_PAYMENTS__CLIENT,
+    paymentSession:env.AT_PAYMENTS__SESSION_ID,
+    paymentStage:env.AT_PAYMENTS__PAYMENT_STAGE,
+    paymentStatus:env.AT_PAYMENTS__PAYMENT_STATUS,
+    paymentVerification:env.AT_PAYMENTS__VERIFICATION_STATUS,
+    paymentAmount:env.AT_PAYMENTS__AMOUNT,
+    paymentOfficialRef:env.AT_PAYMENTS__OFFICIAL_VERIFICATION_REF,
+  };
+}
+
+
+function profileClipKey(bookingRecordId, clientId, modelId) {
+  return [PROFILE_DEPOSIT_LANE,bookingRecordId,clientId,modelId].join(":");
+}
+
+export async function profileClipAvailable(env, bookingRecordId, clientId, modelId) {
+  const gate = gateStub(env,profileClipKey(bookingRecordId,clientId,modelId));
+  const response = await gate.fetch("https://private-preview.internal/status");
+  if (response.status === 410) return false;
+  if (response.status !== 204) throw new Error("profile_clip_gate_unavailable");
+  return true;
+}
+
+export function profileBookingMember(identity) {
+  return identity?.memberExists === true && Boolean(identity.memberId) && !identity.readGraceOnly
+    && word(identity.memberProfile?.membership_status) === "active";
+}
+
+export async function profileModelAllowsAutomaticPrivate(env,modelId) {
+  const table = env.AIRTABLE_TABLE_MODEL_KEYWORD_PROFILES || "tblk0NqOj3NM5tEjs";
+  const rows = await list(env,table,`FIND('${formula(modelId)}',ARRAYJOIN({Model}))`,100);
+  const active = rows.filter(row => links(row.fields?.Model).length === 1
+    && row.fields.Model[0] === modelId && word(row.fields.status) === "active");
+  if (rows.length >= 100 || active.length !== 1) return false;
+  const fields = active[0].fields;
+  // Policies that require Per approval cannot be issued automatically.
+  // A separate, booking-bound approval source is needed for those models.
+  return word(fields.deposit_preview_gate) === "none"
+    && word(fields.photo_visibility_policy) === "active_eligible_only";
+}
+
+export function profileMediaConsent(fields, env) {
+  const field = env.PROFILE_MEDIA_AUDIENCE_FIELD;
+  return Boolean(field && fields?.[field] === "deposit_only" && fields.public_safe === false);
+}
 
 export function isPrivatePreviewRequest(input) {
   const path = new URL(input instanceof Request ? input.url : String(input)).pathname.replace(/\/+$/, "");
@@ -39,6 +151,10 @@ export async function handlePrivatePreview(request, env = {}) {
       if (!/^svip_photo_[0-9a-f-]{36}$/i.test(grantId)) return json({ ok:false, error:{ code:"PREVIEW_RESUME_INVALID" } }, 400);
       const grant = await resolveGrantById(env, grantId, clientId);
       if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+      if (!await modelVisibilityAllowsMember(env, identity, grant.modelId)) {
+        return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+      }
+      if (grant.accessLane === PROFILE_DEPOSIT_LANE) return json({ok:false,error:{code:"PREVIEW_RESUME_INVALID"}},400);
       if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
         return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
       }
@@ -78,12 +194,32 @@ export async function handlePrivatePreview(request, env = {}) {
 
     const grant = await resolveGrant(env, token, clientId);
     if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+    if (!await modelVisibilityAllowsMember(env, identity, grant.modelId)) {
+      return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+    }
     if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
       return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
     }
-    // Record ID, rather than a mutable display identifier, is the one-use key.
-    const gate = gateStub(env, grant.recordId);
+    if (grant.accessLane === PROFILE_DEPOSIT_LANE && (!profileBookingMember(identity) || env.PROFILE_BOOKING_MEDIA_ENABLED !== "true" || !await verifyProfileDeposit(env,grant,clientId)
+      || !await profileModelAllowsAutomaticPrivate(env,grant.modelId))) {
+      return json({ok:false,error:{code:"BOOKING_DEPOSIT_NOT_VERIFIED"}},403);
+    }
+    if (grant.accessLane === PROFILE_DEPOSIT_LANE && env.PROFILE_MODEL_ALLOWED
+      && await env.PROFILE_MODEL_ALLOWED(grant.modelId) !== true) {
+      return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+    }
+    // A replacement Profile grant must not reset a clip already opened for this booking.
+    const gateKey = grant.accessLane === PROFILE_DEPOSIT_LANE && grant.kind === "private_clip"
+      ? profileClipKey(grant.sessionRecordId,clientId,grant.modelId)
+      : grant.recordId;
+    const gate = gateStub(env,gateKey);
     const asset = await readAsset(env, grant.mediaRecordId, grant.kind, grant.modelId, grant.accessLane);
+    const profileDeposit = grant.accessLane === PROFILE_DEPOSIT_LANE;
+    if (profileDeposit && (asset.sha256 !== grant.mediaSha256
+      || await profileMediaBinding(grant.mediaRecordId,asset.key) !== grant.mediaBinding
+      || !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > PROFILE_MEDIA_MAX_BYTES)) {
+      return json({ok:false,error:{code:"MEDIA_VERSION_CHANGED"}},409);
+    }
 
     if (path.endsWith("/status")) {
       const gateState = await gate.fetch("https://private-preview.internal/status");
@@ -100,6 +236,46 @@ export async function handlePrivatePreview(request, env = {}) {
       }});
     }
 
+    let body;
+    if (profileDeposit) {
+      const object = await privateBucket(env).get(asset.key);
+      if (!object?.body) return json({ok:false,error:{code:"PRIVATE_MEDIA_UNAVAILABLE"}},404);
+      if (object.size !== asset.size || object.httpMetadata?.contentType !== asset.contentType
+        || object.customMetadata?.sha256 !== grant.mediaSha256
+        || object.customMetadata?.model_record_id !== grant.modelId
+        || object.customMetadata?.media_id !== asset.mediaId) {
+        await object.body.cancel?.();
+        return json({ok:false,error:{code:"MEDIA_VERSION_CHANGED"}},409);
+      }
+      // Verify the exact bytes handed to the viewer before using the one-use grant.
+      body = await new Response(object.body).arrayBuffer();
+      if (body.byteLength !== asset.size || await sha256(body) !== grant.mediaSha256) {
+        return json({ok:false,error:{code:"MEDIA_VERSION_CHANGED"}},409);
+      }
+      // A slow object read may cross a cancellation, hide, consent change, or logout.
+      // Refuse before taking the single-use lock. Never trust an earlier authorization.
+      const fresh = await readMemberAppSession(request,env);
+      if (!profileBookingMember(fresh) || fresh.memberId!==identity.memberId
+        || fresh.lineUserId!==identity.lineUserId || await resolveClient(env,fresh.lineUserId)!==clientId)
+        return json({ok:false,error:{code:"MEMBER_SESSION_REQUIRED"}},403);
+      const current = await resolveGrant(env,token,clientId);
+      if (!current.ok || current.accessLane!==PROFILE_DEPOSIT_LANE ||
+        ["recordId","grantId","modelId","sessionRecordId","paymentRecordId","mediaRecordId","kind",
+         "mediaSha256","mediaBinding","bookingSha256","workLane","verificationRef","expiresAt"].some(k=>current[k]!==grant[k]))
+        return json({ok:false,error:{code:"PREVIEW_POLICY_CHANGED"}},409);
+      if (!await modelVisibilityAllowsMember(env,fresh,grant.modelId) ||
+          (env.PROFILE_MODEL_ALLOWED && await env.PROFILE_MODEL_ALLOWED(grant.modelId)!==true))
+        return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+      if (!await verifyProfileDeposit(env,current,clientId) || !await profileModelAllowsAutomaticPrivate(env,current.modelId))
+        return json({ok:false,error:{code:"BOOKING_DEPOSIT_NOT_VERIFIED"}},403);
+      const latest = await readAsset(env,current.mediaRecordId,current.kind,current.modelId,current.accessLane);
+      if (["key","mediaId","sha256","size","contentType"].some(k=>asset[k]!==latest[k]))
+        return json({ok:false,error:{code:"MEDIA_VERSION_CHANGED"}},409);
+    }
+
+    // Do not spend a grant when the account lost access while the object or policy was loading.
+    if (profileDeposit && await currentProfileLane(env) !== grant.workLane)
+      return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},403);
     const locked = await gate.fetch("https://private-preview.internal/consume", {
       method:"POST",
       headers:{ "content-type":"application/json" },
@@ -107,9 +283,12 @@ export async function handlePrivatePreview(request, env = {}) {
     });
     if (locked.status !== 204) return json({ ok:false, error:{ code:locked.status === 410 ? "PREVIEW_CONSUMED" : "PREVIEW_LOCK_FAILED" } }, locked.status === 410 ? 410 : 503);
 
-    const object = await privateBucket(env).get(asset.key);
-    if (!object?.body) return json({ ok:false, error:{ code:"PRIVATE_MEDIA_UNAVAILABLE" } }, 404);
-    if (object.customMetadata?.sha256 !== asset.sha256) return json({ok:false,error:{code:"MEDIA_VERSION_CHANGED"}},409);
+    if (!profileDeposit) {
+      const object = await privateBucket(env).get(asset.key);
+      if (!object?.body) return json({ ok:false, error:{ code:"PRIVATE_MEDIA_UNAVAILABLE" } }, 404);
+      if (object.customMetadata?.sha256 !== asset.sha256) return json({ok:false,error:{code:"MEDIA_VERSION_CHANGED"}},409);
+      body = object.body;
+    }
 
     // The durable consumption event is already committed atomically. The
     // canonical grant mirror must also succeed before any bytes leave here.
@@ -123,7 +302,7 @@ export async function handlePrivatePreview(request, env = {}) {
       "x-mmd-preview-consumed":"true",
       "x-frame-options":"DENY",
     });
-    return new Response(object.body, { status:200, headers });
+    return new Response(body, { status:200, headers });
   } catch {
     return json({ ok:false, error:{ code:"PRIVATE_PREVIEW_UNAVAILABLE" } }, 503);
   }
@@ -294,7 +473,8 @@ function gateStub(env, grantId) {
   return env.PRIVATE_PREVIEW_GATE.get(env.PRIVATE_PREVIEW_GATE.idFromName(grantId));
 }
 async function sha256(value) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2,"0")).join("");
 }
 async function resolveClient(env, lineUserId) {
@@ -313,8 +493,27 @@ function validateGrantRecord(record, clientId) {
   if (f.view_limit !== 1 || !Number.isInteger(f.view_count) || f.view_count !== 0) return { ok:false, status:410, code:"PREVIEW_CONSUMED" };
   const payload = parse(f.payload_json);
   const accessLane = payload.access_lane === "private_teaser" ? "private_teaser" : "private_preview";
+  const bookingProfile = payload.access_lane === PROFILE_DEPOSIT_LANE || f.required_gate === PROFILE_DEPOSIT_LANE;
+  const sessions = links(f.Session || f.session), payments = links(f.Payment || f.payment);
+  const verificationRef = clean(f.official_verification_ref,220);
+  if (bookingProfile && (payload.access_lane !== PROFILE_DEPOSIT_LANE || f.required_gate !== PROFILE_DEPOSIT_LANE
+    || f.deposit_verified !== true || !verificationRef || sessions.length !== 1 || !RECORD_ID.test(sessions[0])
+    || payments.length !== 1 || !RECORD_ID.test(payments[0]))) {
+    return {ok:false,status:403,code:"BOOKING_DEPOSIT_NOT_VERIFIED"};
+  }
   const kind = ["private_pic","private_clip"].includes(payload.preview_kind) ? payload.preview_kind : "";
   if (!kind) return { ok:false, status:409, code:"PREVIEW_POLICY_MISSING" };
+  const mediaSha256 = payload.media_sha256, mediaBinding = payload.media_binding_sha256;
+  const bookingSha256 = payload.booking_sha256;
+  const workLane = payload.work_lane;
+  if (bookingProfile && workLane !== "public_model" && workLane !== "private_model") {
+    return {ok:false,status:403,code:"BOOKING_DEPOSIT_NOT_VERIFIED"};
+  }
+  if (bookingProfile && (typeof bookingSha256 !== "string" || !SHA256.test(bookingSha256)
+    || typeof mediaSha256 !== "string" || !SHA256.test(mediaSha256)
+    || typeof mediaBinding !== "string" || !SHA256.test(mediaBinding))) {
+    return {ok:false,status:409,code:"PREVIEW_POLICY_MISSING"};
+  }
   const mediaIds = links(f["Media Asset"] || f.media_asset), models = links(f.Model);
   const grantId = clean(f.grant_id,160);
   if (mediaIds.length !== 1 || models.length !== 1 || !grantId) return { ok:false, status:409, code:"PREVIEW_POLICY_MISSING" };
@@ -327,7 +526,8 @@ function validateGrantRecord(record, clientId) {
     watermark:clean(f.watermark_code,120),
     mediaRecordId:mediaIds[0],
     modelId:models[0],
-    accessLane,
+    accessLane:bookingProfile ? PROFILE_DEPOSIT_LANE : accessLane,
+    ...(bookingProfile ? {workLane,sessionRecordId:sessions[0],paymentRecordId:payments[0],verificationRef,mediaSha256,mediaBinding,bookingSha256} : {}),
     svipPhotoReveal:isSvipPhotoRevealGrantPayload(payload),
   };
 }
@@ -365,9 +565,17 @@ async function readAsset(env, id, kind, modelId, accessLane = "private_preview")
   const record = await get(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, id);
   const f = record?.fields || {};
   if (links(f.Model).length !== 1 || f.Model[0] !== modelId) throw new Error("media_model_mismatch");
+  const profileAudience = env.PROFILE_MEDIA_AUDIENCE_FIELD && f[env.PROFILE_MEDIA_AUDIENCE_FIELD];
+  if (accessLane !== PROFILE_DEPOSIT_LANE && ["members_only","deposit_only"].includes(profileAudience)) {
+    throw new Error("profile_media_route_required");
+  }
   if (accessLane === "private_teaser") {
     if (f.review_status !== "approved" || f.teaser_safe !== true) throw new Error("teaser_media_not_approved");
     return assertPrivateObject(env, record, false, kind);
+  }
+  if (accessLane === PROFILE_DEPOSIT_LANE) {
+    if (record.id !== id || !profileMediaConsent(f,env)) throw new Error("profile_media_consent_required");
+    return {...await assertPrivateObject(env, record, true, kind), mediaId:f.media_id};
   }
   return assertPrivateObject(env, record, true, kind);
 }

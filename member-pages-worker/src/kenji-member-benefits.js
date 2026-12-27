@@ -2,18 +2,19 @@ import { currentPrivateMembershipPromotion, privateRenewalTiming, privateRenewal
 import { getCareBackStore } from "./care-back-claim-store.js";
 import { readCareBackPhase1Recovery } from "./care-back-phase1-recovery.js";
 
-export function projectKenjiRenewalPromotion(membership = {}, now = new Date()) {
+export function projectKenjiRenewalPromotion(membership = {}, now = new Date(), promotions = []) {
   const authority = now.getTime() >= Date.parse("2026-11-01T00:00:00+07:00")
     ? "owner_approved_november_returning_2026_v1" : "owner_approved_october_renewal_2026_v1";
   const packageCode = { private_standard: "standard", private_premium: "premium" }[membership.level];
   if (membership.member_blocked || !["active", "expiring_soon", "grace", "expired"].includes(membership.lifecycle) || !packageCode) {
     return { authority, status: "not_applicable" };
   }
+  if (!promotions) return { authority, status: "review_required", reason: "promotions_unavailable" };
   const timing = privateRenewalTiming(membership.expire_at, now);
   if (!timing?.expiry_known) return { authority, status: "review_required", reason: "canonical_expiry_required" };
   // Candidate payment time is only a preview. Payment truth re-evaluates the
   // actual paid_at; this projection neither awards nor extends membership.
-  const offer = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: now.toISOString(), action: "renewal", existing_member: true, prior_expire_at: membership.expire_at });
+  const offer = currentPrivateMembershipPromotion({ promotions, package_code: packageCode, paid_at: now.toISOString(), action: "renewal", existing_member: true, prior_expire_at: membership.expire_at });
   // The paid-time policy preserves historical October terms and selects the
   // six-calendar-month November benefit. It does not authorize a renewal price.
   if (!offer) return { authority, status: "not_applicable", reason: timing.expired_one_year_or_more ? "expired_one_calendar_year_or_more" : "outside_approved_campaign_window" };

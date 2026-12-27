@@ -4,12 +4,19 @@ compatibility_date = "2026-01-01"
 workers_dev = false
 preview_urls = false
 
+[triggers]
+crons = ["* * * * *"]
+
 [images]
 binding = "IMAGES"
 
 [[services]]
 binding = "ADMIN"
 service = "admin-worker"
+
+[[services]]
+binding = "PUBLIC_JOB_BOARD_SOURCE"
+service = "public-access-worker"
 
 [[r2_buckets]]
 binding = "SHORTLIST_STORE"
@@ -39,3 +46,16 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/internal/admin/model-selections*"
 zone_name = "mmdbkk.com"
 
+
+# Partner discovery shell; model and media requests retain existing job-link authority.
+[[routes]]
+pattern = "mmdbkk.com/partner/models*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/partner/models*"
+zone_name = "mmdbkk.com"
+
+# Store only filtered aggregate runtime metadata in the internal monitor.
+[[tail_consumers]]
+service = "mmd-job-board-runtime-monitor"

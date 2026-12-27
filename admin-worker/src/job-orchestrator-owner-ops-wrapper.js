@@ -1,3 +1,4 @@
+import { readSigilAftercareInput, readSigilOwnerAftercare, resolveSigilOwnerComplaint, sigilAftercareError, sigilAftercareJson } from "../../shared/sigil-aftercare.mjs";
 import delegatedWorker from "./cancellation-credit-recovery.js";
 import { readCredentialBoundAdminActor } from './credential-bound-admin-session.js';
 import { COMPLETION_OWNER_PAGE, completionOwnerPage } from "./session-completion-owner-page.js";
@@ -438,8 +439,26 @@ export default {
       if (method === "POST" && request.headers.get("origin") !== url.origin) return json({ok:false,error:"origin_not_allowed"},403);
       const actor = await readOwnerActor(request, env, ctx);
       if (!actor) return json({ ok: false, error: "owner_admin_session_required", authority: "model_session_contract_v1" }, 401);
+      if (url.searchParams.get("view") === "sigil-aftercare") {
+        if (actor.role !== "owner") return sigilAftercareJson({ ok: false, error: "owner_required" }, 403);
+        try {
+          if (method === "POST") {
+            const input = await readSigilAftercareInput(request);
+            return sigilAftercareJson({ ok: true, case: await resolveSigilOwnerComplaint(env, actor, input) });
+          }
+          const data = await readSigilOwnerAftercare(env, {
+            sessionId: url.searchParams.get("session_id") || "",
+            cursor: url.searchParams.get("cursor") || "",
+          });
+          return sigilAftercareJson({ ok: true, ...data });
+        } catch (error) { return sigilAftercareError(error); }
+      }
       try {
-        if (method === "GET") return json(await listOwnerJobActions(env));
+        if (method === "GET") {
+          const sessionId = url.searchParams.get("session_id") || "";
+          if (sessionId && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(sessionId)) return json({ok:false,error:"session_id_invalid"},400);
+          return json(await listOwnerJobActions(env, sessionId));
+        }
         const body = await request.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "invalid_owner_action_request" }, 400);
         return ownerActionHttpResponse(await applyOwnerJobAction(env, body, actor));
