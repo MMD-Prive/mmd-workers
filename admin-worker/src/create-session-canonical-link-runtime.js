@@ -1,3 +1,5 @@
+import { resolveChosenJobPartner } from "./create-job-drive-discovery.js";
+import { validateJobServicePricing, withJobServicePricingNote, preservePartnerSnapshot, jobTotalWithTravel } from "./job-service-pricing.js";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const CREATE_JOB_PATH = "/v1/admin/job/create";
 
@@ -15,6 +17,8 @@ const SESSION_FIELDS = Object.freeze({
   modelProvenance: "Model Provenance",
   sessionId: "session_id",
   jobId: "job_id",
+  travelFee: "fld703jI4zQ0CYMHh",
+  modelTravelFee: "fldqYkGm9Vd3P366W",
 });
 
 const JOB_FIELDS = Object.freeze({
@@ -29,6 +33,8 @@ const JOB_FIELDS = Object.freeze({
   dateTimeLocation: "Date / Time / Location",
   budget: "Budget",
   note: "Internal Notes",
+  travelFee: "travel_fee_thb",
+  modelTravelFee: "model_travel_fee_thb",
 });
 
 export function isCanonicalLinkedJobCreate(path, method) {
@@ -37,6 +43,9 @@ export function isCanonicalLinkedJobCreate(path, method) {
 
 export async function handleCanonicalLinkedJobCreate(request, env, ctx, downstream) {
   const body = await request.clone().json().catch(() => ({}));
+
+  try { validateJobServicePricing(body); }
+  catch (error) { return jsonLike(request, { ok: false, error: { code: error.code, message: error.message } }, error.status); }
 
   const clientId = clean(body?.client_lineage?.client_id || body?.client_record_id);
   const modelId = clean(body?.model?.model_id || body?.model_record_id);
@@ -60,6 +69,16 @@ export async function handleCanonicalLinkedJobCreate(request, env, ctx, downstre
       );
     }
   }
+
+  let chosenPartner = null;
+  try {
+    chosenPartner = await resolveChosenJobPartner(env, body);
+    if (chosenPartner && !modelId) throw typedError(409, "canonical_model_required_for_source_choice");
+    if (chosenPartner?.source_kind === "partner") {
+      body.partner_attribution = { ...body.partner_attribution, partner_record_id: chosenPartner.partner_record_id, partner_name: chosenPartner.partner_name };
+      request = new Request(request, { body: JSON.stringify(body) });
+    }
+  } catch (error) { return jsonLike(request, { ok: false, creation_outcome: 'not_created', error: clean(error.message || "partner_selection_invalid") }, error.status || 503); }
 
   const response = await downstream.fetch(request, env, ctx);
   if (!response.ok) return response;
@@ -102,9 +121,15 @@ export async function handleCanonicalLinkedJobCreate(request, env, ctx, downstre
       sessionId,
       jobId,
     });
+    if (chosenPartner) {
+      await persistChosenJobSource(env, linkage.session_record_id, modelId, chosenPartner, body);
+      linkage.model_source_choice = chosenPartner.source_kind;
+      linkage.partner_record_id = chosenPartner.partner_record_id || null;
+      if (chosenPartner.source_kind === "partner") linkage.partner_dashboard_url = `https://www.mmdbkk.com/partner/dashboard?session_id=${encodeURIComponent(sessionId)}`;
+    }
     // The Partner authority reads canonical links and approved terms itself.
     // No browser-provided rate/commission/partner ID is forwarded as authority.
-    if (modelId && env.PARTNERS_WORKER?.fetch) {
+    if (modelId && chosenPartner?.source_kind !== "direct" && env.PARTNERS_WORKER?.fetch) {
       try {
         const captured = await env.PARTNERS_WORKER.fetch(new Request("https://partners-worker.internal/v1/partner/admin/agreement/capture", {
           method: "POST", headers: { "content-type": "application/json", "x-mmd-service-binding": "admin-worker", "x-mmd-owner-id": "canonical-job-create", "x-mmd-owner-role": "admin" },
@@ -186,17 +211,27 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
 
   const sessionPatch = {};
   if (ids.clientId) {
+    // MY MMD reads current Sessions by verified LINE identity. Copy only the
+    // canonical Client value, never a browser-supplied identity or display name.
+    const clientLine = clean(canonical.client?.fields?.line_user_id);
+    if (/^U[0-9a-f]{32}$/i.test(clientLine)) {
+      const sessionLine = clean(session.fields?.line_user_id);
+      const clients = session.fields?.[SESSION_FIELDS.client];
+      if ((sessionLine && sessionLine !== clientLine) ||
+          (clients != null && (!Array.isArray(clients) || clients.some(id => id !== ids.clientId)))) {
+        throw typedError(409, "created_session_owner_conflict");
+      }
+      if (!sessionLine) sessionPatch.line_user_id = clientLine;
+    }
     sessionPatch[SESSION_FIELDS.client] = [ids.clientId];
     sessionPatch[SESSION_FIELDS.clientSource] = clientSource;
   }
+  if (body.travel_fee_thb !== undefined) sessionPatch[SESSION_FIELDS.travelFee] = Number(body.travel_fee_thb);
+  if (body.model_travel_fee_thb !== undefined) sessionPatch[SESSION_FIELDS.modelTravelFee] = Number(body.model_travel_fee_thb);
   if (ids.modelId) {
     sessionPatch[SESSION_FIELDS.model] = [ids.modelId];
     sessionPatch[SESSION_FIELDS.modelProvenance] = modelProvenance;
   }
-  if (Object.keys(sessionPatch).length) {
-    await airtablePatchRecord(env, tables.sessions, session.id, sessionPatch);
-  }
-
   const resolvedJobId = ids.jobId || clean(session?.fields?.[SESSION_FIELDS.jobId]);
   let job = null;
   if (resolvedJobId) job = await airtableFindOne(env, tables.jobs, JOB_FIELDS.jobId, resolvedJobId);
@@ -210,10 +245,16 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
       modelProvenance,
     }));
   } else {
+    if (job.fields?.[JOB_FIELDS.sessionId] !== ids.sessionId ||
+        (resolvedJobId && job.fields?.[JOB_FIELDS.jobId] !== resolvedJobId)) {
+      throw typedError(409, "canonical_job_session_conflict");
+    }
     const jobPatch = {};
     const existingNote = clean(job.fields?.[JOB_FIELDS.note]);
-    const snapshotNote = preservePartnerSnapshot(existingNote, body);
+    const snapshotNote = withJobServicePricingNote(preservePartnerSnapshot(existingNote, body), validateJobServicePricing(body));
     if (snapshotNote !== existingNote) jobPatch[JOB_FIELDS.note] = snapshotNote;
+    if (body.travel_fee_thb !== undefined) jobPatch[JOB_FIELDS.travelFee] = Number(body.travel_fee_thb);
+    if (body.model_travel_fee_thb !== undefined) jobPatch[JOB_FIELDS.modelTravelFee] = Number(body.model_travel_fee_thb);
     if (ids.clientId) {
       jobPatch[JOB_FIELDS.client] = [ids.clientId];
       jobPatch[JOB_FIELDS.clientSource] = clientSource;
@@ -227,6 +268,15 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
     if (Object.keys(jobPatch).length) await airtablePatchRecord(env, tables.jobs, job.id, jobPatch);
   }
 
+  const jobId = clean(job?.fields?.[JOB_FIELDS.jobId]);
+  const sessionJobId = clean(session.fields?.[SESSION_FIELDS.jobId]);
+  if (!/^[-\w]{1,120}$/.test(jobId)) throw typedError(409, "canonical_job_id_invalid");
+  if (sessionJobId && sessionJobId !== jobId) throw typedError(409, "session_job_id_conflict");
+  if (!sessionJobId) sessionPatch[SESSION_FIELDS.jobId] = jobId;
+  if (Object.keys(sessionPatch).length) {
+    await airtablePatchRecord(env, tables.sessions, session.id, sessionPatch);
+  }
+
   const status = linkageStatus(Boolean(ids.clientId), Boolean(ids.modelId));
   return {
     status,
@@ -237,7 +287,7 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
     session_record_id: session.id,
     job_record_id: job?.id || null,
     session_id: ids.sessionId,
-    job_id: clean(job?.fields?.[JOB_FIELDS.jobId] || resolvedJobId) || null,
+    job_id: jobId,
     session_linked: true,
     job_linked: Boolean(job?.id),
     client_source: clientSource || null,
@@ -259,7 +309,9 @@ function buildJobFields(body, canonical, ids) {
   const start = clean(body?.start_time || details?.start_time);
   const end = clean(body?.end_time || details?.end_time);
   const location = clean(body?.location_name || details?.location_name);
-  const amount = Number(body?.service_amount_thb ?? payment?.service_amount_thb ?? body?.amount_thb ?? payment?.amount_thb ?? 0);
+  const customerAmount = body?.amount_thb ?? payment?.amount_thb;
+  const serviceAmount = Number(body?.service_amount_thb ?? payment?.service_amount_thb ?? customerAmount ?? 0);
+  const amount = jobTotalWithTravel(serviceAmount, customerAmount, body?.travel_fee_thb, body?.note);
 
   const noteParts = [
     clientName ? `Client snapshot: ${clientName}` : "",
@@ -275,13 +327,15 @@ function buildJobFields(body, canonical, ids) {
     [JOB_FIELDS.jobId]: ids.jobId,
     [JOB_FIELDS.location]: location,
     [JOB_FIELDS.dateTimeLocation]: [date, start && end ? `${start}-${end}` : start, location].filter(Boolean).join(" · "),
-    [JOB_FIELDS.note]: preservePartnerSnapshot(noteParts.join("\n"), body),
+    [JOB_FIELDS.note]: withJobServicePricingNote(preservePartnerSnapshot(noteParts.join("\n"), body), validateJobServicePricing(body)),
   };
   if (ids.clientId) fields[JOB_FIELDS.client] = [ids.clientId];
   if (ids.modelId) fields[JOB_FIELDS.model] = [ids.modelId];
   if (ids.clientSource) fields[JOB_FIELDS.clientSource] = ids.clientSource;
   if (ids.modelProvenance) fields[JOB_FIELDS.modelProvenance] = ids.modelProvenance;
   if (Number.isFinite(amount) && amount > 0) fields[JOB_FIELDS.budget] = amount;
+  if (body.travel_fee_thb !== undefined) fields[JOB_FIELDS.travelFee] = Number(body.travel_fee_thb);
+  if (body.model_travel_fee_thb !== undefined) fields[JOB_FIELDS.modelTravelFee] = Number(body.model_travel_fee_thb);
   return compact(fields);
 }
 
@@ -442,21 +496,19 @@ async function mergeJsonResponse(response, additions) {
   });
 }
 
-const PARTNER_SNAPSHOT_MARKER = "[SIGIL Partner Snapshot v1]";
-export function preservePartnerSnapshot(existingNote, body = {}) {
-  const note = clean(existingNote);
-  // Only the initial job snapshot is attached. Later roster/rate edits never
-  // replace historical evidence. This is internal operator evidence, not a grant.
-  if (note.includes(PARTNER_SNAPSHOT_MARKER)) return note;
-  const relationship = body.job_details?.partner_relationship;
-  const attribution = body.partner_attribution;
-  if (!relationship && !attribution) return note;
-  const snapshot = {
-    source: "sigil_jobs_operator_snapshot",
-    recorded_at: new Date().toISOString(),
-    partner_relationship: relationship || null,
-    partner_attribution: attribution || null,
-    model_payout_thb: body.model_payout_thb ?? body.pay_model_thb ?? relationship?.model_payout_thb ?? null,
-  };
-  return [note, PARTNER_SNAPSHOT_MARKER, JSON.stringify(snapshot)].filter(Boolean).join("\n");
+export { preservePartnerSnapshot } from "./job-service-pricing.js";
+
+async function persistChosenJobSource(env, sessionRecordId, modelId, selected, body) {
+  const table=tablesFor(env).sessions;
+  const row=await airtableGetRecord(env,table,sessionRecordId);
+  const f=row.fields || {};
+  const parse=value=>{try{return JSON.parse(value || "{}");}catch{return {};}};
+  const agreement=parse(f.referral_snapshot_json || f.fldfqNBNKkmQdr6Fp);
+  if ((f.commission_snapshot_locked || f.fldYgTgfGDpFQsKvZ) === true) throw typedError(409,"partner_source_locked");
+  if (agreement.contract === "partner_agreement_v1" && (selected.source_kind === "direct" || agreement.partner_record_id !== selected.partner_record_id)) throw typedError(409,"partner_source_agreement_mismatch");
+  const snapshot={schema:"owner_job_source_selection_v1",source_kind:selected.source_kind,model_record_id:modelId,partner_record_id:selected.partner_record_id || null,partner_name:selected.partner_name || null,selected_at:new Date().toISOString()};
+  await airtablePatchRecord(env,table,sessionRecordId,{
+    fld0jkscGAtyX7i2J:selected.partner_id || "",
+    fldxyZ7S3tjF8chGR:JSON.stringify(snapshot),
+  });
 }

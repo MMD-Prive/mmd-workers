@@ -1,0 +1,87 @@
+{
+  "scope": "preparation_only_stored_membership_history_detail",
+  "production_deployed": false,
+  "paid_term_source": "existing Member Entitlements: member_id + payment_ref + source_ref=payment:<ref>",
+  "original_bonus_inferred": false,
+  "new_storage_writes": false,
+  "payment_flags_changed": false,
+  "portable_tests": {
+    "passed": 5,
+    "failed": 0
+  },
+  "renderer": {
+    "release": "cfc4d4d3160f9ae804ef8c0d2b78dc1394e4901b0011a08d0bf3dc45a91d37b1",
+    "service": "my-mmd-next-lv-prod-cfc4d4d3160f9ae8",
+    "version": "44805950-3c05-4e08-9762-c38b73ebfc01",
+    "detail_renderer": "_ssr/history-D1TxAWYX.mjs",
+    "detail_normalizer": "_ssr/app-shell-Dd4rnWPi.mjs"
+  },
+  "active_pages_version": "4d199266-9b74-4f82-b2eb-f87b3450b1df",
+  "local_exact_owner_verification": {
+    "status": "pass",
+    "reports": [
+      {
+        "input": "dff5f64c9d9df5c33cc47db42c891e0b4248cabafbe85cc77ac90480dc3484ab",
+        "output": "f09510d768c980d5598e0e848070b510ee9f5e6beb20f57e98c0fb8efdd2976e",
+        "helpersSha256": "ab1f4b9b1700df3612c54a71bbf5025e219e2015dabbb3d10ea3470c935eccba",
+        "status": "pass",
+        "fullDefaultExportDispatch": true,
+        "exactActiveHistoryResponse": true,
+        "existingNullDetailPrimaryEnriched": true,
+        "allAirtableRequestsGet": true,
+        "newEntitlementReads": 1,
+        "additionalSessionRefreshes": 0,
+        "ownerMismatchFailsBeforeReadAndRefresh": true,
+        "inactiveDuplicateUnchanged": true,
+        "authRecoveryRegionsUnchanged": true,
+        "existingDetailsAndMissingRefCollisionPreserved": true
+      },
+      {
+        "input": "cf3bb87dfbf2ce0958e08e190cfb93e9caec3e499b1773bcc7b2fb53ecf814a0",
+        "output": "8fa5a6464001319ca3270d676466f8c53bb0263da339a65f3360ba3e302dd438",
+        "helpersSha256": "ab1f4b9b1700df3612c54a71bbf5025e219e2015dabbb3d10ea3470c935eccba",
+        "status": "pass",
+        "fullDefaultExportDispatch": true,
+        "exactActiveHistoryResponse": true,
+        "existingNullDetailPrimaryEnriched": true,
+        "allAirtableRequestsGet": true,
+        "newEntitlementReads": 1,
+        "additionalSessionRefreshes": 0,
+        "ownerMismatchFailsBeforeReadAndRefresh": true,
+        "inactiveDuplicateUnchanged": true,
+        "authRecoveryRegionsUnchanged": true,
+        "existingDetailsAndMissingRefCollisionPreserved": true
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "member-pages-worker/src/member-history-receipt-detail.js",
+      "sha256": "8844b9b1db6e6b2a28e6e158da4d7c92ae542d8ea04b0fe339a96b37dfc7e03b"
+    },
+    {
+      "path": "member-pages-worker/src/member-app-client-history.js",
+      "sha256": "9bcce757138e2f0903d563edb10b2eec04918a2555674a7355acae4815e3ce7d"
+    },
+    {
+      "path": "member-pages-worker/src/my-mmd-canonical-entitlement-bridge.js",
+      "sha256": "0dd039da8a4215339166886ae20636b22309a6d8c1ecd4fde02029b0ade1047c"
+    },
+    {
+      "path": "member-pages-worker/tests/member-history-receipt-detail.test.mjs",
+      "sha256": "41f92faadd3d4a3aebd1d3baaae9422b04d08d34a9f7b26549906daa863de673"
+    },
+    {
+      "path": "scripts/production-history-detail-composer.mjs",
+      "sha256": "4f81cd2ab722ce64fc049ba5047c60637210fba07701d4a7284400a3236c60fd"
+    },
+    {
+      "path": "scripts/verify-production-history-detail.mjs",
+      "sha256": "8cfaf38d799807b10653a8747851375a3661055f1e4cbf37400affb2f9d6ee6c"
+    },
+    {
+      "path": "release/production-line-recovery-20261214/history-detail.md",
+      "sha256": "8d32c11e0ccc21f5d7546abc03b1d19ff872b05e709ee040b0034c8cbf9b1c46"
+    }
+  ]
+}

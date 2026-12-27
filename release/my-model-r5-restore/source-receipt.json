@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-12-14T08:34:07.828Z",
+  "source": "Cloudflare GET Worker script",
+  "redaction": "Hashes and module metadata only. Raw live source and account, user, credential and Library identifiers are not committed.",
+  "workers": [
+    {
+      "worker": "model-dashboard-presentation-worker",
+      "multipart": "model-dashboard-presentation-worker.multipart.txt",
+      "bytes": 422624,
+      "sha256": "1766ac404d6eb2e8fe8960cc6dcb148f2a94f85b93b64f54886f5e35c1a91e33",
+      "modules": [
+        {
+          "file": "model-dashboard-presentation-worker/entry.js",
+          "content_type": "text/plain",
+          "bytes": 422441,
+          "sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b"
+        }
+      ]
+    },
+    {
+      "worker": "model-console-page-worker",
+      "multipart": "model-console-page-worker.multipart.txt",
+      "bytes": 567433,
+      "sha256": "823db187ebc29686372c3c2ce9bca09d8f857d16a1897619ca3dd0623e0a1da1",
+      "modules": [
+        {
+          "file": "model-console-page-worker/b3f7f874466582ffc021b23be16cb34aed7a3cb0-candidate.html",
+          "content_type": "text/plain",
+          "bytes": 376276,
+          "sha256": "e7fb0ace722b8b4215617bbfc7fdc3a4523a81aa85976b90de6882c30356f493"
+        },
+        {
+          "file": "model-console-page-worker/c6c186fba078f8860d8e08d241baf580a55fc650-rollback.html",
+          "content_type": "text/plain",
+          "bytes": 185596,
+          "sha256": "7dd6e42b4a4dcb292fb4830c8abd134b94ca356a8a9a3d4b5dba51128eae8965"
+        },
+        {
+          "file": "model-console-page-worker/index.js",
+          "content_type": "text/plain",
+          "bytes": 5047,
+          "sha256": "cb7849bbd0397d867590e7c7f37524a28b34c5248e174e37f4ec6764afc874d2"
+        }
+      ]
+    }
+  ],
+  "approved_login_source": {
+    "archive": "MY-MODEL-Login-r5-Fold.zip",
+    "saved_revision": 1,
+    "archive_bytes": 23388999,
+    "archive_sha256": "a1e08922268b723d54b5d70627819174843a836bf10af219f4e73c12ba0c7d0c",
+    "manifest_checked_entries": 47,
+    "manifest_all_match": true,
+    "live_capture": {
+      "url": "https://mmdbkk.com/sigil/model/login",
+      "final_url": "https://mmdbkk.com/sigil/model/login",
+      "observed_at": "2026-12-14T08:36:11.883375+00:00",
+      "status": 200,
+      "bytes": 218384,
+      "sha256": "b6b2d7e642de757d4faa6afa2867c2336240585db23b57322b88c70587f94a8c",
+      "route_owner": "model-dashboard-presentation-worker"
+    },
+    "fragments": [
+      {
+        "source_path": "webflow/head.html",
+        "bytes": 35870,
+        "sha256": "1f67459143904948fadc3145b1a627a127d18315e2a2b69e47cad2d5d4ec91cf",
+        "contained_byte_for_byte_in_live_login": true
+      },
+      {
+        "source_path": "webflow/footer.html",
+        "bytes": 56197,
+        "sha256": "4f4f76038db175205f2787fe2f6e3f7e026acbf93909c5f1d528866c45c6f8ba",
+        "contained_byte_for_byte_in_live_login": true
+      },
+      {
+        "source_path": "webflow/guide-a.html",
+        "bytes": 49426,
+        "sha256": "2085c71e9a899301292ffe8007d41366df481b5d876f18058fa43834f15dab59",
+        "contained_byte_for_byte_in_live_login": true
+      },
+      {
+        "source_path": "webflow/guide-b.html",
+        "bytes": 26794,
+        "sha256": "b0bf946b221c76e1838657f19f9e9d5e95fc553055e467a024fc6e15aebf359e",
+        "contained_byte_for_byte_in_live_login": true
+      }
+    ],
+    "embedded_pdf": {
+      "bytes": 57007,
+      "sha256": "c29a0f02110b95027f2e5f5999a36913a76ead3428deee1734a2d3d20c7f6a4b"
+    },
+    "runtime_contract": {
+      "published_liff_id": "2010864854-N34SgCqq",
+      "profile_endpoint": "/v1/model/profile",
+      "verified_dashboard_target": "/sigil/model/dashboard?lang=<th|en|zh>",
+      "private_presentation_authority": "admin-worker subject-bound welcome_context"
+    },
+    "conclusion": "Production Login already contains the exact approved r5 Fold Webflow release. Keep Login; restore the Worker destination after verification."
+  },
+  "original_r5_reference": {
+    "lock_path": "r5/r5-lock.json",
+    "archive": "MY_MODEL_LV_MAX_COMPLETE_TarT_r5_FINAL.zip",
+    "archive_sha256": "19d4d2b5c9849f993c00f8865b6962bf51b715ffcf58fdf72508f21b46061574",
+    "archive_verification": "Recorded hash from the existing lock; the full archive was not independently materialized in this session.",
+    "source_reused": [
+      "r5/worker/r5-ui.mjs",
+      "r5/worker/fold-job-pages.mjs",
+      "r5/worker/fold-layout.mjs"
+    ],
+    "verified_assets": [
+      {
+        "path": "r5/worker/assets/tart-opening-public-r5.png",
+        "sha256": "81bef56ecfccdb249c6a3ff8529caef7b6b3a91e919d751c9d0f2ee84cf46d40",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-opening-sigil-r5.png",
+        "sha256": "acd1a2e602a1f258173bfca711ea7ed0e2e745b4d597b6d3c02721c1537ccba1",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-dash-public-r5.png",
+        "sha256": "4a292390339c18c47b77bc2bdf37ca2e9eac299620072aed8a91e996de3ffded",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-dash-sigil-r5.png",
+        "sha256": "28bb549756dcea0c7f3f0155243003838ef97673c75a8465dee031ffc49a12aa",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-avatar-public-r5.png",
+        "sha256": "87b02dcc51751d311b8a866d2d74b97b07af233e64c5ba0e8237437b2d02f325",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-avatar-sigil-r5.png",
+        "sha256": "51739c7572f8e95c5001709638273f8db2413b1b8b309465f5b609bed0282ef5",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-ask-public-r5.png",
+        "sha256": "8a733451d6b25e64d62218c8201a67060b3f78adb8dba21460a570b744b3f229",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/tart-ask-sigil-r5.png",
+        "sha256": "03dcff34c48be1f56bf0119b66574d6b7159041671cd72e6131b23265d528e40",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/MMD-2027-Wine-Red.svg",
+        "sha256": "4e8c4f2fdac153584e0d36b3ac8bb4f6058aebb79fab0208f5830e3586e7da08",
+        "matches_locked_original": true
+      },
+      {
+        "path": "r5/worker/assets/SIGIL-2027-App-Logo.png",
+        "sha256": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+        "matches_locked_original": true
+      }
+    ],
+    "not_production_artifacts": [
+      "Login bundle preview/Public.html",
+      "Login bundle preview/SIGIL.html",
+      "Login bundle qa/mock.mjs",
+      "Login bundle qa/dist (explicit loopback-only guard)"
+    ]
+  }
+}

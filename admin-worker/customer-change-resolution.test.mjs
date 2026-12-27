@@ -12,7 +12,23 @@ function fixture(type='location_change',requested={location_name:'New Hotel'}){
  return{env,deps,data,writes,objects,input,body};
 }
 test('approved location writes only canonical details and reconfirmation; exact retry never repeats writes',async()=>{
- const f=fixture(),b=await f.body();const r=await resolveCustomerChange(f.env,b,f.deps);assert.equal(r.status,'applied');assert.equal(r.money_truth_changed,false);assert.equal(f.data.session.fields[S.location_name],'New Hotel');assert.equal(f.data.session.fields[S.google_map_url],null);assert.equal(f.data.session.fields[S.customer_ack],null);assert.equal(f.data.session.fields[S.model_ack],null);assert.equal(f.data.session.fields[S.partner_confirmation_status],'pending');assert.equal(f.data.session.fields[S.partner_confirmed_at],null);assert.equal(f.data.session.fields[S.partner_notification_status],'pending_change');assert.equal(f.data.request.fields[C.reviewer],'owner-1');assert.equal(f.data.session.fields.fldu1v7jHIllouI7g,'2026-10-03T09:00:00.000Z');const before=f.writes.length;assert.equal((await resolveCustomerChange(f.env,b,f.deps)).idempotent,true);assert.equal(f.writes.length,before);assert.equal(f.writes.filter(w=>w.table==='sessions').length,1);
+ const f=fixture(),b=await f.body();const r=await resolveCustomerChange(f.env,b,f.deps);assert.equal(r.status,'applied');assert.equal(r.money_truth_changed,false);assert.equal(f.data.session.fields[S.location_name],'New Hotel');assert.equal(f.data.session.fields[S.google_map_url],null);assert.equal(f.data.session.fields[S.customer_ack],null);assert.equal(f.data.session.fields[S.model_ack],null);assert.equal(f.data.session.fields[S.partner_confirmation_status],'pending');assert.equal(f.data.session.fields[S.partner_confirmed_at],null);assert.equal(f.data.session.fields[S.partner_notification_status],'pending_change');assert.equal(f.data.request.fields[C.reviewer],'owner-1');assert.equal(f.data.session.fields.fldu1v7jHIllouI7g,'2026-10-03T05:00:00.000Z');const before=f.writes.length;assert.equal((await resolveCustomerChange(f.env,b,f.deps)).idempotent,true);assert.equal(f.writes.length,before);assert.equal(f.writes.filter(w=>w.table==='sessions').length,1);
+});
+for (const [type, requested, day] of [
+ ['location_change', {location_name:'New Hotel'}, '2026-10-03'],
+ ['date_change', {job_date:'2026-10-05'}, '2026-10-04'],
+ ['time_change', {start_time:'17:45'}, '2026-10-03'],
+]) test(type+' resets reconfirm to D-1 12:00 notice / 16:00 reminder Bangkok and keeps the schedule on exact retry',async()=>{
+ const f=fixture(type,requested),body=await f.body();
+ await resolveCustomerChange(f.env,body,f.deps);
+ const fields=f.data.session.fields;
+ assert.equal(fields.fldu1v7jHIllouI7g,day+'T05:00:00.000Z');
+ assert.equal(fields.fldPvRothitseULiN,day+'T09:00:00.000Z');
+ assert.equal(fields.fldVElAODigVt7AcR,day+'T12:00:00.000Z');
+ const snapshot=clone(fields),writes=f.writes.length;
+ assert.equal((await resolveCustomerChange(f.env,body,f.deps)).idempotent,true);
+ assert.deepEqual(f.data.session.fields,snapshot);
+ assert.equal(f.writes.length,writes);
 });
 test('reject keeps Session and all financial truth untouched and records reviewer/reason',async()=>{
  const f=fixture(),before=clone(f.data.session);const r=await resolveCustomerChange(f.env,await f.body('reject'),f.deps);assert.equal(r.status,'rejected');assert.deepEqual(f.data.session,before);assert.equal(f.writes.some(w=>w.table==='sessions'),false);assert.match(f.data.request.fields[C.resolution],/Confirmed/);
@@ -54,4 +70,13 @@ test('an immutable receipt recognizes an old retry after the session journal has
  const f=fixture(),b=await f.body();await resolveCustomerChange(f.env,b,f.deps);
  for(const [key,v] of f.objects)if(key.includes('/sessions/'))v.value.operation='another_completed_operation';
  const n=f.writes.length;assert.equal((await resolveCustomerChange(f.env,b,f.deps)).idempotent,true);assert.equal(f.writes.length,n);
+});
+
+test('owner-reviewed 17:45 reschedule stores server provenance/revision and preserves history without replay',async()=>{
+ const f=fixture('time_change',{start_time:'17:45'});f.data.session.fields[S.notes]='Existing audit history';f.data.session.fields[S.partner_revision]=1;
+ const b=await f.body();await resolveCustomerChange(f.env,b,f.deps);
+ assert.equal(f.data.session.fields[S.start_time],'2026-10-04T10:45:00.000Z');assert.equal(f.data.session.fields[S.end_time],'2026-10-04T12:15:00.000Z');
+ const lines=f.data.session.fields[S.notes].split('\n');assert.equal(lines[0],'Existing audit history');
+ const e=JSON.parse(lines[1].replace('[MMD Reconfirm Revision v1] ',''));assert.equal(e.source,'owner_reviewed_customer_change');assert.equal(e.actor_ref,'owner-1');assert.equal(e.request_id,'ccr_1');assert.match(e.revision,/^[a-f0-9]{64}$/);assert.equal(e.resolved_at,f.data.request.fields[C.reviewedAt]);assert.equal(f.data.session.fields[S.partner_revision],2);
+ const before=f.writes.length;await resolveCustomerChange(f.env,b,f.deps);assert.equal(f.writes.length,before);assert.equal(f.data.session.fields[S.notes].split('\n').length,2);
 });

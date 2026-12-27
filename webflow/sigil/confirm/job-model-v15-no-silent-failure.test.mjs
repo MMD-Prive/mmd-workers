@@ -72,12 +72,15 @@ class FakeEl {
 
 function buildRoot() {
   const root = new FakeEl("section", { id: "mmd-model-confirm-v15" });
-  const names = ["data-m-pill", "data-m-status", "data-m-retry", "data-m-client", "data-m-type", "data-m-date", "data-m-time", "data-m-location", "data-m-vip-row", "data-m-vip", "data-m-map", "data-m-payout-card", "data-m-payout", "data-m-check", "data-m-confirm", "data-m-success"];
+  const names = ["data-m-pill", "data-m-status", "data-m-retry", "data-m-client", "data-m-type", "data-m-date", "data-m-time", "data-m-location", "data-m-vip-row", "data-m-vip", "data-m-map", "data-m-check", "data-m-confirm", "data-m-success"];
   const el = {};
   for (const name of names) {
     const tag = name === "data-m-check" ? "input" : name === "data-m-confirm" || name === "data-m-retry" ? "button" : "div";
     el[name] = root.appendChild(new FakeEl(tag, { [name]: "" }));
   }
+  el["data-m-payout-card"] = root.appendChild(new FakeEl("section", { "data-m-payout-card": "" }));
+  el.payoutRow = el["data-m-payout-card"].appendChild(new FakeEl("div", { "data-m-payout-row": "" }));
+  el["data-m-payout"] = el.payoutRow.appendChild(new FakeEl("strong", { "data-m-payout": "" }));
   el["data-m-success"].hidden = true;
   el["data-m-retry"].hidden = true;
   return { root, el };
@@ -87,7 +90,7 @@ function jsonResponse(status, body) {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body), json: async () => body };
 }
 
-function harness({ routes = {}, token = TOKEN, ua = "Mozilla/5.0 Line/14.0.0", withRoot = true, readyState = "complete", sessionStore = new Map(), withGate = false }) {
+function harness({ routes = {}, token = TOKEN, ua = "Mozilla/5.0 Line/14.0.0", withRoot = true, readyState = "complete", sessionStore = new Map(), withGate = false, host = "mmdbkk.com" }) {
   const calls = [];
   const { root, el } = buildRoot();
   const body = new FakeEl("body");
@@ -108,17 +111,18 @@ function harness({ routes = {}, token = TOKEN, ua = "Mozilla/5.0 Line/14.0.0", w
     createElement: (tag) => new FakeEl(tag),
     addEventListener: (type, fn) => (docListeners[type] ||= []).push(fn),
   };
-  const href = `https://mmdbkk.com/sigil/confirm/job-model?t=${encodeURIComponent(token)}`;
+  const href = `https://${host}/sigil/confirm/job-model?t=${encodeURIComponent(token)}`;
   const location = { href, pathname: "/sigil/confirm/job-model", search: `?t=${encodeURIComponent(token)}`, replace: (u) => replaced.push(u) };
   const fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url, href);
     const payload = init.body ? JSON.parse(init.body) : null;
-    calls.push({ path: url.pathname, payload, credentials: init.credentials });
+    calls.push({ path: url.pathname, origin: url.origin, payload, credentials: init.credentials });
     const route = routes[url.pathname];
     const next = Array.isArray(route) ? route.shift() : route;
     if (!next) throw new TypeError("Failed to fetch");
     if (next === "hang") return new Promise(() => {});
     if (next instanceof Error) throw next;
+    if (next.wait) await next.wait;
     return jsonResponse(next.status, next.body);
   };
   const warnings = [];
@@ -225,7 +229,7 @@ test("confirm POST failure shows a visible error next to the button with a refer
   assert.equal(h.root.dataset.mmdState, "confirm_failed");
   assert.equal(feedback(h).hidden, false);
   assert.ok(feedback(h).classList.contains("is-error"));
-  assert.match(feedback(h).textContent, /ขัดข้องชั่วคราว/);
+  assert.match(feedback(h).textContent, /ตรวจสถานะงานกับ MMD ก่อนกดยืนยันซ้ำ/);
   assert.match(diag(h).textContent, /MC-A503-airtable_request_failed/);
   assert.equal(h.el["data-m-confirm"].textContent, "ยืนยันรับงาน");
   assert.equal(h.el["data-m-confirm"].disabled, false, "model can retry the confirm");
@@ -237,7 +241,7 @@ test("confirm network failure is visible, not silent", async () => {
   h.el["data-m-check"].checked = true;
   await h.el["data-m-confirm"].click();
   await settle();
-  assert.match(feedback(h).textContent, /เชื่อมต่อไม่ได้/);
+  assert.match(feedback(h).textContent, /ตรวจสถานะงานกับ MMD ก่อนกดยืนยันซ้ำ/);
   assert.match(diag(h).textContent, /MC-A000-network_error/);
 });
 
@@ -293,23 +297,26 @@ test("runtime pasted in <head> waits for DOMContentLoaded instead of exiting", a
   assert.ok(h.body.children.find((c) => c.hasAttribute("data-mmd-model-confirm-fallback")), "after DOM ready it renders, never silent");
 });
 
-test("gate: first 401 redirects to LINE Mini App once; a bounce back within the window shows a manual screen instead of looping", async () => {
+test("gate: mobile first 401 redirects to LINE Mini App once; a bounce back within the window shows a manual screen instead of looping", async () => {
   const store = new Map();
   const unauth = { status: 401, body: { ok: false, error: "model_session_required" } };
-  const h1 = harness({ withGate: true, sessionStore: store, routes: { "/v1/model/direct-job-gate/status": unauth } });
+  const h1 = harness({ withGate: true, ua: "Mozilla/5.0 iPhone", sessionStore: store, routes: { "/v1/model/direct-job-gate/status": unauth } });
   await settle();
   assert.equal(h1.replaced.length, 1);
   assert.match(h1.replaced[0], /miniapp\.line\.me/);
-  assert.equal(h1.root.dataset.mmdState, "reentry");
-  assert.match(status(h1).textContent, /กำลังเปิดใน LINE/);
+  assert.equal(h1.root.dataset.mmdState, "gate");
+  const firstOverlay = h1.body.children.find((c) => c.hasAttribute("data-mmd-direct-first-job-gate"));
+  assert.ok(firstOverlay, "manual fallback is visible even if navigation does not leave the page");
+  assert.match(firstOverlay.allText, /เปิดใน MY MODEL/);
+  assert.equal(h1.calls.filter(c => c.path === "/v1/confirm/details").length, 0, "no details read before LINE identity succeeds");
 
-  const h2 = harness({ withGate: true, sessionStore: store, routes: { "/v1/model/direct-job-gate/status": unauth } });
+  const h2 = harness({ withGate: true, ua: "Mozilla/5.0 iPhone", sessionStore: store, routes: { "/v1/model/direct-job-gate/status": unauth } });
   await settle();
   assert.equal(h2.replaced.length, 0, "no second automatic redirect");
   const overlay = h2.body.children.find((c) => c.hasAttribute("data-mmd-direct-first-job-gate"));
   assert.ok(overlay);
   assert.match(overlay.allText, /MC-G-model_session_required/);
-  assert.match(overlay.allText, /เปิดใน MMD APP/);
+  assert.match(overlay.allText, /เปิดใน MY MODEL/);
   assert.equal(h2.root.dataset.mmdState, "gate");
 });
 
@@ -318,6 +325,19 @@ test("gate: inside LIFF a missing session shows a manual screen, never an automa
   await settle();
   assert.equal(h.replaced.length, 0);
   assert.ok(h.body.children.find((c) => c.hasAttribute("data-mmd-direct-first-job-gate")));
+});
+
+test("gate: first private job requiring rules leaves the loading state without reading details", async () => {
+  const h = harness({ withGate: true, routes: {
+    "/v1/model/direct-job-gate/status": { status: 200, body: { ok: true, applies: true, required: true, rules_url: "https://mmdbkk.com/rules/model/private/job-day" } },
+    "/v1/confirm/details": DETAILS_OK,
+  } });
+  await settle();
+  assert.equal(h.root.dataset.mmdState, "gate");
+  assert.equal(h.el["data-m-pill"].textContent, "");
+  assert.ok(h.body.children.find(c => c.hasAttribute("data-mmd-direct-first-job-gate")));
+  assert.equal(h.calls.filter(c => c.path === "/v1/confirm/details").length, 0);
+  assert.equal(h.el["data-m-confirm"].disabled, true);
 });
 
 test("gate: failed preflight is not cached, so retry can recover", async () => {
@@ -354,6 +374,18 @@ test("missing client name falls back to a dash instead of a blank or a fake name
   assert.equal(h.el["data-m-client"].textContent, "—");
 });
 
+
+test("model confirmation lists reconciled PN and MK payout parts under the total", async () => {
+  const h = harness({ routes: { "/v1/confirm/details": { status: 200, body: { ...DETAILS_OK.body,
+    job_type: "PN:mk", model_payout_thb: 11500,
+    model_payout_breakdown: [{ label: "PN", amount_thb: 10000 }, { label: "MK", amount_thb: 1500 }] } } } });
+  await settle();
+  const breakdown = h.el["data-m-payout-card"].querySelector("[data-m-payout-breakdown]");
+  assert.ok(breakdown);
+  for (const text of ["PN", "10,000 THB", "MK", "1,500 THB"]) assert.ok(breakdown.allText.includes(text), text);
+  assert.equal(h.el["data-m-type"].textContent, "PN · MK");
+});
+
 test("missing model payout shows the clear warning and keeps the rate row visible", async () => {
   const body = { ...DETAILS_OK.body, model_payout_thb: null };
   const h = harness({ routes: { "/v1/confirm/details": { status: 200, body } } });
@@ -365,4 +397,159 @@ test("missing model payout shows the clear warning and keeps the rate row visibl
   assert.equal(warn.textContent, "ยังไม่พบเรทถึงตัว Model — ขอให้ MMD ระบุเรทก่อนกดยืนยัน");
   assert.equal(h.el["data-m-payout-card"].hidden, false);
   assert.equal(h.el["data-m-payout"].textContent, "—");
+});
+
+
+test("gate: ordinary LINE in-app browser never stalls on loading when Mini App navigation stays on page", async () => {
+  const h = harness({ withGate: true, ua: "Mozilla/5.0 iPhone Line/15.0.0", routes: { "/v1/model/direct-job-gate/status": { status: 401, body: { ok: false, error: "model_session_required" } } } });
+  await settle();
+  const overlay = h.body.children.find(c => c.hasAttribute("data-mmd-direct-first-job-gate"));
+  assert.ok(overlay);
+  assert.match(overlay.allText, /หาก LINE ไม่เปิดอัตโนมัติ/);
+  assert.match(overlay.allText, /เปิดใน MY MODEL/);
+  assert.equal(h.root.dataset.mmdState, "gate");
+  assert.equal(h.calls.some(c => c.path === "/v1/confirm/details"), false);
+  assert.equal(h.replaced.length, 1);
+  const handoff = new URL(h.replaced[0]);
+  const returnTo = new URL(handoff.searchParams.get("return_to"), "https://mmdbkk.com");
+  assert.equal(returnTo.pathname, "/sigil/confirm/job-model");
+  assert.equal(returnTo.searchParams.get("t"), TOKEN);
+  // MY MODEL, selected-job handoff and the Job Day gate accept a return_to with
+  // exactly one query key (t); language travels on the Mini App URL instead.
+  assert.deepEqual([...returnTo.searchParams.keys()], ["t"]);
+  assert.equal(handoff.searchParams.get("lang"), "th");
+});
+
+
+test("www Webflow confirmation checks the host-only session on canonical apex before releasing details", async () => {
+  const h = harness({ host: "www.mmdbkk.com", withGate: true, routes: {
+    "/v1/model/direct-job-gate/status": { status: 200, body: { ok: true, required: false } },
+    "/v1/confirm/details": DETAILS_OK,
+  } });
+  await settle();
+  const gate = h.calls.find(c => c.path === "/v1/model/direct-job-gate/status");
+  assert.equal(gate.origin, "https://mmdbkk.com");
+  assert.equal(gate.credentials, "include");
+  assert.equal(h.root.dataset.mmdState, "ready");
+  assert.equal(h.replaced.length, 0);
+});
+
+const ACK_STORE = "mmd_model_ack_receipts_v1";
+const RECEIPT_ID = "11111111-1111-4111-8111-111111111111";
+
+test("ack rejection displays backend reference and stores only bounded sanitized metadata", async () => {
+  const sessionStore = new Map([[ACK_STORE, JSON.stringify(Array.from({length:15}, () => ({schema:"mmd_model_ack_browser_receipt_v1", code:"RAW_SECRET", token:TOKEN})))]]);
+  const h = harness({ sessionStore, routes: { "/v1/confirm/details": DETAILS_OK, "/v1/confirm/ack": {
+    status:410, body:{ok:false,error:"confirmation_token_expired", token:TOKEN, receipt:{request_id:RECEIPT_ID, raw:"RAW_SECRET"}}
+  }}});
+  await settle(); h.el["data-m-check"].checked = true; await h.el["data-m-confirm"].click();
+  assert.match(feedback(h).textContent, /หมดอายุ/);
+  assert.ok(diag(h).textContent.includes(RECEIPT_ID));
+  const saved = JSON.parse(sessionStore.get(ACK_STORE));
+  assert.equal(saved.length, 10);
+  assert.equal(saved.at(-1).request_id, RECEIPT_ID);
+  assert.equal(saved.at(-1).outcome, "rejected");
+  assert.equal(saved.at(-1).code, "confirmation_token_expired");
+  assert.deepEqual(Object.keys(saved.at(-1)).sort(), ["schema","timestamp","request_id","status","code","outcome"].sort());
+  assert.doesNotMatch(sessionStore.get(ACK_STORE), /RAW_SECRET|payment_ref|"token"|pay_x|client_name/);
+  assert.equal(h.calls.filter(c=>c.path==="/v1/confirm/ack").length,1);
+});
+
+test("successful ack stores the same backend reference without exposing the response payload", async () => {
+  const h=harness({routes:{"/v1/confirm/details":DETAILS_OK,"/v1/confirm/ack":{status:200,body:{ok:true,receipt:{request_id:RECEIPT_ID},private_notes:"SECRET"}}}});
+  await settle(); h.el["data-m-check"].checked=true; await h.el["data-m-confirm"].click();
+  assert.equal(h.root.dataset.mmdState,"confirmed");
+  const saved=JSON.parse(h.sessionStore.get(ACK_STORE));
+  assert.equal(saved.length,1); assert.equal(saved[0].outcome,"success");
+  assert.equal(saved[0].request_id,RECEIPT_ID);
+  assert.doesNotMatch(h.sessionStore.get(ACK_STORE),/SECRET|private_notes/);
+});
+
+test("timeout, malformed success, and raw error retain unknown result without automatic resubmission or secret logs", async () => {
+  for(const response of ["hang",{status:200,body:{message:"RAW_SECRET"}},{status:503,body:{ok:false,error:"RAW_SECRET",receipt:{request_id:"RAW_SECRET"}}}]) {
+    const h=harness({routes:{"/v1/confirm/details":DETAILS_OK,"/v1/confirm/ack":response}});
+    await settle(); h.el["data-m-check"].checked=true;
+    await Promise.all([h.el["data-m-confirm"].click(),h.el["data-m-confirm"].click()]);
+    await settle();
+    assert.equal(h.root.dataset.mmdState,"confirm_failed");
+    assert.match(feedback(h).textContent,/ตรวจสถานะงานกับ MMD/);
+    const saved=JSON.parse(h.sessionStore.get(ACK_STORE));
+    assert.equal(saved.length,1); assert.equal(saved[0].outcome,"unknown");
+    assert.equal(h.calls.filter(c=>c.path==="/v1/confirm/ack").length,1);
+    assert.doesNotMatch(JSON.stringify(saved)+JSON.stringify(h.warnings)+diag(h).textContent,/RAW_SECRET/);
+  }
+});
+
+test("restricted receipt storage cannot turn a successful acknowledgement into failure", async () => {
+  const h=harness({ sessionStore:{ get(){throw new Error("blocked")},set(){throw new Error("blocked")} },
+    routes:{"/v1/confirm/details":DETAILS_OK,"/v1/confirm/ack":{status:200,body:{ok:true,receipt:{request_id:RECEIPT_ID}}}} });
+  await settle(); h.el["data-m-check"].checked=true; await h.el["data-m-confirm"].click();
+  assert.equal(h.root.dataset.mmdState,"confirmed");
+  assert.equal(h.calls.filter(c=>c.path==="/v1/confirm/ack").length,1);
+});
+
+test("a late success after timeout never replaces the unknown receipt or submits again", async () => {
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  const h = harness({routes:{"/v1/confirm/details":DETAILS_OK,"/v1/confirm/ack":{wait,status:200,body:{ok:true,receipt:{request_id:RECEIPT_ID}}}}});
+  await settle(); h.el["data-m-check"].checked=true; await h.el["data-m-confirm"].click();
+  const before = h.sessionStore.get(ACK_STORE);
+  assert.equal(JSON.parse(before)[0].outcome,"unknown");
+  release(); await settle();
+  assert.equal(h.sessionStore.get(ACK_STORE),before);
+  assert.equal(h.root.dataset.mmdState,"confirm_failed");
+  assert.equal(h.calls.filter(c=>c.path==="/v1/confirm/ack").length,1);
+});
+
+
+test("backend unknown survives 4xx responses in browser receipt and asks to check status without automatic retry", async () => {
+  const cases = [
+    { status: 401, error: "confirmation_ack_failed" },
+    { status: 409, error: "confirmation_details_changed_reload_required" },
+  ];
+  for (const item of cases) {
+    const h = harness({ routes: {
+      "/v1/confirm/details": DETAILS_OK,
+      "/v1/confirm/ack": { status: item.status, body: {
+        ok: false, error: item.error,
+        receipt: { request_id: RECEIPT_ID, stage: "write", outcome: "unknown", token: TOKEN, raw: "RAW_SECRET" }
+      } }
+    } });
+    await settle();
+    h.el["data-m-check"].checked = true;
+    await h.el["data-m-confirm"].click();
+    await settle();
+    const saved = JSON.parse(h.sessionStore.get(ACK_STORE));
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].outcome, "unknown");
+    assert.equal(saved[0].status, item.status);
+    assert.equal(saved[0].request_id, RECEIPT_ID);
+    assert.match(feedback(h).textContent, /ตรวจสถานะงานกับ MMD ก่อนกดยืนยันซ้ำ/);
+    assert.ok(diag(h).textContent.includes(RECEIPT_ID));
+    assert.equal(h.root.dataset.mmdState, "confirm_failed");
+    assert.equal(h.el["data-m-check"].checked, true);
+    assert.equal(h.calls.filter(c => c.path === "/v1/confirm/ack").length, 1);
+    assert.equal(h.calls.filter(c => c.path === "/v1/confirm/details").length, 1, "unknown must not trigger a revision reload");
+    assert.doesNotMatch(h.sessionStore.get(ACK_STORE) + JSON.stringify(h.warnings), /RAW_SECRET|"token"|"raw"/);
+  }
+});
+
+test("backend outcome allowlist never promotes an error response to success", async () => {
+  for (const outcome of ["rejected", "success", "RAW_SECRET", { value: "unknown" }, undefined]) {
+    const h = harness({ routes: {
+      "/v1/confirm/details": DETAILS_OK,
+      "/v1/confirm/ack": { status: 410, body: {
+        ok: false, error: "confirmation_token_expired", receipt: { request_id: RECEIPT_ID, outcome }
+      } }
+    } });
+    await settle();
+    h.el["data-m-check"].checked = true;
+    await h.el["data-m-confirm"].click();
+    const saved = JSON.parse(h.sessionStore.get(ACK_STORE));
+    assert.equal(saved[0].outcome, "rejected");
+    assert.match(feedback(h).textContent, /หมดอายุ/);
+    assert.equal(h.root.dataset.mmdState, "confirm_failed");
+    assert.doesNotMatch(h.sessionStore.get(ACK_STORE), /RAW_SECRET/);
+    assert.equal(h.calls.filter(c => c.path === "/v1/confirm/ack").length, 1);
+  }
 });

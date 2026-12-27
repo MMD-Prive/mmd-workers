@@ -27,6 +27,7 @@ test("LINE slip intake creates a pending Payment Proof visible in the admin revi
     const url = new URL(request.url);
     const table = decodeURIComponent(url.pathname.split("/").at(-1));
 
+    if (table === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
     if (table === "Members" && request.method === "GET") {
       return Response.json({ records: [member] });
     }
@@ -108,6 +109,7 @@ test("LINE slip intake creates a pending Payment Proof visible in the admin revi
   };
 
   const intake = await processPaymentSlipImage({
+    now: new Date("2026-09-05T10:00:00.000Z"),
     event: {
       source: { userId: "U-line-test" },
       message: { id: "line-message-001", type: "image" },
@@ -198,7 +200,7 @@ test("queue keeps a missing amount as null and routes incomplete evidence to sys
   assert.equal(payload.items[0].can_approve, false);
   assert.deepEqual(payload.items[0].context_issues, [
     "amount_not_extracted",
-    "payment_reference_missing",
+    "transfer_datetime_missing",
     "customer_or_job_not_linked",
   ]);
 });

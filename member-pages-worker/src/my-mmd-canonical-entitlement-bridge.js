@@ -1,9 +1,11 @@
 import { serializeCustomer360Profile } from "./customer-360-serializer.js";
 import { readClientBackedHistoryResult, resolveCanonicalClientForLine } from "./member-app-client-history.js";
+import { overlayStoredMembershipPaymentDetails } from "./member-history-receipt-detail.js";
 import { readMemberHistoryRecoveryStatus } from "./member-history-recovery.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
 const SESSION_TTL_SECONDS = 15 * 60;
+const MIN_KV_TTL_SECONDS = 60;
 const MEMBER_PROFILE_PATH = "/__internal/member-profile/read";
 const MEMBER_PROFILE_PURPOSE = "liff_member_profile_read";
 const MEMBER_RESOLVER_SECRET_HEADER = "x-mmd-member-resolver-secret";
@@ -30,6 +32,7 @@ const ELIGIBLE_PATHS = new Set([
   "/api/member/app/membership/",
 ]);
 
+const FAST_TRUST_TIER_SOURCE = "line_oa_renamed_name_fast_trust";
 const PROTECTED_PRIORITY = ["black_card", "svip", "vip"];
 const PROTECTED_LABELS = Object.freeze({ black_card: "Black Card", svip: "SVIP", vip: "VIP" });
 
@@ -75,7 +78,7 @@ export async function handleMyMmdWelcomeContext(request, env = {}) {
     : { tier: "", membership_status: "", audience };
   if (projection) headers["x-mmd-member-display-authority"] = RESOLVER_SOURCE;
   headers["x-mmd-welcome-audience-authority"] = audience === "existing"
-    ? (resolved?.memberId ? PROFILE_SOURCE : CONTACT_PROFILE_SOURCE)
+    ? (resolved?.memberId ? "canonical_member_profile" : CONTACT_PROFILE_SOURCE)
     : WELCOME_NEW_SOURCE;
   return Response.json({ ok: true, data: safeData }, { status: 200, headers });
 }
@@ -92,6 +95,12 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
     readMemberHistoryRecoveryStatus(env, sessionRef.lineUserId),
   ]);
   if (!resolved) return { unavailable: true };
+  // A pending session may acquire a verified member. Never move a live
+  // session (including any payment context) between identities.
+  const previousMember = sessionRef.session.member_id;
+  if (previousMember && previousMember !== resolved.memberId) return { unavailable: true };
+  if (resolved.memberId && [resolved.profile?.member_id, resolved.profile?.customer_360?.member?.member_id]
+    .some(id => id != null && id !== resolved.memberId)) return { unavailable: true };
   if (resolved.entitlementSnapshot?.member_blocked === true && resolved.profile) {
     resolved.profile = { ...resolved.profile, membership_status: "blocked",
       ...(resolved.profile.customer_360 ? { customer_360: { ...resolved.profile.customer_360,
@@ -116,7 +125,9 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
   const needsContactProfile = /^\/api\/member\/app\/profile\/?$/.test(url.pathname)
     || /^\/member\/api\/liff\/profile\/?$/.test(url.pathname);
   let [clientHistory, contactProfile, lineOfcNoteScan] = await Promise.all([
-    needsClientHistory ? readClientBackedHistoryResult(env, sessionRef.lineUserId) : null,
+    needsClientHistory ? readClientBackedHistoryResult(env, sessionRef.lineUserId, new Date(), {
+      memberId: /^\/api\/member\/app\/history\/?$/.test(url.pathname) ? resolved.memberId : null,
+    }) : null,
     needsContactProfile ? readCanonicalContactProfile(env, sessionRef.lineUserId) : null,
     (needsClientHistory || needsContactProfile) ? readLineOfcNoteScan(env, sessionRef.lineUserId) : null,
   ]);
@@ -129,12 +140,20 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
   }
   const memberProfile = resolved.memberId ? (projection ? overlayProtectedDisplay(serializedProfile, projection, displayName) : serializedProfile) : null;
   const refreshedSession = { ...sessionRef.session, member_exists: Boolean(resolved.memberId), member_id: resolved.memberId, member_profile: memberProfile };
+  if (resolved.memberId) {
+    refreshedSession.pending_identity_id = null;
+    delete refreshedSession.identity_recovery_state;
+    if (!sessionRef.session.member_exists) refreshedSession.renewal_flow_status = "identity_linked";
+  }
   try {
-    const ttl = remainingSessionTtl(refreshedSession);
+    const ttl = sessionStorageTtl(refreshedSession);
+    if (ttl === 0) return { unavailable: true };
     await env.LIFF_IDENTITY_KV.put(sessionRef.key, JSON.stringify(refreshedSession), { expirationTtl: ttl });
   } catch { return { unavailable: true }; }
   return {
     profileRefreshed: true, memberId: resolved.memberId, displayName, lineConnected: true,
+    brandAudience: projectVerifiedMemberBrand(resolved),
+    premiumGraceDisplay: verifiedPremiumGraceDisplay(resolved),
     membershipStart: presentation.membershipStart, membershipExpiresAt: presentation.membershipExpiresAt,
     packageLabel: presentation.packageLabel,
     historyRecoveryState: presentation.historyRecoveryState,
@@ -162,13 +181,50 @@ export async function applyMyMmdCanonicalEntitlementResponse(request, response, 
   else if (/^\/member\/api\/liff\/profile\/?$/.test(path)) patched = patchLiffProfilePayload(payload, context);
   else if (historyPath) patched = patchHistoryPayload(payload, context);
   else if (path === "/api/member/app/dashboard" || path === "/api/member/app/dashboard/" || path === "/api/member/app/membership" || path === "/api/member/app/membership/") patched = patchMemberAppPayload(payload, context, /\/membership\/?$/.test(path));
-  if (JSON.stringify(patched) === JSON.stringify(payload)) return response;
+  if (JSON.stringify(patched) === JSON.stringify(payload) && !/^\/member\/api\/liff\/profile\/?$/.test(path)) return response;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
+  if (/^\/member\/api\/liff\/profile\/?$/.test(path)) {
+    headers.delete("x-mmd-brand-authority");
+    if (["sigil", "public"].includes(patched.data?.brand_audience) && payload.ok === true && context.profileRefreshed === true && (context.brandAudience === patched.data.brand_audience || context.premiumGraceDisplay)) {
+      headers.set("x-mmd-brand-authority", "canonical_member_account_v1");
+    }
+  }
   headers.set("content-type", "application/json; charset=utf-8");
   headers.set("cache-control", "no-store");
   headers.set("x-mmd-member-display-authority", context.capability ? RESOLVER_SOURCE : PROFILE_SOURCE);
   return new Response(JSON.stringify(patched), { status: response.status, statusText: response.statusText, headers });
+}
+
+// Presentation policy only; this never grants service access or changes membership.
+export function projectVerifiedMemberBrand(resolved = {}) {
+  const id = safeIdentifier(resolved.memberId);
+  const profile = resolved.profile;
+  if (!id || !isPlainObject(profile) || resolved.entitlementSnapshot?.member_blocked === true) return "unresolved";
+  const member = isPlainObject(profile.customer_360?.member) ? profile.customer_360.member : profile;
+  for (const candidate of [profile, member]) {
+    if (candidate.member_id != null && candidate.member_id !== id) return "unresolved";
+    if (candidate.membership_status != null && !["active", "grace", "expired"].includes(candidate.membership_status)) return "unresolved";
+  }
+  if (!["active", "grace", "expired"].includes(member.membership_status || profile.membership_status)) return "unresolved";
+  const tier = String(member.tier || profile.tier || "").trim().toLowerCase().replace(/[ _-]/g, "");
+  if (["standard", "premium", "vip", "svip", "blackcard"].includes(tier)) return "sigil";
+  if (["mmdmember", "elite", "redcard"].includes(tier)) return "public";
+  return "unresolved";
+}
+
+// Display only. The snapshot comes from the internal lookup for the current LINE session.
+export function verifiedPremiumGraceDisplay({ memberId, profile, entitlementSnapshot: snapshot }) {
+  if (!safeIdentifier(memberId) || !isPlainObject(profile) || snapshot?.schema_version !== RESOLVER_SCHEMA
+    || snapshot.source_status !== "verified" || snapshot.fail_closed !== true || snapshot.member_blocked !== false) return false;
+  const member = profile.customer_360?.member;
+  if (member?.member_id !== memberId || (profile.member_id != null && profile.member_id !== memberId)) return false;
+  if (String(member.tier).toLowerCase() !== "premium") return false;
+  const states = [profile.membership_status, member.membership_status].filter(Boolean);
+  if (!states.length || !states.every(state => ["expired", "checking", "grace"].includes(state))) return false;
+  return snapshot.capability_state?.active?.length === 0
+    && snapshot.capability_state?.grace?.includes("private_premium")
+    && snapshot.entitlements?.some(item => item.capability === "private_premium" && item.lifecycle === "grace");
 }
 
 function patchLiffProfilePayload(payload, context) {
@@ -177,6 +233,11 @@ function patchLiffProfilePayload(payload, context) {
   const history = resolvedClientHistory(context);
   const patched = {
     ...data,
+    brand_audience: payload.ok === true && context.profileRefreshed === true
+      && (context.brandAudience === "sigil" || context.brandAudience === "public") && safeIdentifier(context.memberId)
+      && data.member_id === context.memberId
+      && (!data.customer_360?.member?.member_id || data.customer_360.member.member_id === context.memberId)
+      ? context.brandAudience : "unresolved",
     ...(context.lineConnected === true ? { line_connected: true } : {}),
     ...(context.membershipStart && !safeCalendarDate(data.membership_start) ? { membership_start: context.membershipStart } : {}),
     ...(context.membershipExpiresAt && !safeCalendarDate(data.membership_expires_at) ? { membership_expires_at: context.membershipExpiresAt } : {}),
@@ -185,6 +246,16 @@ function patchLiffProfilePayload(payload, context) {
     ...(context.lineOfcNoteScan ? { line_ofc_note_scan: context.lineOfcNoteScan } : {}),
     ...(history ? { history: history.items, history_summary: history.summary } : {}),
   };
+  if (context.premiumGraceDisplay && !context.capability && payload.ok === true && context.profileRefreshed
+    && data.member_id === context.memberId && data.customer_360?.member?.member_id === context.memberId
+    && [data.membership_status, data.customer_360.member.membership_status].every(
+      status => ["checking", "expired", "grace"].includes(status))) {
+    patched.brand_audience = "sigil";
+    patched.tier = "Premium";
+    patched.membership_status = "grace";
+    patched.actual_access = data.actual_access ?? "checking";
+    patched.customer_360 = { ...data.customer_360, member: { ...data.customer_360.member, tier: "Premium", membership_status: "grace" } };
+  }
   if (context.capability) {
     patched.tier = context.label;
     patched.membership_status = context.lifecycle;
@@ -322,7 +393,7 @@ function patchHistoryPayload(payload, context) {
   const history = resolvedClientHistory(context);
   if (!history) return payload;
   const sourceItems = Array.isArray(payload) ? payload : (isPlainObject(payload) && Array.isArray(payload.items) ? payload.items : []);
-  const items = mergeHistoryItems(sourceItems, history.items);
+  const items = overlayStoredMembershipPaymentDetails(mergeHistoryItems(sourceItems, history.items), history.items);
   if (Array.isArray(payload)) return items;
   if (isPlainObject(payload) && Array.isArray(payload.items)) return { ...payload, state: "resolved", items, summary: history.summary };
   return items.length ? items : payload;
@@ -464,7 +535,7 @@ function overlayProtectedDisplay(profile, projection, displayName) {
       ...(membershipExpiresAt ? { membership_expires_at: safeCalendarDate(member.membership_expires_at) || membershipExpiresAt } : {}) } } : {}) } } : {}) };
 }
 
-function canonicalPresentationContext(serializedProfile, rawProfile, projection, protectedActiveThrough = null, recoveryStatus = null) {
+export function canonicalPresentationContext(serializedProfile, rawProfile, projection, protectedActiveThrough = null, recoveryStatus = null) {
   const source = isPlainObject(serializedProfile) ? serializedProfile : {};
   const customer360 = isPlainObject(source.customer_360) ? source.customer_360 : {};
   const member = isPlainObject(customer360.member) ? customer360.member : {};
@@ -473,8 +544,14 @@ function canonicalPresentationContext(serializedProfile, rawProfile, projection,
   const raw = isPlainObject(rawProfile) ? rawProfile : {};
   const raw360 = isPlainObject(raw.customer_360) ? raw.customer_360 : {};
   const rawMember = isPlainObject(raw360.member) ? raw360.member : {};
-  const membershipStart = safeCalendarDate(source.membership_start) || safeCalendarDate(member.membership_start) || projection?.startAt || null;
-  const canonicalExpiry = safeCalendarDate(source.membership_expires_at) || safeCalendarDate(member.membership_expires_at) || projection?.expiresAt || null;
+  // Fast Trust stamps provisional dates (today / today + 2 years) onto the profile.
+  // Those are placeholders, never authority: an approved entitlement date from the
+  // resolver snapshot must win over them.
+  const fastTrustProfile = [raw, rawMember, source, member].some((item) => item?.fast_trust === true || item?.tier_source === FAST_TRUST_TIER_SOURCE);
+  const membershipStart = (fastTrustProfile ? projection?.startAt : null)
+    || safeCalendarDate(source.membership_start) || safeCalendarDate(member.membership_start) || projection?.startAt || null;
+  const canonicalExpiry = (fastTrustProfile ? projection?.expiresAt : null)
+    || safeCalendarDate(source.membership_expires_at) || safeCalendarDate(member.membership_expires_at) || projection?.expiresAt || null;
   const membershipExpiresAt = canonicalExpiry || safeCalendarDate(protectedActiveThrough) || null;
   const recovery = projectHistoryRecoveryState(recoveryStatus, raw, rawMember);
   return { membershipStart,
@@ -580,7 +657,7 @@ function safeProtectedPackageLabel(value) { const code = String(value || "").tri
 function safeCalendarDate(value) { const text = String(value || "").trim(); const direct = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text); if (direct && validCalendarDate(direct[1], direct[2], direct[3])) return text; const parsed = Date.parse(text); if (!Number.isFinite(parsed)) return null; return new Date(parsed).toISOString().slice(0, 10); }
 function validCalendarDate(yearText, monthText, dayText) { const year = Number(yearText); const month = Number(monthText); const day = Number(dayText); const value = new Date(Date.UTC(year, month - 1, day)); return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day; }
 
-async function readCanonicalMemberProfile(env, lineUserId) {
+export async function readCanonicalMemberProfile(env, lineUserId) {
   const resolver = env.MEMBER_STATUS_RESOLVER; const secret = String(env.MEMBER_STATUS_RESOLVER_SECRET || "");
   if (!resolver?.fetch || secret.length < 32) return null;
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 10000);
@@ -605,7 +682,13 @@ async function readSessionRef(request, env) {
   try { const hash = await hmacHex(secret, `session:${token}`); const key = `liff:session:${hash}`; const session = await store.get(key, "json");
     if (!isPlainObject(session) || Number(session.expires_at || 0) <= Date.now()) return null; const lineUserId = canonicalLineId(session.line_user_id); if (!lineUserId) return null; return { key, session, lineUserId }; } catch { return null; }
 }
-function remainingSessionTtl(session = {}) { const remaining = Math.ceil((Number(session.expires_at || 0) - Date.now()) / 1000); if (!Number.isFinite(remaining) || remaining <= 0) return 1; return Math.max(1, Math.min(SESSION_TTL_SECONDS, remaining)); }
+function sessionStorageTtl(session) {
+  const remaining = Math.ceil((Number(session.expires_at) - Date.now()) / 1000);
+  if (!Number.isFinite(remaining) || remaining <= 0) return 0;
+  // Workers KV requires at least 60s even for a 30s read-only overlap.
+  // Keep expires_at and all read-grace fields intact for the actual access checks.
+  return Math.max(MIN_KV_TTL_SECONDS, Math.min(SESSION_TTL_SECONDS, remaining));
+}
 function highestProtected(values) { const set = new Set(values); return PROTECTED_PRIORITY.find((value) => set.has(value)) || null; }
 function safeTokens(value) { if (!Array.isArray(value)) return []; return value.map((item) => String(item || "").trim().toLowerCase()).filter(Boolean).slice(0, 20); }
 function canonicalLineId(value) { const lineId = String(value || "").trim(); return /^U[0-9a-f]{32}$/i.test(lineId) ? lineId : ""; }
@@ -615,3 +698,21 @@ function safeDisplayName(value) { return String(value || "").replace(/[\u0000-\u
 function cookieValue(request, name) { const raw = String(request.headers.get("cookie") || ""); for (const part of raw.split(";")) { const index = part.indexOf("="); if (index < 0) continue; if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim(); } return ""; }
 async function hmacHex(secret, value) { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)); return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""); }
 function isPlainObject(value) { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
+
+export async function readQaPremiumGraceSummary(env, subject) {
+  if (!canonicalLineId(subject)) return null;
+  const resolved = await readCanonicalMemberProfile(env, subject);
+  if (!resolved || !verifiedPremiumGraceDisplay(resolved)) return null;
+  return {tier: "Premium", membership_status: "grace", brand_audience: "sigil", actual_access: "checking"};
+}
+
+export async function readQaHomeAudience(env, subject) {
+  if (!canonicalLineId(subject)) return null;
+  const resolved = await readCanonicalMemberProfile(env, subject);
+  if (!resolved) return null;
+  // The gateway independently requires an active QA client for either Home.
+  if (resolved.memberId === null) return "public";
+  if (verifiedPremiumGraceDisplay(resolved)) return "sigil";
+  if (projectVerifiedMemberBrand(resolved) === "sigil") return "sigil";
+  return null;
+}

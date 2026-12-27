@@ -1,12 +1,19 @@
+import { fetchPartnerCoModel, CO_MODEL_SCOPE_PATH } from '../../shared/co-model-service.mjs';
+import { coModelView, renderCoModel } from '../../shared/co-model-readonly.mjs';
+import { handleAnnouncements, type CandidateSnapshot } from "./partner-announcements";
+import { travelEtaFromEvents } from "../../shared/model-travel-eta.mjs";
+import { customerSessionLifecycle } from "../../shared/model-travel-lifecycle.mjs";
 import { resolveModelSalesOffer } from "../../shared/model-sales-control-v1.mjs";
+import { handleRelaxSpaPartner, isRelaxSpaPartnerRequest } from './relax-spa-partner.mjs';
 
 import { authorityRuntimeHealth, queueAuthorityEvent } from "../../shared/posthog-authority-events.mjs";
 type SecretName = "AIRTABLE_API_KEY" | "AUTH_SERVICE_PARTNERS_TO_TELEGRAM" | "TOKEN_SECRET" | "ADMIN_APPROVE_SECRET";
 type OptionalVarName =
+  | "PARTNER_QA_RECORD_ID"
   | "PUBLIC_SITE_URL"
   | "TELEGRAM_PUBLIC_MODEL_THREAD_ID"
   | "TELEGRAM_ADMIN_THREAD_ID";
-type RuntimeEnv = Env & Partial<Record<SecretName | OptionalVarName | "AIRTABLE_TABLE_SESSIONS" | "AIRTABLE_TABLE_PAYMENTS", string>>;
+type RuntimeEnv = Env & { MMS_WORKER?: Fetcher } & Partial<Record<SecretName | OptionalVarName | "AIRTABLE_TABLE_SESSIONS" | "AIRTABLE_TABLE_PAYMENTS", string>>;
 
 type AirtableFieldValue = string | number | boolean | string[] | null;
 type AirtableFields = Record<string, AirtableFieldValue>;
@@ -148,6 +155,7 @@ const MODEL_PARTNERS = {
 } as const;
 
 const SESSION_FIELDS = {
+  pricingNote: "fldEcDkF7CH9VixWM",
   referralSnapshotJson: "fldfqNBNKkmQdr6Fp",
   createdAt: "flduULqxy2FIuJuaf",
   commissionSnapshotJson: "fldcDwNS7e64vsPEN",
@@ -161,6 +169,7 @@ const SESSION_FIELDS = {
   sessionId: "fldLTq2kZbyRv22IA",
   paymentRef: "fldojgjSQLaO0uQLX",
   paymentStatus: "fldTY5lE6m0kQf72n",
+  modelTravelFee: "fldqYkGm9Vd3P366W",
   clientName: "fldMvnQ0BzDfHUYjT",
   modelName: "flddVz6eoWRHrzIQr",
   jobDate: "fldpnqoIsUMfN7y3c",
@@ -378,6 +387,14 @@ export default {
     const url = new URL(request.url);
 
     try {
+      if (isRelaxSpaPartnerRequest(url.pathname)) {
+        const verified = await verifyPartnerTokenFromRequest(request, runtimeEnv);
+        if (!verified.ok) {
+          if (url.pathname === '/partner/dashboard/relax-spa' && ['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 302, headers: { location: PARTNER_LINE_LOGIN_URL, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+          return verified.response;
+        }
+        return handleRelaxSpaPartner(request, runtimeEnv, verified.value.partnerRecord.id);
+      }
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: corsHeaders(request, runtimeEnv) });
       }
@@ -415,8 +432,15 @@ export default {
         return new Response(null, { status: 302, headers: { Location: PARTNER_LINE_LOGIN_URL, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
       }
       if (["GET", "HEAD"].includes(request.method) && url.pathname === "/sigil/model/dashboard/partner-login") {
+        // The shared LIFF endpoint is on apex: initialize and resume on the same origin.
+        if (url.hostname === "www.mmdbkk.com") {
+          const target = new URL(request.url);
+          target.hostname = "mmdbkk.com";
+          return new Response(null, {status:302, headers:{Location:target.toString(), "Cache-Control":"no-store", "Referrer-Policy":"no-referrer"}});
+        }
         return new Response(request.method === "HEAD" ? null : PARTNER_LINE_LOGIN, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" } });
       }
+      if (url.pathname === CO_MODEL_SCOPE_PATH) return await handleCoModelScope(request,runtimeEnv);
       if (request.method === "POST" && url.pathname === "/v1/partner/upload") {
         return await handlePartnerUpload(request, runtimeEnv);
       }
@@ -436,6 +460,12 @@ export default {
         return await handlePartnerVerify(request, runtimeEnv);
       }
 
+      if (/^\/v1\/partner\/(?:admin\/)?announcements(?:\/(?:detail|save|propose|decision|media|preferences))?$/.test(url.pathname)) return await handlePartnerAnnouncements(request, runtimeEnv);
+      if (["GET", "POST"].includes(request.method) && url.pathname === "/v1/partner/jobs/sales-proposal") return await handlePartnerJobSales(request, runtimeEnv);
+      if (request.method === "GET" && url.pathname === "/v1/partner/jobs/detail") return await handlePartnerJobDetail(request, runtimeEnv);
+      if (["GET", "POST"].includes(request.method) && url.pathname === "/v1/partner/roster-order") {
+        return await handlePartnerRosterOrder(request, runtimeEnv);
+      }
       if (request.method === "GET" && url.pathname === "/v1/partner/dashboard") {
         return await handlePartnerDashboard(request, runtimeEnv);
       }
@@ -460,6 +490,7 @@ export default {
         return await handlePartnerWorkingSystemChange(request, runtimeEnv);
       }
 
+      if (request.method === "GET" && url.pathname === "/v1/partner/admin/job-sales") return await handleAdminJobSales(request, runtimeEnv);
       if (request.method === "GET" && url.pathname === "/v1/partner/admin/working-systems") {
         return await handleAdminWorkingSystemQueue(request, runtimeEnv);
       }
@@ -497,6 +528,10 @@ export default {
 
       if (request.method === "POST" && url.pathname === "/v1/partner/jobs/action") {
         return await handlePartnerJobAction(request, runtimeEnv);
+      }
+
+      if (request.method === "POST" && url.pathname === "/v1/partner/jobs/model-link") {
+        return await handlePartnerModelLink(request, runtimeEnv);
       }
 
       if (request.method === "GET" && url.pathname === "/v1/partner/private-vault") {
@@ -1011,7 +1046,36 @@ async function handlePartnerApprove(request: Request, env: RuntimeEnv, ctx: Exec
     return errorResponse(request, env, "invalid_approval_request", "partner_record_id and a valid action are required.", 400, false);
   }
 
+  const silentTest = body.value.silent_test === true;
+  if (body.value.silent_test !== undefined && typeof body.value.silent_test !== "boolean") {
+    return errorResponse(request, env, "invalid_approval_request", "silent_test must be a boolean.", 400, false);
+  }
+  if (silentTest && !String(env.ADMIN_APPROVE_SECRET || "").trim()) {
+    return errorResponse(request, env, "admin_auth_unavailable", "Silent approval requires a dedicated admin credential.", 503, false);
+  }
+  if (silentTest && (action !== "recognized" || !/^rec[A-Za-z0-9]{14,24}$/.test(partnerRecordId) ||
+      partnerRecordId !== env.PARTNER_QA_RECORD_ID)) {
+    return errorResponse(request, env, "partner_test_scope_forbidden", "Silent approval is restricted to the configured test Partner.", 403, false);
+  }
   const existing = await getAirtableRecord(env, env.AIRTABLE_TABLE_MODEL_PARTNERS, partnerRecordId);
+  if (silentTest) {
+    const lineToken = readString(body.value, "id_token");
+    const subject = lineToken && lineToken.length <= 10000 ? await verifyPartnerLineSubject(lineToken) : null;
+    if (!subject) return errorResponse(request, env, "line_identity_invalid", "LINE verification failed.", 401, false);
+    const claims = await listAirtableRecords(env, "tbluoZ5JiRcoUP6WT", {
+      filterByFormula: `{line_user_id}='${escapeFormulaString(subject)}'`, maxRecords: 2,
+    });
+    const [claim] = claims;
+    const claimPartners = claim?.fields.fldaMlO1fRoazxfHg;
+    const partnerClaims = existing.fields.fldXs6VyfXIHxBMpQ;
+    if (claims.length !== 1 || !claim ||
+        fieldText(claim, "fld6PAywOhvDeelDJ") !== "verified_unlinked" ||
+        fieldText(claim, "fldGB7Raqm6O1NIhh") !== "published" ||
+        !Array.isArray(claimPartners) || claimPartners.length !== 1 || claimPartners[0] !== partnerRecordId ||
+        !Array.isArray(partnerClaims) || partnerClaims.length !== 1 || partnerClaims[0] !== claim.id) {
+      return errorResponse(request, env, "partner_test_claim_invalid", "Test Partner LINE claim requires review.", 409, false);
+    }
+  }
   const now = new Date().toISOString();
   const updateFields: AirtableFields = {
     [MODEL_PARTNERS.approvalStatus]: action
@@ -1025,6 +1089,19 @@ async function handlePartnerApprove(request: Request, env: RuntimeEnv, ctx: Exec
   let token = "";
   let termsUrl = "";
   let dashboardUrl = "";
+
+  if (silentTest) {
+    updateFields[MODEL_PARTNERS.status] = "Active";
+    updateFields[MODEL_PARTNERS.onboardedAt] = now;
+    updateFields[MODEL_PARTNERS.notesInternal] = appendNote(previousNotes, `[${now}] Silent test Partner recognition${note ? ": " + note : ""}`);
+    // Preserve the explicit null so an old token cannot regain access on activation.
+    const response = await airtableFetch(env, `${env.AIRTABLE_TABLE_MODEL_PARTNERS}/${encodeURIComponent(partnerRecordId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ fields: { ...updateFields, [MODEL_PARTNERS.accessTokenHash]: null }, typecast: false }),
+    });
+    await parseAirtableRecord(response);
+    return json(request, env, { ok: true, partner_record_id: partnerRecordId, action });
+  }
 
   if (action === "recognized") {
     token = await generatePartnerToken(env, partnerRecordId);
@@ -1250,7 +1327,7 @@ async function handlePartnerSalesProposal(request: Request, env: RuntimeEnv): Pr
     verified.value.partnerRecord.id,
     fieldText(verified.value.partnerRecord, MODEL_PARTNERS.partnerId) || ""
   );
-  const ownsModel = referrals.some((record) => fieldLinkIds(record, MODEL_REFERRALS.model).includes(modelRecordId));
+  const ownsModel = referrals.some((record) => fieldLinkIds(record, MODEL_REFERRALS.model).includes(modelRecordId) && !["inactive", "revoked", "transferred", "archived"].includes(normalizeStatus(fieldText(record, MODEL_REFERRALS.ownershipStatus))));
   if (!ownsModel) {
     return errorResponse(request, env, "partner_model_scope_forbidden", "This model is outside the Partner relationship scope.", 403, false);
   }
@@ -1258,6 +1335,9 @@ async function handlePartnerSalesProposal(request: Request, env: RuntimeEnv): Pr
   const model = await getAirtableRecord(env, env.AIRTABLE_TABLE_MODELS, modelRecordId);
   const modelName = fieldText(model, MODELS.workingName) || fieldText(model, MODELS.nickname) || modelRecordId;
   const modelKey = fieldText(model, MODELS.uniqueKey) || modelRecordId;
+  const lane = readString(body.value, "offer_type").toLowerCase() || "default";
+  if (!["default", "pn", "vip"].includes(lane)) return errorResponse(request, env, "offer_type_invalid", "Choose the supported work lane.", 400, false);
+  if ([body.value.partner_source_rate_thb, body.value.customer_sell_rate_thb].some(value => value == null || typeof value === "boolean" || typeof value === "object" || String(value).trim() === "")) return errorResponse(request, env, "rate_required", "Enter both rates; missing is not zero.", 400, false);
   const partnerSourceRate = Number(body.value.partner_source_rate_thb);
   if (!Number.isFinite(partnerSourceRate) || partnerSourceRate < 0 || partnerSourceRate > 1000000) {
     return errorResponse(request, env, "partner_source_rate_invalid", "Partner source rate must be a valid THB amount.", 400, false);
@@ -1332,6 +1412,19 @@ async function handlePartnerSalesProposal(request: Request, env: RuntimeEnv): Pr
     if (!existingRecord) {
       return errorResponse(request, env, "proposal_idempotency_lookup_failed", "Proposal lookup could not be resolved safely.", 503, false);
     }
+    const sameProposal = fieldLinkIds(existingRecord, MODEL_OFFER_RULES.model).includes(modelRecordId)
+      && (fieldText(existingRecord, MODEL_OFFER_RULES.offerType) || "default") === lane
+      && fieldNumber(existingRecord, MODEL_OFFER_RULES.partnerSourceRateThb) === partnerSourceRate
+      && fieldNumber(existingRecord, MODEL_OFFER_RULES.customerSellRateThb) === customerSellRate
+      && fieldText(existingRecord, MODEL_OFFER_RULES.salesVisibility) === salesVisibility
+      && JSON.stringify(fieldMultiText(existingRecord, MODEL_OFFER_RULES.audienceScope).sort()) === JSON.stringify([...audiences].sort())
+      && (fieldText(existingRecord, MODEL_OFFER_RULES.scheduleType) || "Always") === scheduleType
+      && (fieldText(existingRecord, MODEL_OFFER_RULES.effectiveFromAt) || null) === effectiveFrom
+      && (fieldText(existingRecord, MODEL_OFFER_RULES.effectiveUntilAt) || null) === effectiveUntil
+      && JSON.stringify(fieldMultiText(existingRecord, MODEL_OFFER_RULES.daysOfWeek).sort()) === JSON.stringify([...days].sort())
+      && (fieldText(existingRecord, MODEL_OFFER_RULES.startTimeLocal) || "") === startTimeLocal
+      && (fieldText(existingRecord, MODEL_OFFER_RULES.endTimeLocal) || "") === endTimeLocal;
+    if (!sameProposal) return errorResponse(request, env, "proposal_idempotency_conflict", "Request key belongs to a different proposal.", 409, false);
     return json(request, env, {
       ok: true,
       idempotent: true,
@@ -1352,6 +1445,7 @@ async function handlePartnerSalesProposal(request: Request, env: RuntimeEnv): Pr
   const now = new Date().toISOString();
   const fields: AirtableFields = {
     [MODEL_OFFER_RULES.ruleKey]: ruleKey,
+    [MODEL_OFFER_RULES.offerType]: lane,
     [MODEL_OFFER_RULES.model]: [modelRecordId],
     [MODEL_OFFER_RULES.modelKey]: modelKey,
     [MODEL_OFFER_RULES.partnerSourceRateThb]: partnerSourceRate,
@@ -1412,11 +1506,12 @@ async function handlePartnerSalesProposal(request: Request, env: RuntimeEnv): Pr
 function projectPartnerSalesRule(rule: AirtableRecord): Record<string, unknown> {
   return {
     proposal_id: rule.id,
+    offer_type: fieldText(rule, MODEL_OFFER_RULES.offerType) || "default",
     rule_key: fieldText(rule, MODEL_OFFER_RULES.ruleKey),
     status: fieldText(rule, MODEL_OFFER_RULES.status) || "Review",
     version: fieldNumber(rule, MODEL_OFFER_RULES.version) || 1,
-    partner_source_rate_thb: fieldNumber(rule, MODEL_OFFER_RULES.partnerSourceRateThb),
-    customer_sell_rate_thb: fieldNumber(rule, MODEL_OFFER_RULES.customerSellRateThb),
+    partner_source_rate_thb: readFiniteNumber(rule.fields[MODEL_OFFER_RULES.partnerSourceRateThb]),
+    customer_sell_rate_thb: readFiniteNumber(rule.fields[MODEL_OFFER_RULES.customerSellRateThb]),
     sales_visibility: fieldText(rule, MODEL_OFFER_RULES.salesVisibility) || "off",
     audience_scope: fieldMultiText(rule, MODEL_OFFER_RULES.audienceScope),
     schedule_type: fieldText(rule, MODEL_OFFER_RULES.scheduleType) || "Always",
@@ -1449,7 +1544,7 @@ function buildPartnerSalesControls(
       return sourcePartner === partnerRecordId || (sourceActor === "partner" && !sourcePartner);
     });
     const proposal = partnerHistory.find((r) => normalizeStatus(fieldText(r, MODEL_OFFER_RULES.sourceActorType)) === "partner");
-    const approved = partnerScoped.find((r) => normalizeStatus(fieldText(r, MODEL_OFFER_RULES.status)) === "active" && Boolean(fieldText(r, MODEL_OFFER_RULES.reviewedBy)));
+    const approved = partnerScoped.find((r) => ["", "default", "all", "any", "general"].includes(normalizeStatus(fieldText(r, MODEL_OFFER_RULES.offerType))) && normalizeStatus(fieldText(r, MODEL_OFFER_RULES.status)) === "active" && Boolean(fieldText(r, MODEL_OFFER_RULES.reviewedBy)));
     const model = modelMap.get(modelId);
     return {
       model_record_id: modelId,
@@ -1458,6 +1553,7 @@ function buildPartnerSalesControls(
       // Configuration only. The canonical sales resolver still decides per customer/time.
       approved_policy: approved ? projectPartnerSalesRule(approved) : null,
       history: partnerHistory.map(projectPartnerSalesRule),
+      lane_policies: ["pn", "vip"].map(lane => { const row = partnerScoped.find(r => normalizeStatus(fieldText(r, MODEL_OFFER_RULES.status)) === "active" && Boolean(fieldText(r, MODEL_OFFER_RULES.reviewedBy)) && normalizeStatus(fieldText(r, MODEL_OFFER_RULES.offerType)) === lane); return { lane, policy: row ? projectPartnerSalesRule(row) : null }; }),
       policy_preview: previewPartnerSalesPolicy(modelId, model ? fieldText(model, MODELS.uniqueKey) || "" : "", mine)
     };
   });
@@ -1465,7 +1561,7 @@ function buildPartnerSalesControls(
 
 function previewPartnerSalesPolicy(modelId: string, modelKey: string, records: AirtableRecord[]): Record<string, unknown> {
   const at = new Date().toISOString();
-  const names: Record<string, string> = { model: "Model", client: "Client", clientIdentityKey: "client_identity_key", modelKey: "model_key", ruleKey: "offer_rule_key", customerSellRateThb: "customer_sell_rate_thb", audienceScope: "audience_scope", priceVisibility: "price_visibility", effectiveFromAt: "effective_from_at", effectiveUntilAt: "effective_until_at", salesVisibility: "sales_visibility", scheduleType: "schedule_type", daysOfWeek: "days_of_week", startTimeLocal: "start_time_local", endTimeLocal: "end_time_local", priority: "priority", status: "status", requiresPerApproval: "requires_per_approval", version: "version" };
+  const names: Record<string, string> = { model: "Model", client: "Client", clientIdentityKey: "client_identity_key", modelKey: "model_key", ruleKey: "offer_rule_key", offerType: "offer_type", customerSellRateThb: "customer_sell_rate_thb", audienceScope: "audience_scope", priceVisibility: "price_visibility", effectiveFromAt: "effective_from_at", effectiveUntilAt: "effective_until_at", salesVisibility: "sales_visibility", scheduleType: "schedule_type", daysOfWeek: "days_of_week", startTimeLocal: "start_time_local", endTimeLocal: "end_time_local", priority: "priority", status: "status", requiresPerApproval: "requires_per_approval", version: "version" };
   const rules = records.filter((r) => Boolean(fieldText(r, MODEL_OFFER_RULES.reviewedBy))).map((record) => ({ id: record.id, fields: Object.fromEntries(Object.entries(names).map(([key, name]) => [name, record.fields[MODEL_OFFER_RULES[key as keyof typeof MODEL_OFFER_RULES]]])) }));
   const audiences = [["Public Member", "public_member"], ["Elite", "elite"], ["Red Card", "red_card"], ["Standard", "standard"], ["Premium", "premium"], ["VIP / Black Card", "vip"], ["SVIP", "svip"]];
   return { requested_at: at, time_zone: "Asia/Bangkok", customer_access_granted: false, scope: "audience_policy_preview", audiences: audiences.map(([label, capability]) => {
@@ -1483,8 +1579,7 @@ async function listPartnerSalesRules(env: RuntimeEnv, partnerRecordId: string): 
       sort: [{ field: MODEL_OFFER_RULES.updatedAt, direction: "desc" }]
     });
   } catch (error) {
-    console.warn("Partner sales rules lookup failed", getErrorMessage(error));
-    return [];
+    throw new Error("Partner sales rules are unavailable; do not project missing rules as an empty roster.");
   }
 }
 
@@ -1538,6 +1633,27 @@ function normalizePartnerModelChange(record: AirtableRecord): Record<string, unk
   };
 }
 
+function readModelRateFromPricingNote(note: string): number | null {
+  const marker = "[MMD SERVICE PRICING v1]";
+  const at = note.indexOf(marker);
+  if (at < 0) return null;
+  const start = note.indexOf("{", at + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  for (let i = start; i < note.length; i++) {
+    if (note[i] === "{") depth++;
+    else if (note[i] === "}" && --depth === 0) {
+      try {
+        const pricing = JSON.parse(note.slice(start, i + 1));
+        if (!isRecord(pricing)) return null;
+        const value = readFiniteNumber(pricing.model_total_payout_thb) ?? readFiniteNumber(pricing.model_base_payout_thb);
+        return value !== null && value > 0 ? value : null;
+      } catch { return null; }
+    }
+  }
+  return null;
+}
+
 function normalizePartnerSession(record: AirtableRecord, officiallyVerified = false): Record<string, unknown> {
   const partnerStatus = normalizeStatus(fieldText(record, SESSION_FIELDS.partnerConfirmationStatus)) || "pending";
   const paymentStatus = normalizeStatus(fieldText(record, SESSION_FIELDS.paymentStatus)) || "unavailable";
@@ -1547,7 +1663,25 @@ function normalizePartnerSession(record: AirtableRecord, officiallyVerified = fa
   const customerAckAt = fieldText(record, SESSION_FIELDS.customerAckAt);
   const canonicalLocation = fieldText(record, SESSION_FIELDS.locationName);
   const locationConfirmed = Boolean(customerAckAt && canonicalLocation);
-  const partnerSourceRate = isRecord(snapshot) ? readFiniteNumber(snapshot.partner_source_rate_thb) : null;
+  const agreement = parseJson(fieldText(record, SESSION_FIELDS.referralSnapshotJson) || "{}");
+  const settlement = parseJson(fieldText(record, SESSION_FIELDS.commissionSnapshotJson) || "{}");
+  const workingSystem = isRecord(agreement) ? normalizeStatus(readString(agreement, "system")) : "";
+  const knownSystem = ["bridge", "co_partner", "profit_share"].includes(workingSystem) ? workingSystem : null;
+  const partnerSourceRate = (isRecord(snapshot) ? readFiniteNumber(snapshot.partner_source_rate_thb) : null)
+    ?? (knownSystem === "co_partner" && isRecord(agreement) ? readFiniteNumber(agreement.source_rate_thb) : null);
+  const sharePercent = knownSystem === "profit_share" && isRecord(agreement) ? readFiniteNumber(agreement.partner_share_percent) : null;
+  // Profit Share shows real figures only from the owner-approved, locked settlement snapshot.
+  let profitShare: Record<string, unknown> | null = null;
+  if (knownSystem === "profit_share") {
+    const revenue = isRecord(settlement) && settlement.contract === "partner_commission_v1" ? readFiniteNumber(settlement.payment_amount_thb) : null;
+    const costs = isRecord(settlement) ? readFiniteNumber(settlement.costs_total_thb) : null;
+    if (revenue !== null && costs !== null && costs >= 0 && costs <= revenue && sharePercent !== null) {
+      const distributable = roundCurrency(revenue - costs);
+      profitShare = { status: "approved", revenue_thb: revenue, costs_thb: costs, distributable_thb: distributable, partner_share_percent: sharePercent, partner_amount_thb: roundCurrency(distributable * sharePercent / 100) };
+    } else {
+      profitShare = { status: "pending_settlement", partner_share_percent: sharePercent };
+    }
+  }
   return {
     session_record_id: record.id,
     session_id: fieldText(record, SESSION_FIELDS.sessionId) || record.id,
@@ -1562,12 +1696,18 @@ function normalizePartnerSession(record: AirtableRecord, officiallyVerified = fa
     location_status: locationConfirmed ? "confirmed_with_customer" : "pending_customer_confirmation",
     location_confirmed_at: customerAckAt || null,
     partner_source_rate_thb: partnerSourceRate,
+    model_travel_fee_thb: fieldNumber(record, SESSION_FIELDS.modelTravelFee),
+    working_system: knownSystem,
+    agreement_system: workingSystem === "bridge" ? "bridge" : null,
+    model_rate_thb: workingSystem === "bridge" ? readModelRateFromPricingNote(fieldText(record, SESSION_FIELDS.pricingNote) || "") : null,
+    bridge_commission_percent: workingSystem === "bridge" && isRecord(agreement) ? readFiniteNumber(agreement.commission_percent) : null,
+    profit_share: profitShare,
     work_lane: fieldText(record, SESSION_FIELDS.workLane),
     work_type: fieldText(record, SESSION_FIELDS.workType),
     status: partnerStatus,
     lifecycle_status: lifecycle || "pending",
     payment_status: paymentStatus,
-    confirmation_allowed: isOfficiallyVerifiedPaymentStatus(paymentStatus) && officiallyVerified && !["confirmed", "declined"].includes(partnerStatus) && !["completed", "cancelled", "canceled", "declined", "closed", "void"].includes(lifecycle),
+    confirmation_allowed: isOfficiallyVerifiedPaymentStatus(paymentStatus) && officiallyVerified && knownSystem !== null && !["confirmed", "declined"].includes(partnerStatus) && !["completed", "cancelled", "canceled", "declined", "closed", "void"].includes(lifecycle),
     confirmation_note: fieldText(record, SESSION_FIELDS.partnerConfirmationNote),
     confirmation_revision: fieldNumber(record, SESSION_FIELDS.partnerConfirmationRevision),
     notification_status: fieldText(record, SESSION_FIELDS.partnerNotificationStatus) || "pending"
@@ -2804,6 +2944,161 @@ async function handlePartnerAssetRead(request: Request, env: RuntimeEnv): Promis
   return new Response(object.body, { headers: { "Content-Type": type, "Cache-Control": "no-store, private", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } });
 }
 
+// Read-only projection: Partner assignment must still match after dependent reads.
+async function handleAdminJobSales(request: Request, env: RuntimeEnv): Promise<Response> {
+  const authError = verifyAdminAuthority(request, env);
+  if (authError) return authError;
+  const bucket = (env as RuntimeEnv & {PARTNER_ASSETS?: R2Bucket}).PARTNER_ASSETS;
+  if (!bucket) return errorResponse(request, env, "job_sales_unavailable", "Storage unavailable.", 503, true);
+  try {
+    const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
+    const list = await bucket.list({prefix: "partner-job-sales/v1/", limit: 50, cursor});
+    const proposals = await Promise.all(list.objects.map(async item => {
+      const object = await bucket.get(item.key);
+      if (!object) return null;
+      const value = await object.json<Record<string, unknown>>();
+      return {session_record_id: value.session_record_id, partner_record_id: value.partner_record_id, proposal: value.proposal, updated_at: value.updated_at, revision: object.etag, status: "pending_review"};
+    }));
+    const response = json(request, env, {ok: true, proposals: proposals.filter(Boolean), next_cursor: list.truncated ? list.cursor : null});
+    response.headers.set("Cache-Control", "no-store, private");
+    return response;
+  } catch { return errorResponse(request, env, "job_sales_unavailable", "Storage unavailable.", 503, true); }
+}
+
+// Proposals are scoped to one Partner and one canonical Session. Activation and
+// settlement continue through the owner-authoritative agreement workflow.
+async function handlePartnerJobSales(request: Request, env: RuntimeEnv): Promise<Response> {
+  const verified = await verifyPartnerTokenFromRequest(request, env);
+  if (!verified.ok) return verified.response;
+  const body = request.method === "POST" ? await readJsonObject(request) : { ok: true as const, value: {} as Record<string, unknown> };
+  if (!body.ok) return errorResponse(request, env, "invalid_json", "Invalid proposal.", 400, false);
+  const id = request.method === "POST" ? readString(body.value, "session_record_id") : new URL(request.url).searchParams.get("session_record_id") || "";
+  if (!/^rec[A-Za-z0-9]{14,24}$/.test(id)) return errorResponse(request, env, "session_record_id_invalid", "Invalid session.", 400, false);
+  const partner = verified.value.partnerRecord;
+  const partnerId = fieldText(partner, MODEL_PARTNERS.partnerId);
+  const table = env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX";
+  const session = await getAirtableRecord(env, table, id);
+  if (!partnerId || fieldText(session, SESSION_FIELDS.partnerIdSnapshot) !== partnerId) return errorResponse(request, env, "partner_session_scope_forbidden", "Job is outside this Partner scope.", 403, false);
+  const modelIds = fieldLinkIds(session, SESSION_FIELDS.canonicalModel);
+  const referrals = await listLinkedRecordsForPartner(env, env.AIRTABLE_TABLE_MODEL_REFERRALS, MODEL_REFERRALS.partner, partner.id, partnerId);
+  const activeReferral = referrals.find(row => modelIds.length === 1 && fieldLinkIds(row, MODEL_REFERRALS.model).includes(modelIds[0]!) && !["inactive", "revoked", "transferred", "archived"].includes(normalizeStatus(fieldText(row, MODEL_REFERRALS.ownershipStatus))));
+  if (!activeReferral) return errorResponse(request, env, "partner_model_scope_forbidden", "Active model relationship required.", 403, false);
+  const signature = (row: AirtableRecord) => JSON.stringify([SESSION_FIELDS.sessionId, SESSION_FIELDS.partnerIdSnapshot, SESSION_FIELDS.canonicalModel, SESSION_FIELDS.startTime, SESSION_FIELDS.endTime, SESSION_FIELDS.lifecycle, SESSION_FIELDS.status, SESSION_FIELDS.paymentStatus, SESSION_FIELDS.commissionSnapshotLocked, SESSION_FIELDS.commissionSnapshotJson, SESSION_FIELDS.partnerSnapshotJson, SESSION_FIELDS.workLane, SESSION_FIELDS.workType].map(key => row.fields[key]));
+  const jobRevision = await sha256Hex(signature(session));
+  const lifecycle = customerSessionLifecycle({model_session_state: session.fields[SESSION_FIELDS.lifecycle], "Session Status": session.fields[SESSION_FIELDS.status]});
+  const editable = session.fields[SESSION_FIELDS.commissionSnapshotLocked] !== true && !["work_started", "in_progress", "work_finished", "separated", "completed", "cancelled", "canceled", "closed", "void", "declined"].includes(lifecycle);
+  const bucket = (env as RuntimeEnv & {PARTNER_ASSETS?: R2Bucket}).PARTNER_ASSETS;
+  if (!bucket) return errorResponse(request, env, "job_sales_unavailable", "Job proposal storage unavailable.", 503, true);
+  const key = "partner-job-sales/v1/" + await sha256Hex(partner.id + ":" + id) + ".json";
+  try {
+    const stored = await bucket.get(key);
+    const doc = stored ? await stored.json<Record<string, any>>() : null;
+    if (doc && (doc.partner_record_id !== partner.id || doc.session_record_id !== id)) throw new Error("invalid scope");
+    async function stillCurrent() {
+      const auth = await verifyPartnerTokenFromRequest(request, env);
+      if (!auth.ok) return false;
+      const current = await getAirtableRecord(env, table, id);
+      const referral = await getAirtableRecord(env, env.AIRTABLE_TABLE_MODEL_REFERRALS, activeReferral!.id);
+      return auth.value.partnerRecord.id === partner.id && signature(current) === signature(session) && fieldLinkIds(referral, MODEL_REFERRALS.partner).includes(partner.id) && fieldLinkIds(referral, MODEL_REFERRALS.model).includes(modelIds[0]!) && !["inactive", "revoked", "transferred", "archived"].includes(normalizeStatus(fieldText(referral, MODEL_REFERRALS.ownershipStatus)));
+    }
+    function result(value: Record<string, any> | null, revision: string | null) {
+      const response = json(request, env, {ok: true, proposal: value ? {...value.proposal, status: value.job_revision === jobRevision ? "pending_review" : "job_changed", updated_at: value.updated_at} : null, revision, job_revision: jobRevision, editable});
+      response.headers.set("Cache-Control", "no-store, private");
+      return response;
+    }
+    if (request.method === "GET") {
+      if (!await stillCurrent()) return errorResponse(request, env, "job_detail_changed", "Reload current job scope.", 409, true);
+      return result(doc, stored?.etag || null);
+    }
+    if (!editable) return errorResponse(request, env, "job_sales_locked", "Job has started or settlement is locked.", 409, false);
+    const input = body.value;
+    const system = readString(input, "system");
+    const money = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1000000 && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+    if (!["bridge", "co_partner", "profit_share"].includes(system) || !money(input.source_rate_thb) || !money(input.customer_sell_rate_thb) || Number(input.customer_sell_rate_thb) < Number(input.source_rate_thb)) return errorResponse(request, env, "job_sales_invalid", "Select a system and valid model/sale amounts.", 400, false);
+    if (input.share_with_mmd !== true) return errorResponse(request, env, "explicit_share_required", "Confirm sharing this job proposal.", 400, false);
+    const commission = input.commission_percent;
+    const share = input.partner_share_percent;
+    if (system === "bridge" && (typeof commission !== "number" || !Number.isFinite(commission) || commission < 5 || commission > 10)) return errorResponse(request, env, "bridge_commission_invalid", "Bridge commission must be between 5% and 10%.", 400, false);
+    if (system === "profit_share" && (typeof share !== "number" || !Number.isFinite(share) || share <= 0 || share >= 100)) return errorResponse(request, env, "profit_share_invalid", "Partner share must be greater than 0% and less than 100%.", 400, false);
+    if (typeof input.note !== "string" || input.note.length > 1200) return errorResponse(request, env, "job_sales_invalid", "Note is required and must fit 1200 characters.", 400, false);
+    const proposal = {system, source_rate_thb: input.source_rate_thb, customer_sell_rate_thb: input.customer_sell_rate_thb, commission_percent: system === "bridge" ? commission : null, partner_share_percent: system === "profit_share" ? share : null, note: input.note.trim(), model_record_id: modelIds[0], basis_rule: "payment_truth_net_basis"};
+    const digest = await sha256Hex(JSON.stringify(proposal));
+    const requestKey = request.headers.get("Idempotency-Key") || "";
+    if (requestKey.length < 8 || requestKey.length > 180) return errorResponse(request, env, "idempotency_key_required", "A stable request key is required.", 400, false);
+    if (input.job_revision !== jobRevision) return errorResponse(request, env, "job_detail_changed", "Job changed; review current details.", 409, true);
+    if (doc?.request_key === requestKey) {
+      if (doc.input_digest !== digest || doc.job_revision !== jobRevision) return errorResponse(request, env, "job_sales_conflict", "Retry key contains different data.", 409, false);
+      if (!await stillCurrent()) return errorResponse(request, env, "job_detail_changed", "Reload current job scope.", 409, true);
+      return result(doc, stored!.etag);
+    }
+    if (!Object.hasOwn(input, "revision") || input.revision !== (stored?.etag || null)) return errorResponse(request, env, "job_sales_conflict", "Proposal changed; reload before saving.", 409, true);
+    if (!await stillCurrent()) return errorResponse(request, env, "job_detail_changed", "Reload current job scope.", 409, true);
+    const history = doc?.history || [];
+    if (!Array.isArray(history) || history.length >= 500) return errorResponse(request, env, "job_sales_history_full", "Proposal history requires owner review.", 409, false);
+    const updatedAt = new Date().toISOString();
+    const next = {partner_record_id: partner.id, session_record_id: id, job_revision: jobRevision, proposal, input_digest: digest, request_key: requestKey, updated_at: updatedAt, history: [...history, {at: updatedAt, actor: partner.id, proposal}]};
+    const saved = await bucket.put(key, JSON.stringify(next), {onlyIf: stored ? {etagMatches: stored.etag} : {etagDoesNotMatch: "*"}, httpMetadata: {contentType: "application/json"}});
+    if (!saved) return errorResponse(request, env, "job_sales_conflict", "Proposal changed; reload before saving.", 409, true);
+    if (!await stillCurrent()) return errorResponse(request, env, "job_detail_changed", "Job changed during save; reload before proceeding.", 409, true);
+    return result(next, saved.etag);
+  } catch {
+    return errorResponse(request, env, "job_sales_unavailable", "Job proposal storage unavailable. Retry after reloading.", 503, true);
+  }
+}
+
+async function handlePartnerJobDetail(request: Request, env: RuntimeEnv): Promise<Response> {
+  const verified = await verifyPartnerTokenFromRequest(request, env);
+  if (!verified.ok) return verified.response;
+  const recordId = new URL(request.url).searchParams.get("session_record_id") || "";
+  if (!/^rec[A-Za-z0-9]{14,24}$/.test(recordId)) return errorResponse(request, env, "session_record_id_invalid", "Invalid session.", 400, false);
+  const table = env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX";
+  const session = await getAirtableRecord(env, table, recordId);
+  const partnerId = fieldText(verified.value.partnerRecord, MODEL_PARTNERS.partnerId) || "";
+  if (!partnerId || fieldText(session, SESSION_FIELDS.partnerIdSnapshot) !== partnerId) return errorResponse(request, env, "partner_session_scope_forbidden", "Job is outside this Partner scope.", 403, false);
+  const sessionId = fieldText(session, SESSION_FIELDS.sessionId) || "";
+  let eta: Record<string, unknown> = { status: "unavailable" };
+  if (sessionId) {
+    try {
+      const tableName = String((env as RuntimeEnv & { AIRTABLE_TABLE_JOBS?: string }).AIRTABLE_TABLE_JOBS || "Jobs");
+      const params = new URLSearchParams({filterByFormula: `{session_id}='${escapeFormulaString(sessionId)}'`, maxRecords: "2"});
+      const response = await airtableFetch(env, `${encodeURIComponent(tableName)}?${params}`, {method: "GET"}, true);
+      const payload = await response.json() as {records?: AirtableRecord[]; offset?: string};
+      const rows = payload.records || [];
+      if (!payload.offset && rows.length === 1 && rows[0]?.fields.session_id === sessionId) {
+        const parsed = travelEtaFromEvents(rows[0].fields.events_json);
+        // No conversation payload, attachment, identity, or arbitrary event leaves this API.
+        eta = Object.fromEntries(["status", "arrival_at", "updated_at", "server_now"].filter(key => key in parsed).map(key => [key, parsed[key]]));
+      } else if (!payload.offset && !rows.length) eta = {status: "missing"};
+    } catch { /* an incomplete dependency remains explicitly unavailable */ }
+  }
+  const fresh = await getAirtableRecord(env, table, recordId);
+  const signature = (row: AirtableRecord) => JSON.stringify([SESSION_FIELDS.partnerIdSnapshot, SESSION_FIELDS.sessionId, SESSION_FIELDS.canonicalModel, SESSION_FIELDS.lifecycle, SESSION_FIELDS.startTime, SESSION_FIELDS.locationName, SESSION_FIELDS.customerAckAt].map(key => row.fields[key]));
+  if (signature(session) !== signature(fresh)) return errorResponse(request, env, "job_detail_changed", "Job changed; reload current details.", 409, true);
+  const evidence = await fetchPartnerCoModel(env,{token:verified.value.token,recordId,sessionId});
+  const finalAuth=await verifyPartnerTokenFromRequest(request,env);
+  const finalSession=await getAirtableRecord(env,table,recordId);
+  if(!finalAuth.ok || signature(finalSession)!==signature(fresh))return errorResponse(request,env,"co_model_scope_changed","Reload current job scope.",403,false);
+  const job = normalizePartnerSession(fresh);
+  const lifecycle = customerSessionLifecycle({model_session_state: fresh.fields[SESSION_FIELDS.lifecycle], "Session Status": fresh.fields[SESSION_FIELDS.status]});
+  const validTimestamp = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+  const acknowledgedAt = validTimestamp(fresh.fields["fldMtFsIZicREiCzG"]);
+  const start = validTimestamp(job.start_at);
+  const day = start ? new Date(Date.parse(start) + 7 * 3600000).toISOString().slice(0, 10) : typeof job.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(job.date) ? job.date : null;
+  const priorDay = day ? new Date(Date.parse(day + "T00:00:00Z") - 86400000).toISOString().slice(0, 10) : null;
+  const rawMap = job.location_status === "confirmed_with_customer" ? fieldText(fresh, "fldoUDQ8sH93idPx0") : null;
+  let mapUrl: string | null = null;
+  try { const candidate = new URL(rawMap || ""); if (candidate.protocol === "https:" && !candidate.username && !candidate.password && ["maps.google.com", "www.google.com", "google.com", "maps.app.goo.gl", "goo.gl"].includes(candidate.hostname)) mapUrl = candidate.href; } catch { /* absent or unsafe map */ }
+  return json(request, env, {ok: true, detail: {
+    session_record_id: fresh.id, session_id: sessionId, lifecycle, updated_at: new Date().toISOString(),
+    location: job.location, location_status: job.location_status, map_url: mapUrl, eta,
+    reconfirm: {recorded_acknowledged_at: acknowledgedAt, latest_revision_verified: false, scheduled_at: priorDay ? priorDay + "T12:00:00+07:00" : null, owner_review_at: priorDay ? priorDay + "T19:00:00+07:00" : null, delivery_verified: false},
+    history_complete: false, communications_available: false,
+    co_model_html: renderCoModel(coModelView({evidence,role:"partner", sessionId, modelName:job.model_name, lifecycle, partnerId, actorPartnerId:partnerId})),
+    // Payment and payout stay on their independently verified projections.
+    model_actions_allowed: false
+  }});
+}
+
 async function handlePartnerJobAction(request: Request, env: RuntimeEnv): Promise<Response> {
   const verified = await verifyPartnerTokenFromRequest(request, env);
   if (!verified.ok) return verified.response;
@@ -2821,6 +3116,10 @@ async function handlePartnerJobAction(request: Request, env: RuntimeEnv): Promis
   const partnerId = fieldText(verified.value.partnerRecord, MODEL_PARTNERS.partnerId) || "";
   if (!partnerId || fieldText(session, SESSION_FIELDS.partnerIdSnapshot) !== partnerId) {
     return errorResponse(request, env, "partner_session_scope_forbidden", "This job is outside the Partner relationship scope.", 403, false);
+  }
+  const jobAgreement = parseJson(fieldText(session, SESSION_FIELDS.referralSnapshotJson) || "{}");
+  if (!isRecord(jobAgreement) || !["bridge", "co_partner", "profit_share"].includes(normalizeStatus(readString(jobAgreement, "system")))) {
+    return errorResponse(request, env, "partner_agreement_missing", "This job has no Partner agreement to confirm.", 409, false);
   }
   const currentStatus = normalizeStatus(fieldText(session, SESSION_FIELDS.partnerConfirmationStatus));
   const currentRevision = fieldNumber(session, SESSION_FIELDS.partnerConfirmationRevision);
@@ -2864,6 +3163,94 @@ async function handlePartnerJobAction(request: Request, env: RuntimeEnv): Promis
     console.error("partner dashboard job response telegram alert failed", error);
   }
   return json(request, env, { ok: true, status: nextStatus, revision, confirmed_at: now });
+}
+
+// Optional travel aid: the Partner issues a neutral (no MMD branding) model confirmation
+// link for a job they already confirmed. Token signing stays in payments-worker.
+async function handlePartnerModelLink(request: Request, env: RuntimeEnv): Promise<Response> {
+  const verified = await verifyPartnerTokenFromRequest(request, env);
+  if (!verified.ok) return verified.response;
+  const body = await readJsonObject(request);
+  if (!body.ok) return errorResponse(request, env, "invalid_json", body.error, 400, false);
+  const sessionRecordId = readString(body.value, "session_record_id");
+  const payModel = Number(body.value.pay_model_thb);
+  if (!/^rec[A-Za-z0-9]{14,24}$/.test(sessionRecordId)) return errorResponse(request, env, "session_record_id_invalid", "Invalid session.", 400, false);
+  if (!Number.isSafeInteger(payModel) || payModel <= 0) return errorResponse(request, env, "pay_model_thb_invalid", "Enter the amount the model receives.", 400, false);
+
+  const existingModelToken = body.value.existing_model_token;
+  if (existingModelToken !== undefined && (typeof existingModelToken !== "string" || existingModelToken.length > 4096)) {
+    return errorResponse(request, env, "model_link_legacy_invalid", "Invalid existing model link.", 409, false);
+  }
+
+  const tableId = String(env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX");
+  const session = await getAirtableRecord(env, tableId, sessionRecordId);
+  const partnerId = fieldText(verified.value.partnerRecord, MODEL_PARTNERS.partnerId) || "";
+  if (!partnerId || fieldText(session, SESSION_FIELDS.partnerIdSnapshot) !== partnerId) {
+    return errorResponse(request, env, "partner_session_scope_forbidden", "This job is outside the Partner relationship scope.", 403, false);
+  }
+  if (normalizeStatus(fieldText(session, SESSION_FIELDS.partnerConfirmationStatus)) !== "confirmed") {
+    return errorResponse(request, env, "partner_confirmation_required", "Confirm the job before issuing a model link.", 409, false);
+  }
+  const sessionId = fieldText(session, SESSION_FIELDS.sessionId) || "";
+  const payments = (env as RuntimeEnv & { PAYMENTS_WORKER?: Fetcher; AUTH_SERVICE_PARTNERS_TO_PAYMENTS?: string }).PAYMENTS_WORKER;
+  const secret = (env as RuntimeEnv & { AUTH_SERVICE_PARTNERS_TO_PAYMENTS?: string }).AUTH_SERVICE_PARTNERS_TO_PAYMENTS;
+  if (!sessionId || !payments?.fetch || !secret) {
+    return errorResponse(request, env, "model_link_unavailable", "Model link is temporarily unavailable.", 503, true);
+  }
+  const response = await payments.fetch(new Request("https://payments-worker.internal/v1/internal/confirm/partner-model-link", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-internal-token": secret },
+    body: JSON.stringify({ session_id: sessionId, partner_id: partnerId, pay_model_thb: payModel, existing_model_token: existingModelToken })
+  }));
+  const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string; model_confirmation_url?: string; pay_model_thb?: number; expires_at?: number } | null;
+  if (response.status === 503 && payload?.error === "model_link_issuance_paused") {
+    return errorResponse(request, env, "model_link_issuance_paused", "Model link issuance is paused.", 503, false);
+  }
+  if (!response.ok || !payload?.ok || !payload.model_confirmation_url) {
+    const known = new Set(["pay_model_already_set", "pay_model_exceeds_job_amount", "payment_not_official_verified", "partner_system_not_allowed", "partner_confirmation_required", "model_link_legacy_invalid", "model_link_legacy_review_required", "model_link_issuance_conflict", "model_link_result_unknown", "model_link_coordinator_not_ready", "payment_type_not_reissuable"]);
+    const code = known.has(String(payload?.error)) ? String(payload?.error) : "model_link_failed";
+    return errorResponse(request, env, code, "Could not issue the model link.", [403, 409, 503].includes(response.status) ? response.status : 502, response.status >= 500);
+  }
+  const res = json(request, env, { ok: true, model_confirmation_url: payload.model_confirmation_url, pay_model_thb: payload.pay_model_thb, expires_at: payload.expires_at });
+  res.headers.set("Cache-Control", "no-store, private");
+  return res;
+}
+
+// Personal display ordering only. It never changes customer ranking or visibility.
+async function handlePartnerRosterOrder(request: Request, env: RuntimeEnv): Promise<Response> {
+  const verified = await verifyPartnerTokenFromRequest(request, env);
+  if (!verified.ok) return verified.response;
+  const bucket = (env as RuntimeEnv & { PARTNER_ASSETS?: R2Bucket }).PARTNER_ASSETS;
+  if (!bucket) return errorResponse(request, env, "roster_order_unavailable", "Ordering is unavailable.", 503, true);
+  const partner = verified.value.partnerRecord;
+  const referrals = await listLinkedRecordsForPartner(env, env.AIRTABLE_TABLE_MODEL_REFERRALS, MODEL_REFERRALS.partner, partner.id, fieldText(partner, MODEL_PARTNERS.partnerId) || "");
+  const allowed = new Set(referrals.filter(r => !["inactive", "revoked", "transferred", "archived"].includes(normalizeStatus(fieldText(r, MODEL_REFERRALS.ownershipStatus)))).flatMap(r => fieldLinkIds(r, MODEL_REFERRALS.model)));
+  const key = `partner-roster-order/v1/${(await sha256Hex(partner.id)).slice(0, 40)}.json`;
+  if (request.method === "GET") {
+    const stored = await bucket.get(key);
+    const value = stored ? parseJson(await stored.text()) : null;
+    const ids = isRecord(value) && Array.isArray(value.model_ids) ? value.model_ids.filter(id => typeof id === "string" && allowed.has(id)) : [];
+    const response = json(request, env, { ok: true, model_ids: ids, revision: stored?.etag || null });
+    response.headers.set("Cache-Control", "no-store, private");
+    return response;
+  }
+  const body = await readJsonObject(request);
+  if (!body.ok) return errorResponse(request, env, "invalid_json", "Invalid order.", 400, false);
+  const ids = body.value.model_ids;
+  if (!Array.isArray(ids) || ids.length > 1000 || ids.some(id => typeof id !== "string") || new Set(ids).size !== ids.length)
+    return errorResponse(request, env, "roster_order_invalid", "Order must contain unique model IDs.", 400, false);
+  if (ids.some(id => !allowed.has(String(id)))) return errorResponse(request, env, "partner_model_scope_forbidden", "Model is outside the active roster.", 403, false);
+  if (!Object.hasOwn(body.value, "revision") || (body.value.revision !== null && typeof body.value.revision !== "string"))
+    return errorResponse(request, env, "roster_order_conflict", "Reload the order first.", 409, false);
+  const revision = readString(body.value, "revision");
+  const saved = await bucket.put(key, JSON.stringify({ model_ids: ids, updated_at: new Date().toISOString() }), {
+    onlyIf: revision ? { etagMatches: revision } : { etagDoesNotMatch: "*" },
+    httpMetadata: { contentType: "application/json" }, customMetadata: { scope: "partner_roster_order", version: "1" }
+  });
+  if (!saved) return errorResponse(request, env, "roster_order_conflict", "Order changed on another device. Reload first.", 409, false);
+  const response = json(request, env, { ok: true, model_ids: ids, revision: saved.etag });
+  response.headers.set("Cache-Control", "no-store, private");
+  return response;
 }
 
 async function handlePartnerPrivateVaultGet(request: Request, env: RuntimeEnv): Promise<Response> {
@@ -3508,10 +3895,10 @@ async function getAirtableRecord(env: RuntimeEnv, tableId: string, recordId: str
   return parseAirtableRecord(response);
 }
 
-async function airtableFetch(env: RuntimeEnv, path: string, init: RequestInit): Promise<Response> {
+async function airtableFetch(env: RuntimeEnv, path: string, init: RequestInit, namedFields = false): Promise<Response> {
   const apiKey = requireSecret(env, "AIRTABLE_API_KEY");
   const url = new URL(`https://api.airtable.com/v0/${env.AIRTABLE_BASE_ID}/${path}`);
-  if ((init.method || "GET").toUpperCase() === "GET") {
+  if ((init.method || "GET").toUpperCase() === "GET" && !namedFields) {
     url.searchParams.set("returnFieldsByFieldId", "true");
   }
   const headers = new Headers(init.headers);
@@ -4429,28 +4816,53 @@ const WEBFLOW_SIGIL_PARTNER_FORM_JS = `
 })();
 `;
 
+const PARTNER_LINE_DASHBOARD_ORIGIN = "https://mmdbkk.com";
+const PARTNER_LINE_DASHBOARD_PATH = "/partner/dashboard";
+
+async function verifyPartnerLineSubject(token: string): Promise<string | null> {
+  const response = await fetch("https://api.line.me/oauth2/v2.1/verify", { method: "POST", body: new URLSearchParams({ id_token: token, client_id: "2010864854" }) });
+  const identity = await response.json() as Record<string, unknown>;
+  if (!response.ok || identity.aud !== "2010864854" || identity.iss !== "https://access.line.me" || typeof identity.exp !== "number" || identity.exp * 1000 <= Date.now() || typeof identity.sub !== "string" || !/^U[a-f0-9]{32}$/i.test(identity.sub)) return null;
+  return identity.sub;
+}
+
 async function handlePartnerLineExchange(request: Request, env: RuntimeEnv): Promise<Response> {
   if (!["https://www.mmdbkk.com", "https://mmdbkk.com"].includes(request.headers.get("Origin") || "")) return errorResponse(request, env, "origin_not_allowed", "Open Partner LINE login.", 403, false);
   const body = await readJsonObject(request);
   if (!body.ok) return errorResponse(request, env, "invalid_json", body.error, 400, false);
   const token = readString(body.value, "id_token");
   if (!token || token.length > 10000) return errorResponse(request, env, "id_token_required", "Verify LINE first.", 401, false);
-  const response = await fetch("https://api.line.me/oauth2/v2.1/verify", { method: "POST", body: new URLSearchParams({ id_token: token, client_id: "2010864854" }) });
-  const identity = await response.json() as Record<string, unknown>;
-  if (!response.ok || identity.aud !== "2010864854" || identity.iss !== "https://access.line.me" || typeof identity.exp !== "number" || identity.exp * 1000 <= Date.now() || typeof identity.sub !== "string" || !/^U[a-f0-9]{32}$/i.test(identity.sub)) return errorResponse(request, env, "line_identity_invalid", "LINE verification failed.", 401, false);
-  const claims = await listAirtableRecords(env, "tbluoZ5JiRcoUP6WT", { filterByFormula: `{line_user_id}='${escapeFormulaString(identity.sub)}'`, maxRecords: 2 });
+  const lineSubject = await verifyPartnerLineSubject(token);
+  if (!lineSubject) return errorResponse(request, env, "line_identity_invalid", "LINE verification failed.", 401, false);
+  const claims = await listAirtableRecords(env, "tbluoZ5JiRcoUP6WT", { filterByFormula: `{line_user_id}='${escapeFormulaString(lineSubject)}'`, maxRecords: 2 });
   const claim = claims[0];
-  if (claims.length !== 1 || !claim || fieldText(claim, "fld6PAywOhvDeelDJ") !== "verified_unlinked" || fieldText(claim, "fldGB7Raqm6O1NIhh") !== "published") return errorResponse(request, env, "partner_line_review_required", "LINE claim requires review.", 403, false);
+  if (!claim) return partnerLineReviewResponse(request, env, "partner_line_review_required", "claim_not_found");
+  if (claims.length !== 1) return partnerLineReviewResponse(request, env, "partner_line_review_required", "claim_ambiguous");
+  if (fieldText(claim, "fld6PAywOhvDeelDJ") !== "verified_unlinked") return partnerLineReviewResponse(request, env, "partner_line_review_required", "claim_status");
+  if (fieldText(claim, "fldGB7Raqm6O1NIhh") !== "published") return partnerLineReviewResponse(request, env, "partner_line_review_required", "claim_environment");
   const ids = fieldLinkIds(claim, "fldaMlO1fRoazxfHg");
-  if (ids.length !== 1) return errorResponse(request, env, "partner_line_review_required", "Partner link requires review.", 403, false);
+  if (ids.length !== 1) return partnerLineReviewResponse(request, env, "partner_line_review_required", "claim_partner_link");
   const partner = await getAirtableRecord(env, env.AIRTABLE_TABLE_MODEL_PARTNERS, ids[0]!);
   const links = fieldLinkIds(partner, "fldXs6VyfXIHxBMpQ");
-  if (links.length !== 1 || links[0] !== claim.id || normalizeStatus(fieldText(partner, MODEL_PARTNERS.status)) !== "active" || normalizeStatus(fieldText(partner, MODEL_PARTNERS.approvalStatus)) !== "recognized") return errorResponse(request, env, "partner_not_recognized", "Partner is not active.", 403, false);
+  if (links.length !== 1 || links[0] !== claim.id) return partnerLineReviewResponse(request, env, "partner_not_recognized", "partner_claim_link");
+  if (normalizeStatus(fieldText(partner, MODEL_PARTNERS.status)) !== "active") return partnerLineReviewResponse(request, env, "partner_not_recognized", "partner_inactive");
+  if (normalizeStatus(fieldText(partner, MODEL_PARTNERS.approvalStatus)) !== "recognized") return partnerLineReviewResponse(request, env, "partner_not_recognized", "partner_approval");
   const access = await generatePartnerToken(env, partner.id);
   await updateAirtableRecord(env, env.AIRTABLE_TABLE_MODEL_PARTNERS, partner.id, { [MODEL_PARTNERS.accessTokenHash]: await sha256Hex(access) }, false);
-  const result = json(request, env, { ok: true, dashboard_url: `https://www.mmdbkk.com/partner/dashboard?t=${encodeURIComponent(access)}` });
+  const result = json(request, env, { ok: true, dashboard_url: `${PARTNER_LINE_DASHBOARD_ORIGIN}${PARTNER_LINE_DASHBOARD_PATH}?t=${encodeURIComponent(access)}` });
   result.headers.set("Cache-Control", "no-store");
   return result;
+}
+function partnerLineReviewResponse(
+  request: Request,
+  env: RuntimeEnv,
+  code: "partner_line_review_required" | "partner_not_recognized",
+  reason: "claim_not_found" | "claim_ambiguous" | "claim_status" | "claim_environment" | "claim_partner_link" | "partner_claim_link" | "partner_inactive" | "partner_approval"
+): Response {
+  // Only bounded reasons for the freshly verified LINE identity. No identity or token data.
+  const response = json(request, env, { ok: false, error: { code, reason, message: "Partner access requires review.", status: 403, retryable: false }, meta: requestMeta() }, 403);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 const PARTNER_LINE_LOGIN_URL = "https://mmdbkk.com/sigil/model/dashboard/partner-login";
 const PARTNER_LINE_LOGIN = `<!doctype html>
@@ -4460,7 +4872,7 @@ const PARTNER_LINE_LOGIN = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="theme-color" content="#080807">
+  <meta name="theme-color" content="#160d08">
   <title>SĪGIL Partner · Private Access</title>
   <style>
     @font-face{font-family:"Anuphan";src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab03af83c714e7ca09d4d5f_Anuphan-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
@@ -4474,36 +4886,36 @@ const PARTNER_LINE_LOGIN = `<!doctype html>
     @font-face{font-family:"Satoshi";src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab14912ae97f0a7a0fd93d9_Satoshi-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
     @font-face{font-family:"Satoshi";src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab14912d1ba49f7fb7fcf56_Satoshi-Medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:swap}
     @font-face{font-family:"Satoshi";src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab149126876bbe61da30a9c_Satoshi-Bold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:swap}
-    :root{color-scheme:dark;--bg:#0a0908;--bg-mid:#0f0d0b;--ivory:#fff9f0;--body:#d9d1c7;--muted:#91887f;--placeholder:#7f776f;--gold:#d7af67;--gold2:#f5e2b5;--line:rgba(215,175,103,.28);--line2:rgba(255,255,255,.06);--ink:#17120b;--green:#5f9272;--font-th:"Anuphan",Tahoma,"Noto Sans Thai",sans-serif;--font-en:"General Sans","Satoshi",Arial,sans-serif;--font-secondary:"Satoshi","General Sans",Arial,sans-serif}
+    :root{color-scheme:dark;--bg:#160d08;--bg-mid:#1d110a;--ivory:#f0cd83;--body:#ead9b9;--muted:#c2a77f;--placeholder:#c2a77f;--gold:#e3b861;--gold2:#f3d58e;--line:rgba(198,139,73,.50);--line2:rgba(235,186,106,.25);--ink:#25150b;--green:#5f9272;--font-th:"Anuphan",Tahoma,"Noto Sans Thai",sans-serif;--font-en:"General Sans","Satoshi",Arial,sans-serif;--font-secondary:"Satoshi","General Sans",Arial,sans-serif}
     *{box-sizing:border-box}
     html,body{margin:0;min-height:100%;background:var(--bg)}
     body{min-height:100svh;overflow:hidden;color:var(--body);font-family:var(--font-th);font-size:16px;line-height:1.7;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
     a{color:inherit}
-    .page{position:relative;min-height:100svh;display:grid;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,var(--bg),var(--bg-mid) 52%,#050505)}
+    .page{position:relative;min-height:100svh;display:grid;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,var(--bg),var(--bg-mid) 52%,#100905)}
     .hero{position:absolute;inset:0;z-index:-2}
     .hero picture,.hero img{display:block;width:100%;height:100%}
     .hero img{object-fit:cover;object-position:center top}
-    .hero:after{position:absolute;inset:0;content:"";background:linear-gradient(180deg,rgba(4,4,3,.04) 0%,rgba(4,4,3,.12) 34%,rgba(4,4,3,.74) 67%,rgba(4,4,3,.98) 100%)}
-    .grain{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.16;background-image:linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px);background-size:42px 42px;mask-image:linear-gradient(to bottom,black,transparent 85%)}
+    .hero:after{position:absolute;inset:0;content:"";background:linear-gradient(180deg,rgba(24,12,5,.04) 0%,rgba(24,12,5,.20) 34%,rgba(24,12,5,.78) 67%,rgba(24,12,5,.98) 100%)}
+    .grain{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.16;background-image:linear-gradient(rgba(243,213,142,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(243,213,142,.035) 1px,transparent 1px);background-size:42px 42px;mask-image:linear-gradient(to bottom,black,transparent 85%)}
     .topbar{position:relative;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px}
     .brand{display:flex;align-items:center;gap:10px;text-decoration:none}
     .brand-mark{width:30px;height:30px;display:grid;place-items:center;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
     .brand-copy{display:flex;flex-direction:column;gap:3px}
     .brand-copy b{color:var(--ivory);font-family:var(--font-en);font-size:11px;line-height:1;font-weight:700;letter-spacing:.14em}
     .brand-copy span{color:var(--gold2);font-family:var(--font-en);font-size:8px;line-height:1.1;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
-    .private{padding:8px 10px;border:1px solid rgba(213,174,102,.3);border-radius:999px;background:rgba(8,8,7,.3);backdrop-filter:blur(12px);color:var(--gold2);font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .private{padding:8px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(36,22,14,.7);backdrop-filter:blur(12px);color:var(--gold2);font-size:10px;font-weight:700;letter-spacing:.10em;text-transform:uppercase}
     .shell{align-self:end;width:min(100% - 24px,1180px);margin:0 auto;padding:0 0 max(14px,env(safe-area-inset-bottom))}
-    .card{position:relative;overflow:hidden;padding:20px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(180deg,rgba(20,18,15,.78),rgba(8,8,7,.95));box-shadow:0 24px 80px rgba(0,0,0,.44);backdrop-filter:blur(20px)}
+    .card{position:relative;overflow:hidden;padding:20px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(180deg,rgba(43,26,17,.86),rgba(27,16,10,.96));box-shadow:0 24px 80px rgba(15,7,3,.50);backdrop-filter:blur(20px)}
     .card:before{position:absolute;top:0;right:14%;left:14%;height:1px;content:"";background:linear-gradient(90deg,transparent,var(--gold),transparent)}
-    .eyebrow{margin:0 0 10px;color:var(--gold2);font-family:var(--font-en);font-size:9px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
-    h1{margin:0;max-width:570px;color:var(--ivory);font-family:var(--font-th);font-size:clamp(36px,10vw,52px);font-weight:600;letter-spacing:-.045em;line-height:1.02;text-wrap:balance}
-    .lead{margin:12px 0 0;max-width:620px;color:var(--body);font-size:13px;line-height:1.68}
+    .eyebrow{margin:0 0 10px;color:var(--gold2);font-family:var(--font-en);font-size:11px;font-weight:600;letter-spacing:.10em;text-transform:uppercase}
+    h1{margin:0;max-width:570px;color:var(--ivory);font-family:var(--font-th);font-size:clamp(38px,9vw,52px);font-weight:600;letter-spacing:-.045em;line-height:1.12;text-wrap:balance}
+    .lead{margin:12px 0 0;max-width:620px;color:var(--body);font-size:14px;line-height:1.68}
     .flow{margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
     .flow li{padding:11px 7px 11px 0;min-width:0}
     .flow li+li{padding-left:9px;border-left:1px solid var(--line2)}
     .flow b,.flow span{display:block}
-    .flow b{color:var(--gold);font-size:8px;letter-spacing:.08em;text-transform:uppercase}
-    .flow span{margin-top:4px;color:var(--body);font-size:9px;font-weight:700;line-height:1.35}
+    .flow b{color:var(--gold2);font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+    .flow span{margin-top:4px;color:var(--body);font-size:11px;font-weight:600;line-height:1.4}
     #go{width:100%;min-height:58px;margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:0 20px;border:1px solid rgba(255,241,199,.72);border-radius:24px;background:linear-gradient(135deg,#f6e2ae 0%,#e7ca86 56%,#d4ae64 100%);box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.5);color:#17120b;font:600 15px/1 var(--font-th);cursor:pointer;transition:transform .2s ease,filter .2s ease,box-shadow .2s ease}
     #go:hover{transform:translateY(-1px);filter:brightness(1.025);box-shadow:0 16px 42px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.56)}
     #go:focus-visible{outline:3px solid rgba(239,213,159,.72);outline-offset:4px}
@@ -4512,9 +4924,9 @@ const PARTNER_LINE_LOGIN = `<!doctype html>
     .line-dot{width:14px;height:14px;flex:0 0 14px;border-radius:50%;background:#5f9272;box-shadow:0 0 0 7px rgba(95,146,114,.10)}
     .line-arrow{flex:0 0 auto;color:#17120b;font-family:var(--font-en);font-size:22px;font-weight:600;line-height:1;transform:translateY(-1px)}
     #state{min-height:20px;margin:9px 0 0;color:var(--gold2);font-size:11px;line-height:1.45;text-align:center}
-    .micro{margin:8px 0 0;color:var(--muted);font-size:9px;line-height:1.5;text-align:center}
+    .micro{margin:8px 0 0;color:var(--muted);font-size:11px;line-height:1.5;text-align:center}
     .links{margin-top:11px;display:flex;justify-content:center;gap:16px}
-    .links a{color:var(--muted);font-family:var(--font-en);font-size:10px;font-weight:600;text-decoration:none}
+    .links a{color:var(--gold2);font-family:var(--font-en);font-size:11px;font-weight:600;text-decoration:none}
     .links a:hover{color:var(--ivory)}
 
     .flow b,.private{font-family:var(--font-en)}
@@ -4526,15 +4938,15 @@ const PARTNER_LINE_LOGIN = `<!doctype html>
     @media(min-width:768px){
       body{overflow:hidden}
       .hero img{object-position:center center}
-      .hero:after{background:linear-gradient(90deg,rgba(4,4,3,.94) 0%,rgba(4,4,3,.72) 35%,rgba(4,4,3,.16) 63%,rgba(4,4,3,.04) 100%),linear-gradient(180deg,rgba(4,4,3,.04),rgba(4,4,3,.24))}
+      .hero:after{background:linear-gradient(90deg,rgba(24,12,5,.96) 0%,rgba(24,12,5,.76) 35%,rgba(24,12,5,.22) 63%,rgba(24,12,5,.04) 100%),linear-gradient(180deg,rgba(24,12,5,.04),rgba(24,12,5,.30))}
       .topbar{padding:20px clamp(28px,4vw,56px)}
       .brand-mark{width:34px;height:34px}
       .brand-copy b{font-size:12px}.brand-copy span{font-size:9px}.private{font-size:9px;padding:9px 12px}
       .shell{align-self:center;width:min(1180px,calc(100% - 84px));padding:66px 0}
-      .card{width:min(560px,48vw);padding:30px 32px;border-radius:28px;background:linear-gradient(145deg,rgba(17,16,14,.86),rgba(8,8,7,.93))}
-      h1{font-size:clamp(48px,4.5vw,68px)}
+      .card{width:min(590px,51vw);padding:30px 32px;border-radius:28px;background:linear-gradient(145deg,rgba(43,26,17,.88),rgba(24,14,9,.96))}
+      h1{font-size:clamp(48px,4vw,58px)}
       .lead{font-size:14px;line-height:1.75}
-      .flow{margin-top:20px}.flow li{padding:13px 9px 13px 0}.flow span{font-size:10px}
+      .flow{margin-top:20px}.flow li{padding:13px 9px 13px 0}.flow span{font-size:11px}
       #go{min-height:62px;padding:0 22px;font-size:15px;border-radius:26px}
     }
     @media(max-height:690px) and (max-width:767px){
@@ -4566,7 +4978,7 @@ const PARTNER_LINE_LOGIN = `<!doctype html>
     <section class="shell">
       <div class="card">
         <p class="eyebrow">Recognized Partner Access · Partner Control Layer</p>
-        <h1>กลับเข้าสู่<br>Control Room ของคุณ</h1>
+        <h1>กลับสู่<br>Control Room</h1>
         <p class="lead">ใช้ LINE บัญชีเดิมที่ MMD รับรองไว้ ระบบจะยืนยันตัวตนก่อนพาเข้าสู่ Dashboard ของบัญชีนี้ครับ</p>
 
         <ol class="flow" aria-label="ขั้นตอนเข้าสู่ระบบ">
@@ -4595,10 +5007,107 @@ const PARTNER_LINE_LOGIN = `<!doctype html>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script>
 const go=document.getElementById('go'),state=document.getElementById('state');
-let initialized;
+let initialized,busy=false,leaving=false;
 function initialize(){return initialized||(initialized=liff.init({liffId:'2010864854-N34SgCqq'}).catch(error=>{initialized=null;throw error;}));}
-go.onclick=async()=>{go.disabled=true;state.textContent='กำลังยืนยัน LINE';try{await initialize();if(!liff.isLoggedIn()){liff.login({redirectUri:'${PARTNER_LINE_LOGIN_URL}'});return;}const idToken=liff.getIDToken();if(!idToken)throw Error();const r=await fetch('/v1/partner/line/exchange',{method:'POST',referrerPolicy:'no-referrer',cache:'no-store',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({id_token:idToken})});const d=await r.json();if(!r.ok||!d.ok){const code=d.error&&d.error.code;state.textContent=code==='partner_line_review_required'||code==='partner_not_recognized'?'ยืนยัน LINE แล้ว · Partner Review กำลังดำเนินการ':'พร้อมยืนยัน LINE อีกครั้ง';go.disabled=false;return;}const target=new URL(d.dashboard_url);if(target.origin!=='https://www.mmdbkk.com'||target.pathname!=='/partner/dashboard'||!target.searchParams.get('t')||target.username||target.password)throw Error();state.textContent='เชื่อมต่อแล้ว · กำลังเปิด Partner Control Room';location.replace(target.href);}catch{state.textContent='พร้อมเชื่อมต่ออีกครั้งผ่าน LINE';go.disabled=false;}};
-if(typeof liff!=='undefined')initialize().catch(()=>{state.textContent='พร้อมเชื่อมต่อผ่าน LINE';});
+async function enter(allowLogin){
+ if(busy||leaving)return;busy=true;go.disabled=true;state.textContent='กำลังยืนยัน LINE';
+ try{
+  await initialize();
+  if(!liff.isLoggedIn()){if(allowLogin){leaving=true;liff.login({redirectUri:'${PARTNER_LINE_LOGIN_URL}'});}else state.textContent='พร้อมเชื่อมต่อผ่าน LINE';return;}
+  const idToken=liff.getIDToken();if(!idToken)throw Error();
+  const r=await fetch('/v1/partner/line/exchange',{method:'POST',referrerPolicy:'no-referrer',cache:'no-store',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({id_token:idToken})});
+  const d=await r.json();
+  if(!r.ok||!d.ok){
+   const code=d.error&&d.error.code,reason=d.error&&d.error.reason;
+   const hints={
+    claim_not_found:'ไม่พบการเชื่อม LINE บัญชีนี้กับสิทธิ์ Partner [claim_not_found]',
+    claim_ambiguous:'พบการเชื่อม LINE มากกว่าหนึ่งรายการ กรุณาให้ทีมตรวจสอบ [claim_ambiguous]',
+    claim_status:'สถานะ LINE claim ยังไม่ตรงเงื่อนไขเข้า Partner [claim_status]',
+    claim_environment:'LINE claim ไม่ใช่ environment ที่เปิดใช้งาน [claim_environment]',
+    claim_partner_link:'LINE claim ยังไม่ได้เชื่อมกับ Partner เพียงหนึ่งบัญชี [claim_partner_link]',
+    partner_claim_link:'การเชื่อม Partner กับ LINE claim ไม่ตรงกัน [partner_claim_link]',
+    partner_inactive:'Partner บัญชีนี้ยังไม่อยู่ในสถานะ Active [partner_inactive]',
+    partner_approval:'Partner บัญชีนี้ยังไม่อยู่ในสถานะ recognized [partner_approval]'
+   };
+   state.textContent=code==='partner_line_review_required'||code==='partner_not_recognized'?(Object.prototype.hasOwnProperty.call(hints,reason)?hints[reason]:'ยืนยัน LINE แล้ว แต่ยังไม่ผ่านการตรวจสิทธิ์ Partner กรุณาให้ทีมตรวจสอบ'):'พร้อมยืนยัน LINE อีกครั้ง';return;
+  }
+  const target=new URL(d.dashboard_url);
+  if(target.origin!==${JSON.stringify(PARTNER_LINE_DASHBOARD_ORIGIN)}||target.pathname!==${JSON.stringify(PARTNER_LINE_DASHBOARD_PATH)}||!target.searchParams.get('t')?.trim()||target.username||target.password||target.hash||[...target.searchParams.keys()].some(key=>key!=='t')||target.searchParams.getAll('t').length!==1)throw Error();
+  state.textContent='เชื่อมต่อแล้ว · กำลังเปิด Partner Control Room';leaving=true;location.replace(target.href);
+ }catch{leaving=false;state.textContent='พร้อมเชื่อมต่ออีกครั้งผ่าน LINE';}
+ finally{if(!leaving){busy=false;go.disabled=false;}}
+}
+go.onclick=()=>enter(true);
+window.addEventListener('pageshow',event=>{if(event.persisted){leaving=false;busy=false;go.disabled=false;state.textContent='พร้อมเข้าสู่ระบบด้วย LINE';}});
+if(typeof liff!=='undefined')void enter(false);
   </script>
 </body>
 </html>`;
+
+async function announcementCandidate(env: RuntimeEnv, partnerId: string, modelId: string, assetId: string): Promise<CandidateSnapshot> {
+  const deny = (message: string): never => { throw Object.assign(new Error(message), {status:403}); };
+  if (![partnerId, modelId, assetId].every(id => /^rec[A-Za-z0-9]{14,24}$/.test(id))) deny('รหัสนายแบบหรือรูปไม่ถูกต้อง');
+  const partner = await getAirtableRecord(env, env.AIRTABLE_TABLE_MODEL_PARTNERS, partnerId);
+  if (normalizeStatus(fieldText(partner, MODEL_PARTNERS.status)) !== 'active' || normalizeStatus(fieldText(partner, MODEL_PARTNERS.approvalStatus)) !== 'recognized') deny('บัญชี Partner ยังไม่มีสิทธิ์เสนอคน');
+  const referrals = await listLinkedRecordsForPartner(env, env.AIRTABLE_TABLE_MODEL_REFERRALS, MODEL_REFERRALS.partner, partner.id, fieldText(partner, MODEL_PARTNERS.partnerId) || '');
+  const active = referrals.some(row => fieldLinkIds(row, MODEL_REFERRALS.model).includes(modelId) && !['inactive','revoked','transferred','archived'].includes(normalizeStatus(fieldText(row, MODEL_REFERRALS.ownershipStatus))));
+  if (!active) deny('นายแบบนี้ไม่ได้อยู่ในสังกัดที่บัญชีนี้จัดการได้');
+  const [model, asset] = await Promise.all([
+    getAirtableRecord(env, env.AIRTABLE_TABLE_MODELS, modelId),
+    getAirtableRecord(env, env.AIRTABLE_TABLE_PARTNER_ASSETS, assetId)
+  ]);
+  if (!fieldLinkIds(asset, PARTNER_ASSETS.partner).includes(partnerId) || !fieldLinkIds(asset, PARTNER_ASSETS.model).includes(modelId) ||
+      !['image/jpeg','image/png','image/webp'].includes((fieldText(asset, PARTNER_ASSETS.fileType) || '')) ||
+      !['photo','comp_card','portfolio'].includes((fieldText(asset, PARTNER_ASSETS.fileCategory) || '')) ||
+      ['rejected','removed','deleted','revoked'].includes(normalizeStatus(fieldText(asset, PARTNER_ASSETS.reviewStatus))) ||
+      !(fieldText(asset, PARTNER_ASSETS.r2Key) || '').startsWith('partner-shared/')) deny('กรุณาเลือกรูปที่แชร์กับ MMD ของนายแบบคนนี้');
+  return { model_id:modelId, model_name:fieldText(model, MODELS.workingName) || fieldText(model, MODELS.nickname) || modelId, asset_id:assetId, asset_name:fieldText(asset, PARTNER_ASSETS.fileName) || 'รูปที่เสนอ' };
+}
+
+async function handlePartnerAnnouncements(request: Request, env: RuntimeEnv): Promise<Response> {
+  const url = new URL(request.url);
+  const owner = url.pathname.startsWith('/v1/partner/admin/');
+  let actor;
+  if (owner) {
+    const error = verifyAdminAuthority(request, env);
+    if (error) return error;
+    actor = {id:request.headers.get('x-mmd-owner-id') || 'owner-service', name:'MMD', owner:true};
+  } else {
+    const verified = await verifyPartnerTokenFromRequest(request, env);
+    if (!verified.ok) return verified.response;
+    actor = {id:verified.value.partnerRecord.id, name:fieldText(verified.value.partnerRecord, MODEL_PARTNERS.partnerName) || 'Partner', owner:false};
+  }
+  const bucket = (env as RuntimeEnv & { PARTNER_ASSETS?: R2Bucket }).PARTNER_ASSETS;
+  if (!bucket) return errorResponse(request, env, 'announcements_unavailable', 'กระดานประกาศยังโหลดไม่ได้', 503, true);
+  if (url.pathname.endsWith('/media')) {
+    if (!owner || request.method !== 'GET') return errorResponse(request, env, 'forbidden', 'ไม่มีสิทธิ์ดูรูปนี้', 403, false);
+    const id = url.searchParams.get('asset_id') || '';
+    if (!/^rec[A-Za-z0-9]{14,24}$/.test(id)) return errorResponse(request, env, 'invalid_asset', 'ไม่พบรูป', 404, false);
+    const asset = await getAirtableRecord(env, env.AIRTABLE_TABLE_PARTNER_ASSETS, id);
+    const key = (fieldText(asset, PARTNER_ASSETS.r2Key) || ''), type = (fieldText(asset, PARTNER_ASSETS.fileType) || '');
+    if (!key.startsWith('partner-shared/') || !['image/jpeg','image/png','image/webp'].includes(type) || ['removed','deleted','revoked'].includes(normalizeStatus(fieldText(asset, PARTNER_ASSETS.reviewStatus)))) return errorResponse(request, env, 'invalid_asset', 'ไม่พบรูป', 404, false);
+    const object = await bucket.get(key);
+    if (!object) return errorResponse(request, env, 'invalid_asset', 'ไม่พบรูป', 404, false);
+    return new Response(object.body, {headers:{'content-type':type,'cache-control':'no-store, private','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
+  return handleAnnouncements(request, {bucket, actor, candidate:(partner, model, asset)=>announcementCandidate(env, partner, model, asset)});
+}
+
+// Admin calls this authority with the original token; caller-provided role/Partner ID is ignored.
+async function handleCoModelScope(request:Request,env:RuntimeEnv):Promise<Response>{
+ const u=new URL(request.url);
+ if(u.hostname!=="partners-worker.internal")return new Response(null,{status:403});
+ if(request.method!=="GET")return new Response(null,{status:405});
+ const token=request.headers.get("x-mmd-partner-token")||"";
+ if(!token||token.length>4096)return new Response(null,{status:401});
+ const verified=await verifyPartnerToken(request,env,token);
+ if(!verified.ok)return verified.response;
+ const recordId=u.searchParams.get("session_record_id")||"",sessionId=u.searchParams.get("session_id")||"";
+ if(!/^rec[A-Za-z0-9]{14,24}$/.test(recordId)||!sessionId||[...u.searchParams.keys()].some(k=>!["session_record_id","session_id"].includes(k)))return new Response(null,{status:400});
+ const table=String((env as RuntimeEnv & {AIRTABLE_TABLE_SESSIONS?:string}).AIRTABLE_TABLE_SESSIONS||"tblC98mKWbzmPuNzX");
+ const row=await getAirtableRecord(env,table,recordId);
+ const partnerId=fieldText(verified.value.partnerRecord,MODEL_PARTNERS.partnerId);
+ if(!partnerId||fieldText(row,SESSION_FIELDS.partnerIdSnapshot)!==partnerId||fieldText(row,SESSION_FIELDS.sessionId)!==sessionId)return new Response(null,{status:403});
+ const scope_revision=await sha256Hex(JSON.stringify([verified.value.partnerRecord.id,verified.value.tokenHash,row.id,row.fields]));
+ return Response.json({ok:true,session_record_id:recordId,session_id:sessionId,scope_revision},{headers:{"cache-control":"no-store, private"}});
+}

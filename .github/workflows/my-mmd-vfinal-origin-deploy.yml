@@ -1,0 +1,143 @@
+name: Deploy MY MMD V Final origin (owner approved, no traffic)
+# Creates the pinned V Final origin Worker. It has no route and no workers.dev URL,
+# so nothing can reach it until the Gateway is pointed at it in a separate,
+# owner-approved release. member-dashboard-chat-worker is never touched here.
+on:
+  workflow_dispatch:
+    inputs:
+      production_approved:
+        description: 'Owner requests this exact origin deploy'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Full main commit SHA approved for this deploy'
+        type: string
+        required: true
+      expected_release:
+        description: 'Release from my-mmd-vfinal-origin/release.json'
+        type: string
+        required: true
+      build_run_id:
+        description: Verified build workflow run ID
+        required: true
+        type: string
+      staging_run_id:
+        description: Successful hosted staging verification workflow run ID
+        required: true
+        type: string
+      artifact_sha256:
+        description: SHA-256 of artifact-lock.json
+        required: true
+        type: string
+      rollback_gateway_version:
+        description: Full Version ID currently receiving 100% Gateway traffic
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: my-mmd-vfinal-origin-deploy
+  cancel-in-progress: false
+jobs:
+  verify-protection:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'mmdprive' &&
+      github.triggering_actor == 'mmdprive' &&
+      github.run_attempt == 1 &&
+      inputs.production_approved == true &&
+      inputs.approval_ref != '' &&
+      inputs.approved_sha == github.sha
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+      environment_name: mmd-production-mutation
+  deploy:
+    needs: verify-protection
+    if: needs.verify-protection.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: mmd-production-mutation
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+      APPROVED_SHA: ${{ inputs.approved_sha }}
+      EXPECTED_RELEASE: ${{ inputs.expected_release }}
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+      STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+      ARTIFACT_SHA256: ${{ inputs.artifact_sha256 }}
+      ROLLBACK_GATEWAY: ${{ inputs.rollback_gateway_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.approved_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Check that both runs came from the approved main SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
+          node my-mmd-vfinal-origin/verify-run.mjs "$BUILD_RUN_ID" my-mmd-vfinal-origin-build.yml "$APPROVED_SHA"
+          node my-mmd-vfinal-origin/verify-run.mjs "$STAGING_RUN_ID" my-mmd-vfinal-origin-staging.yml "$APPROVED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: my-mmd-vfinal-origin-${{ inputs.build_run_id }}
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/vfinal
+      - uses: actions/download-artifact@v4
+        with:
+          name: my-mmd-vfinal-staging-proof-${{ inputs.staging_run_id }}
+          run-id: ${{ inputs.staging_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/vfinal-staging-proof
+      - name: Verify the original bundle, staging proof and current rollback target
+        run: |
+          set -euo pipefail
+          node my-mmd-vfinal-origin/artifact.mjs verify "$RUNNER_TEMP/vfinal" "$APPROVED_SHA" "$ARTIFACT_SHA256"
+          node -e '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const e = process.env;
+            const proof = JSON.parse(fs.readFileSync(e.RUNNER_TEMP + "/vfinal-staging-proof/staging-proof.json"));
+            assert.equal(require("./my-mmd-vfinal-origin/release.json").release, e.EXPECTED_RELEASE);
+            assert.deepEqual(proof, {source: e.APPROVED_SHA, release: e.EXPECTED_RELEASE,
+              buildRunId: e.BUILD_RUN_ID, artifactSha256: e.ARTIFACT_SHA256});
+          '
+          node my-mmd-vfinal-origin/rollback.mjs "$ROLLBACK_GATEWAY" "$RUNNER_TEMP/rollback.json"
+          {
+            echo '### Verified pre-deploy rollback'
+            echo '```json'
+            cat "$RUNNER_TEMP/rollback.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy the origin Worker (no route, no workers.dev)
+        working-directory: ${{ runner.temp }}/vfinal
+        run: npx --yes wrangler@4.151.1 deploy --no-bundle --message "MY MMD V Final origin ${EXPECTED_RELEASE}"
+      - name: Read back that it is unreachable from the internet
+        run: |
+          set -euo pipefail
+          name=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("my-mmd-vfinal-origin/release.json","utf8")).worker)')
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name"
+          sub=$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/subdomain")
+          echo "$sub" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).result;
+            if(r.enabled!==false||r.previews_enabled===true){console.error("workers.dev or previews enabled");process.exit(1)}
+            console.log("workers.dev disabled, previews disabled")})'
+          {
+            echo '### MY MMD V Final origin deployed (no traffic)'
+            echo "- worker: \`$name\`"
+            echo "- release: \`$EXPECTED_RELEASE\`"
+            echo '- Gateway unchanged: Production Home stays on the Level 15 origin until the owner-approved swap release.'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,3 +1,4 @@
+import { lookupPerRenameFirst, PER_RENAME_CLIENT_SEARCH_VERSION } from "./per-rename-client-search.js";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
@@ -141,13 +142,29 @@ export async function handleCreateSessionClientLineageRequest(request, env = {},
 
   let query = "";
   let canonicalOnly = false;
+  let lookupPayload = {};
+  let perRenameState = "";
   if (path === CREATE_SESSION_CLIENT_LINEAGE_LOOKUP_PATH) {
     const body = await request.json().catch(() => ({}));
+    lookupPayload = body;
     query = clean(body?.query).slice(0, 160);
     canonicalOnly = body?.canonical_only === true || body?.allow_manual_fallback === false;
   }
 
   try {
+    if (query) {
+      // Query the authoritative Per Rename index before the legacy staging scan.
+      // This also fetches the linked canonical Client by ID, beyond scan limits.
+      const rename = await lookupPerRenameFirst(new Request(request.url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(lookupPayload),
+      }), env);
+      perRenameState = rename.headers.get("X-MMD-Per-Rename-Search") || "none";
+      if (perRenameState === "unavailable") {
+        return json({ ok: false, error: "per_rename_lookup_unavailable" }, 503);
+      }
+      if (["resolved", "multiple", "ambiguous"].includes(perRenameState)) return rename;
+    }
     const snapshot = await buildClientLineageRecords(env, {
       query,
       limit: path === CREATE_SESSION_CLIENT_RECENT_PATH ? 24 : 40,
@@ -161,14 +178,14 @@ export async function handleCreateSessionClientLineageRequest(request, env = {},
       snapshot.records.length === 0,
     );
     const records = useManualFallback
-      ? [buildManualPublicClient(query)]
+      ? []
       : snapshot.records;
     const lineageWarnings = useManualFallback
       ? [...snapshot.warnings, "manual_public_only_pending_reconcile"]
       : snapshot.warnings;
 
     const noCanonicalMatch = records.every((record) => !/^rec[A-Za-z0-9]{6,}$/.test(clean(record?.client_id)));
-    return json({
+    const response = json({
       ok: true,
       source: "canonical_client_lineage",
       authority: "airtable_operational_records",
@@ -182,11 +199,16 @@ export async function handleCreateSessionClientLineageRequest(request, env = {},
       items: records,
       count: records.length,
       lineage_warnings: lineageWarnings,
-      degraded_sources: lineageWarnings,
+      degraded_sources: snapshot.warnings,
       no_canonical_match: noCanonicalMatch,
       manual_fallback: useManualFallback,
       ...(canonicalOnly ? { canonical_only: true, line_candidates: snapshot.lineCandidates } : {}),
     });
+    if (perRenameState) {
+      response.headers.set("X-MMD-Per-Rename-Search", perRenameState);
+      response.headers.set("X-MMD-Per-Rename-Search-Version", PER_RENAME_CLIENT_SEARCH_VERSION);
+    }
+    return response;
   } catch (error) {
     return json({
       ok: false,
@@ -278,13 +300,19 @@ async function buildClientLineageRecords(env, { query = "", limit = 40, recent =
   const memberIndexes = buildMemberIndexes(members);
   const entitlementIndexes = buildEntitlementIndexes(entitlements);
   const stagingIndexes = buildStagingIndexes(staging);
-  const needle = normalizeSearch(query);
+  const needles = searchVariants(query);
+  const exactClientId = /^rec[A-Za-z0-9]{6,32}$/.test(clean(query)) ? clean(query) : "";
 
   const rows = clients
     .map((record) => {
       const fields = record.fields || {};
-      const relatedMember = resolveRelatedMember(fields, memberIndexes, entitlementIndexes, record.id);
-      const relatedEntitlements = resolveRelatedEntitlements(fields, relatedMember, entitlementIndexes, record.id);
+      const memberResolution = resolveRelatedMember(fields, memberIndexes, entitlementIndexes, record.id);
+      const relatedMember = memberResolution.member;
+      if (memberResolution.conflict && !warnings.includes("member_identity_conflict")) {
+        warnings.push("member_identity_conflict");
+      }
+      const relatedEntitlements = memberResolution.conflict ? []
+        : resolveRelatedEntitlements(fields, relatedMember, entitlementIndexes, record.id);
       const entitlement = chooseDisplayEntitlement(relatedEntitlements);
       const relatedStaging = resolveRelatedStaging(fields, stagingIndexes, record.id);
       const searchEntries = lineageSearchEntries(
@@ -300,14 +328,21 @@ async function buildClientLineageRecords(env, { query = "", limit = 40, recent =
             matched_on: "recent",
             matched_value: "",
           }
-        : bestLineageMatch(needle, searchEntries);
+        : exactClientId && record.id === exactClientId
+          ? {
+              score: 1000,
+              priority: 1000,
+              matched_on: "client_id",
+              matched_value: record.id,
+            }
+        : bestLineageMatch(needles, searchEntries);
 
-      if (!recent && needle && match.score <= 0) return null;
+      if (!recent && needles.length && match.score <= 0) return null;
       return {
         score: match.score,
         priority: match.priority,
         createdTime: record.createdTime || "",
-        record: toClientLineageRecord(record, relatedMember, entitlement, relatedStaging, match),
+        record: toClientLineageRecord(record, relatedMember, entitlement, relatedStaging, match, memberResolution.conflict),
       };
     })
     .filter(Boolean)
@@ -329,7 +364,7 @@ async function buildClientLineageRecords(env, { query = "", limit = 40, recent =
     if (linkIds(fields.matched_client).length || clean(fields.matched_client_id)) return false;
     if (/^(ignored|rejected|blocked|revoked)$/.test(normalizeSearch(fields.review_status))) return false;
     return [fields.line_renamed_name, fields.line_display_name, fields.normalized_name, fields.line_user_id]
-      .some((value) => normalizeSearch(value).includes(needle));
+      .some((value) => searchVariants(value).some((candidate) => needles.some((needle) => candidate.includes(needle))));
   }).slice(0, 8).map((record) => ({
     line_record_id: record.id,
     remembered_name: clean(record.fields?.line_renamed_name),
@@ -351,7 +386,7 @@ async function optionalAirtableList(env, tableName, fields, maxRecords, warnings
   }
 }
 
-function toClientLineageRecord(clientRecord, memberRecord, entitlementRecord, stagingRecords, match) {
+function toClientLineageRecord(clientRecord, memberRecord, entitlementRecord, stagingRecords, match, identityConflict = false) {
   const client = clientRecord.fields || {};
   const member = memberRecord?.fields || {};
   const entitlement = entitlementRecord?.fields || {};
@@ -401,9 +436,10 @@ function toClientLineageRecord(clientRecord, memberRecord, entitlementRecord, st
     lookup_chain: CUSTOMER_LOOKUP_CHAIN,
     username: firstText(client.username, member.username),
     phone,
-    package_code: packageCode,
-    tier,
-    membership_status: membershipStatus,
+    package_code: identityConflict ? "" : packageCode,
+    tier: identityConflict ? "" : tier,
+    membership_status: identityConflict ? "" : membershipStatus,
+    ...(identityConflict ? { identity_status: "conflict_review_required" } : {}),
     purchased_history: buildLineageSummary(member, entitlement),
     line_record_id: firstText(staging.import_id, stagingRecords?.[0]?.id),
     line_user_id: lineUserId,
@@ -479,26 +515,30 @@ function buildLineageSummary(member, entitlement) {
 }
 
 function resolveRelatedMember(client, memberIndexes, entitlementIndexes, clientRecordId) {
-  const directlyLinked = memberIndexes.byClientRecordId.get(clientRecordId);
-  if (directlyLinked) return directlyLinked;
+  // Members.Clients is the inverse of Clients.Assigned Member Host.
+  // A hosting relationship alone is not evidence that both records identify
+  // the same customer. Require a canonical entitlement or shared identity.
 
   const directEntitlements = entitlementIndexes.byClientRecordId.get(clientRecordId) || [];
   for (const entitlement of directEntitlements) {
     for (const memberId of linkIds(entitlement.fields?.member)) {
       const byRecord = memberIndexes.byRecordId.get(memberId);
-      if (byRecord) return byRecord;
+      if (byRecord) return { member: byRecord, conflict: false };
     }
   }
 
-  const email = normalizeSearch(firstText(client.email, client["Contact Email"]));
-  if (email && memberIndexes.byEmail.has(email)) return memberIndexes.byEmail.get(email);
-
-  const line = normalizeSearch(client.line_user_id);
-  if (line && memberIndexes.byLine.has(line)) return memberIndexes.byLine.get(line);
-
-  const username = normalizeSearch(client.username);
-  if (username && memberIndexes.byUsername.has(username)) return memberIndexes.byUsername.get(username);
-  return null;
+  // Shared keys are candidates, not a priority contest. Retain all matches so
+  // duplicate keys and disagreement cannot silently choose the first person.
+  // Canonical entitlement precedence above remains unchanged.
+  const candidates = new Map();
+  for (const [index, value] of [
+    [memberIndexes.byEmail, firstText(client.email, client["Contact Email"])],
+    [memberIndexes.byLine, client.line_user_id],
+    [memberIndexes.byUsername, client.username],
+  ]) {
+    for (const record of index.get(normalizeSearch(value)) || []) candidates.set(record.id, record);
+  }
+  return { member: candidates.size === 1 ? candidates.values().next().value : null, conflict: candidates.size > 1 };
 }
 
 function resolveRelatedEntitlements(client, memberRecord, indexes, clientRecordId) {
@@ -506,6 +546,13 @@ function resolveRelatedEntitlements(client, memberRecord, indexes, clientRecordI
   const seen = new Set();
   const add = (record) => {
     if (!record || seen.has(record.id)) return;
+    // Shared email/LINE keys may locate candidates, but cannot override an
+    // explicit canonical link to another Client or Member. Filter before rank.
+    const clients = linkIds(record.fields?.client);
+    const members = linkIds(record.fields?.member);
+    if (clients.some((id) => id !== clientRecordId)) return;
+    if (memberRecord && members.some((id) => id !== memberRecord.id)) return;
+    if (!memberRecord && !clients.includes(clientRecordId) && members.length) return;
     seen.add(record.id);
     out.push(record);
   };
@@ -603,9 +650,9 @@ function buildMemberIndexes(records) {
     for (const clientId of linkIds(fields.Clients)) {
       setFirst(indexes.byClientRecordId, clientId, record);
     }
-    setFirst(indexes.byEmail, normalizeSearch(fields["Contact Email"]), record);
-    setFirst(indexes.byLine, normalizeSearch(fields.line_id), record);
-    setFirst(indexes.byUsername, normalizeSearch(fields.username), record);
+    pushMap(indexes.byEmail, normalizeSearch(fields["Contact Email"]), record);
+    pushMap(indexes.byLine, normalizeSearch(fields.line_id), record);
+    pushMap(indexes.byUsername, normalizeSearch(fields.username), record);
   }
   return indexes;
 }
@@ -718,21 +765,27 @@ function lineageSearchEntries(client, member, entitlement, stagingRecords) {
   return entries;
 }
 
-function bestLineageMatch(needle, entries) {
-  if (!needle) {
+function bestLineageMatch(needles, entries) {
+  if (!needles.length) {
     return { score: 70, priority: 0, matched_on: "", matched_value: "" };
   }
 
   let best = { score: 0, priority: 0, matched_on: "", matched_value: "" };
   for (const entry of entries || []) {
-    const value = normalizeSearch(entry?.value);
-    if (!value) continue;
+    const values = searchVariants(entry?.value);
+    if (!values.length) continue;
 
     let quality = 0;
-    if (value === needle) quality = 100;
-    else if (value.startsWith(needle)) quality = 94;
-    else if (value.includes(needle)) quality = 88;
-    else if (needle.length >= 4 && needle.includes(value)) quality = 82;
+    for (const needle of needles) {
+      for (const value of values) {
+      if (value === needle) quality = Math.max(quality, 100);
+      else if (value.startsWith(needle)) quality = Math.max(quality, 94);
+      else if (value.includes(needle)) quality = Math.max(quality, 88);
+      // Reverse containment is useful for a longer query containing a full
+      // saved alias, but a one-letter name inside e.g. Blackcard is not a match.
+      else if (needle.length >= 4 && value.length >= 4 && needle.includes(value)) quality = Math.max(quality, 82);
+      }
+    }
     if (!quality) continue;
 
     const priority = Number(entry.priority) || 0;
@@ -815,8 +868,8 @@ function stagingRecentFormula(clientRecords, limit = 24) {
 }
 
 function stagingSearchFormula(query) {
-  const needle = airtableFormulaString(normalizeSearch(query));
-  if (!needle) return "FALSE()";
+  const rawNeedles = searchVariants(query);
+  if (!rawNeedles.length) return "FALSE()";
 
   // Keep this list restricted to fields present in the verified staging schema.
   // Referencing an unknown Airtable field makes the entire staging enrichment fail.
@@ -828,10 +881,22 @@ function stagingSearchFormula(query) {
     "line_user_id",
     "matched_client_id",
   ];
-  const checks = fields.map(
-    (field) => `IFERROR(SEARCH(\"${needle}\",LOWER({${field}}&\"\")),0)>0`,
-  );
+  const needles = rawNeedles.map(airtableFormulaString);
+  const checks = fields.flatMap((field) => {
+    const toneFreeField = thaiToneFreeFormula(`{${field}}&""`);
+    return needles.flatMap((needle) => [
+      `FIND("${needle}",LOWER(${toneFreeField}))>0`,
+      `FIND("${needle}",LOWER(SUBSTITUTE(${toneFreeField}," ","")))>0`,
+    ]);
+  });
   return `OR(${checks.join(",")})`;
+}
+
+function thaiToneFreeFormula(expression) {
+  return ["่", "้", "๊", "๋"].reduce(
+    (formula, mark) => `SUBSTITUTE(${formula},${JSON.stringify(mark)},"")`,
+    expression,
+  );
 }
 
 function airtableFormulaString(value) {
@@ -988,7 +1053,16 @@ function compact(object) {
 }
 
 function normalizeSearch(value) {
-  return clean(value).toLowerCase().replace(/\s+/g, " ");
+  return clean(value).toLowerCase().replace(/[\u0E48-\u0E4B]/gu, "").replace(/\s+/g, " ");
+}
+
+function searchVariants(value) {
+  const normalized = normalizeSearch(value);
+  if (!normalized) return [];
+  // Operators commonly add the polite prefix "คุณ" when searching a name
+  // recorded without it. Keep original form, then try prefix-free and spacing-free forms.
+  const prefixFree = normalized.replace(/^คุณ\s*/u, "").trim() || normalized;
+  return [...new Set([normalized, normalized.replace(/\s+/g, ""), prefixFree, prefixFree.replace(/\s+/g, "")])];
 }
 
 function normalizePath(value) {
@@ -1014,3 +1088,5 @@ function json(data, status = 200) {
     },
   });
 }
+
+

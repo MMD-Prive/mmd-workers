@@ -1,0 +1,49 @@
+{
+  "version": "console-atelier-v3",
+  "delivery": "inline SVG and same-origin TarT asset",
+  "externalAssets": [],
+  "servedAssets": [
+    {
+      "role": "decorative-console-hero",
+      "url": "/sigil/model/dashboard-assets/tart-review.png",
+      "source": "model-dashboard-presentation-worker/assets/tart-review.png",
+      "bytes": 2483013,
+      "sha256": "b466251a2ab3b1a96a121f5ef98432d5383c5b330d3f39235c8207dc12ac75ae"
+    },
+    {
+      "role": "private-logo",
+      "url": "/sigil/model/dashboard-assets/sigil-review-logo.png",
+      "source": "model-dashboard-presentation-worker/assets/sigil-review-logo.png",
+      "bytes": 195270,
+      "sha256": "dbb8a9d14db32674d06ca98b40db78dfb060e794f5016affd7fc82817f61b1ce"
+    }
+  ],
+  "attribution": "Project-authored geometry; job/support shapes reuse MY MODEL icon family",
+  "files": [
+    {
+      "file": "console-session-etching.svg",
+      "bytes": 372,
+      "sha256": "ebdff9b1368a143f8370b1f9570c0c94e1f0367901ab918e24d1b2319c57c417"
+    },
+    {
+      "file": "console-travel-arc.svg",
+      "bytes": 343,
+      "sha256": "4fa50bf79c86684c55e5e0ccbf69f5cdb05e2bb215b1729d13e9a56143b8cf2d"
+    },
+    {
+      "file": "console-no-session.svg",
+      "bytes": 358,
+      "sha256": "84a23711ce3a44db8d6540d3c22c1cfd426f9d230091253113fe1f0e20ebd62d"
+    },
+    {
+      "file": "console-after-job.svg",
+      "bytes": 328,
+      "sha256": "5abdebcb7a5e6700db4dfc57c934506a122ae02c8e360fe410393d6d04d2ed0f"
+    },
+    {
+      "file": "icons.svg",
+      "bytes": 973,
+      "sha256": "17a28018f1fe3ff02d1a3d44c9d8d027af5b9e16c03aee998e3e21b93a615991"
+    }
+  ]
+}

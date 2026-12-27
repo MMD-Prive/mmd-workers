@@ -7,6 +7,7 @@ const APPLICATIONS_BASE = "appsV1ILPRfIjkaYg";
 const APPLICATIONS_TABLE = "tblwUa8ySWln8OfaJ";
 const CLAIMS_TABLE = "tbluoZ5JiRcoUP6WT";
 const FORM_VERSION = "mmd-app-phase-a-no-media-v1";
+const CONTROL_OBJECT_NAME = "phase-a:control:v1";
 const APPLICATION_FIELDS = Object.freeze({
   applicationId: "fldE5jq01JlYtvSP7",
   applicationType: "fld3KMefCywUTNIoQ",
@@ -31,6 +32,7 @@ const FORM_KEYS = new Set([
 const GENDERS = new Set(["women", "men", "all"]);
 const LANGUAGES = new Set(["thai", "english", "chinese", "japanese", "korean", "other"]);
 const VIDEO_CALL = new Set(["comfortable", "not_yet"]);
+const SELF_DESCRIPTIONS = new Set(["ผู้ชาย", "เกย์", "ไบฯ", "ยังไม่ระบุ"]);
 
 const clean = (value, max = 1000) => String(value ?? "").trim().slice(0, max);
 const formulaString = (value) => `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -63,6 +65,9 @@ export function normalizePhaseAForm(input, { complete = false } = {}) {
     video_call_preference: clean(input.video_call_preference, 20),
     preferred_at_bangkok: clean(input.preferred_at_bangkok, 24),
   };
+  if (form.self_description && !SELF_DESCRIPTIONS.has(form.self_description) && !/^ระบุเอง:\s\S[\s\S]{0,1188}$/.test(form.self_description)) {
+    return { ok: false, error: "self_description_invalid" };
+  }
   if (input.private_opt_in !== undefined && typeof input.private_opt_in !== "boolean") return { ok: false, error: "private_opt_in_invalid" };
   if (input.has_prior_work !== undefined && typeof input.has_prior_work !== "boolean") return { ok: false, error: "has_prior_work_invalid" };
   if (input.languages !== undefined && !Array.isArray(input.languages)) return { ok: false, error: "languages_invalid" };
@@ -84,6 +89,19 @@ export function normalizePhaseAForm(input, { complete = false } = {}) {
     if (!VIDEO_CALL.has(form.video_call_preference) || !form.preferred_at_bangkok) return { ok: false, error: "availability_step_incomplete" };
   }
   return { ok: true, form };
+}
+
+async function readApplicationControl(env) {
+  const coordinator = env.MODEL_ACTIVATION_COORDINATOR;
+  if (!coordinator?.idFromName || !coordinator?.get) return { ok: false, error: "application_control_unavailable" };
+  try {
+    const stub = coordinator.get(coordinator.idFromName(CONTROL_OBJECT_NAME));
+    const response = await stub.fetch("https://model-activation.internal/phase-a-control", { method: "GET" });
+    const payload = await response.json().catch(() => ({}));
+    return response.ok ? payload : { ok: false, error: "application_control_unavailable" };
+  } catch {
+    return { ok: false, error: "application_control_unavailable" };
+  }
 }
 
 function validBangkokTime(value) {
@@ -201,6 +219,16 @@ export async function handlePhaseAExchange(request, env, body) {
   if (state.state === "unavailable") return json(request, env, { ok: false, error: "identity_lookup_unavailable" }, 503);
   if (state.state === "identity_review_required") return json(request, env, { ok: false, state: state.state, reason: state.reason }, 202);
   if (state.state === "existing_bound") return json(request, env, { ok: true, state: state.state });
+  const control = await readApplicationControl(env);
+  if (!control.ok) return json(request, env, { ok: false, error: "application_control_unavailable" }, 503);
+  if (control.accepting_new_applications !== true) {
+    return json(request, env, {
+      ok: false,
+      state: "applications_paused",
+      error: "new_applications_paused",
+      changed_at: control.changed_at || null,
+    }, 423);
+  }
   const coordinator = env.MODEL_ACTIVATION_COORDINATOR;
   if (!coordinator?.idFromName || !coordinator?.get) return json(request, env, { ok: false, error: "draft_store_unavailable" }, 503);
   let form;
@@ -218,6 +246,34 @@ export async function handlePhaseAExchange(request, env, body) {
     const payload = await response.json().catch(() => ({}));
     return json(request, env, { ...payload, state: payload.status === "pending_review" ? "pending_review" : "verified_new" }, response.status);
   } catch { return json(request, env, { ok: false, error: "draft_store_unavailable" }, 503); }
+}
+
+export async function handlePhaseAControlDurableRequest(state, request) {
+  const method = request.method.toUpperCase();
+  const stored = await state.storage.get("phase_a_control");
+  const current = stored || {
+    accepting_new_applications: false,
+    changed_at: null,
+    changed_by: null,
+  };
+  if (method === "GET") return Response.json({ ok: true, ...current });
+  if (method !== "POST") return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
+  const input = await request.json().catch(() => null);
+  if (!input || typeof input.accepting_new_applications !== "boolean" || !clean(input.changed_by, 160)) {
+    return Response.json({ ok: false, error: "control_invalid" }, { status: 400 });
+  }
+  return state.blockConcurrencyWhile(async () => {
+    const next = {
+      accepting_new_applications: input.accepting_new_applications,
+      changed_at: new Date().toISOString(),
+      changed_by: clean(input.changed_by, 160),
+    };
+    await state.storage.put("phase_a_control", next);
+    const audit = await state.storage.get("phase_a_control_audit") || [];
+    audit.push({ ...next });
+    await state.storage.put("phase_a_control_audit", audit.slice(-50));
+    return Response.json({ ok: true, ...next });
+  });
 }
 
 export async function handlePhaseADurableRequest(state, env, request) {

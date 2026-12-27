@@ -154,7 +154,7 @@ test("canonical Create Job falls through to Webflow while legacy route redirects
   assert.equal(legacy.headers.get("location"), "/internal/admin/jobs/create-job?source=legacy");
 });
 
-test("Job Board is a separate authenticated composer with no Client or Model lookup", async () => {
+test("Job Board authenticates the separate composer and confines canonical Client lookup to the owner binding panel", async () => {
   const calls = [];
   const { result: response, calls: publicCalls } = await withPublicFetchTrap(() => handleInternalRoutes(request("/internal/admin/jobs/job-board"), {
     ADMIN_WORKER: adminWorkerBinding(calls),
@@ -171,10 +171,19 @@ test("Job Board is a separate authenticated composer with no Client or Model loo
   assert.match(html, /name="customer_gender"/);
   assert.match(html, /name="budget_disclosure_approved"/);
   assert.match(html, /fetch\("\/v1\/admin\/job-board\/publish"/);
-  assert.match(html, /broadcastLink\.startsWith\("https:\/\/www\.mmdbkk\.com\/sigil\/model\/login\?"/);
+  assert.match(html, /broadcast_link_contract_failed/);
+  assert.match(html, /mmdbkk\\\.com\\\/\(\?:j\\\/\[A-F0-9\]\{12\}\$\|sigil\\\/model\\\/login\\\?\)/);
   assert.doesNotMatch(html, /id="job-client-query"/);
   assert.doesNotMatch(html, /id="job-model-query"/);
-  assert.doesNotMatch(html, /\/v1\/admin\/clients\/lineage-lookup/);
+  const ownerPanel = html.match(/<details id="jb-owner-request"[\s\S]*?<\/details><div id="jb-shortlist"[^>]*><p id="jb-shortlist-count"[^>]*><\/p><button id="jb-shortlist-next"[^>]*>[^<]*<\/button><p id="jb-shortlist-status"[^>]*><\/p><\/div><script type="text\/javascript">[\s\S]*?<\/script>/)?.[0];
+  assert.ok(ownerPanel, "the owner binding panel has its own disclosure and script");
+  assert.doesNotMatch(ownerPanel, /id="job-board-form"/);
+  assert.match(ownerPanel, /<form data-client-search>/);
+  assert.match(ownerPanel, /<button type="submit">ค้นหาลูกค้า<\/button>/);
+  assert.match(ownerPanel, /\/v1\/admin\/clients\/lineage-lookup/);
+  assert.match(ownerPanel, /canonical_only: true, allow_manual_fallback: false/);
+  // The original composer and every other page script retain their lookup boundary.
+  assert.doesNotMatch(html.replace(ownerPanel, ""), /\/v1\/admin\/clients\/lineage-lookup/);
   assert.doesNotMatch(html, /\/v1\/admin\/models\/search/);
 
   const alias = await handleInternalRoutes(request("/internal/admin/job-board?source=compat"), {

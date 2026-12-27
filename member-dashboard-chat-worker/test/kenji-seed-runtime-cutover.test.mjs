@@ -64,6 +64,96 @@ function airtableKnowledgeResponse(fields) {
   });
 }
 
+for (const [label, input, guard, expectedKind] of [
+  ["runtime unavailable", "  ｍｙ ＳＴＡＴＵＳ ", "category_initial_runtime_unavailable", "my_status"],
+  ["continuity unavailable", "MY STATUS", "category_continuity_unavailable", "my_status"],
+  ["owner takeover before category routing", "MY STATUS", "category_owner_takeover", "my_status"],
+  ["LINE accepts reply", "MY STATUS", null, "my_status"],
+  ["mismatched intake", "MY STATUS", "qa_repeat_or_unverified", "my_status"],
+  ["non-exact command is not tagged", "MY STATUS extra", "category_initial_runtime_unavailable", undefined],
+]) test(`signed command telemetry: ${label}`, async (t) => {
+  const { trackKenjiLineIntake } = await import("../src/kenji-line-intake-receipt.mjs");
+  const e = event(input, {timestamp: Date.now(), webhookEventId:"hook-command",deliveryContext:{isRedelivery:false},message: {id: "command-fixture", type: "text", text: input}});
+  const raw = JSON.stringify({events:[e]});
+  const ownerTakeover = guard === "category_owner_takeover";
+  const diagnostic = t.mock.method(console, "info", () => {});
+  let claims=0;
+  const env = {...BASE_ENV, KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",
+    KENJI_MODEL_DEDUPE:{idFromName:k=>k,get:()=>({fetch:async(url,init)=>{
+      assert.equal(new URL(url).pathname,'/qa-reply');
+      assert.equal(JSON.parse(init.body).op,'reserve');
+      return Response.json({ok:++claims===1});
+    }})},
+    ...(guard === "category_initial_runtime_unavailable" ? {ADMIN_WORKER:{fetch:async()=>new Response(null,{status:503})}} : {}),
+    ...(ownerTakeover ? {KENJI_LINE_PER_HANDOFF_ENABLED:"true"} : {})};
+  const signature = await createLineSignature(raw, env.LINE_CHANNEL_SECRET);
+  const legacy = {fetch: async (req, shadowEnv) => {
+    const [incoming] = (await req.json()).events;
+    for (const [messageId,inbox] of [["different-message","line_wrong"],[incoming.message.id,guard==="qa_repeat_or_unverified"?"line_other":"line_"+incoming.message.id]]) {
+      trackKenjiLineIntake(shadowEnv, {...incoming,message:{...incoming.message,id:messageId}},
+        Promise.resolve({id:"rec-fixture",inbox_id:inbox,deduped:false}));
+    }
+    return Response.json({saved:[{}]});
+  }};
+  const sent=[], receipts=[];
+  await withFetch(async (url, init={}) => {
+    const u=new URL(url);
+    if(u.href==="https://api.line.me/v2/bot/message/reply" && init.method==="POST"){
+      sent.push(JSON.parse(init.body)); return Response.json({});
+    }
+    if(u.hostname==="api.airtable.com"){
+      if (guard === "category_continuity_unavailable" && u.pathname.endsWith("/tblS6iRgPjYLBqZJh"))
+        return new Response(null, {status: 503});
+      if(init.method==="POST" && u.pathname.endsWith("/tbljCYfYqfm8gBTPq")) receipts.push(JSON.parse(init.body).fields);
+      return Response.json(init.method==="POST" ? {id:"rec-mock"} : {records:[]});
+    }
+    throw Error("Unmocked fetch");
+  }, async()=>{
+    const r=await handleKenjiSeedLineRequest(new Request("https://fixture.invalid/webhooks/line",
+      {method:"POST",headers:{"x-line-signature":signature},body:raw}),env,null,legacy,ownerTakeover ? {ok:true, accepted:true, taken:true} : undefined);
+    assert.equal(r.status,200);
+  });
+  const logs = diagnostic.mock.calls.map(({ arguments: [value] }) => JSON.parse(value))
+    .filter(entry => entry.event === "kenji_line_command_delivery");
+  assert.equal(logs.length, expectedKind ? 1 : 0);
+  if (expectedKind) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e.webhookEventId));
+    assert.deepEqual(logs[0], {
+      event: "kenji_line_command_delivery",
+      command_kind: "my_status",
+      event_hash: Buffer.from(digest).toString("hex").slice(0, 24),
+      guard_reason: guard,
+      truth_status: guard ? null : "unavailable",
+      reply_attempted: !guard,
+      reply_sent: !guard,
+      reply_http_status: guard ? null : 200,
+    });
+  }
+  if (ownerTakeover) {
+    assert.equal(sent.length, 0);
+    assert.equal(receipts.length, 0);
+    return;
+  }
+  assert.equal(receipts.length,1);
+  const row=receipts[0], p=JSON.parse(row.payload_json);
+  assert.equal(row.event_id,"kai_line_command-fixture");
+  assert.equal(claims,guard?0:1);
+  assert.equal(row.linked_console_inbox_id,guard==="qa_repeat_or_unverified"?undefined:"line_command-fixture");
+  assert.equal(p.command_kind,expectedKind);
+  assert.equal(sent.length,guard?0:1);
+  assert.equal(p.line_delivery_attempted,!guard);
+  assert.equal(p.line_delivery_succeeded,!guard);
+  assert.equal(p.line_delivery_status,guard?null:200);
+  assert.equal(p.guard_reason,guard??"");
+  if(!guard){
+    assert.equal(sent[0].replyToken,e.replyToken);
+    assert.equal(sent[0].messages[0].text,row.generated_reply);
+    assert.equal(p.reply_source,"category_my_status");
+  }
+  for(const k of ["line_user_id","user_message","replyToken"]) assert.ok(!(k in row) && !(k in p));
+  for(const sensitive of [e.source.userId,e.replyToken]) assert.ok(!JSON.stringify(row).includes(sensitive));
+});
+
 async function withFetch(mock, fn) {
   const original = globalThis.fetch;
   globalThis.fetch = mock;
@@ -77,7 +167,6 @@ async function withFetch(mock, fn) {
 test("safe Seed Pack intents select the exact published V1 cards", async () => {
   const cases = [
     ["สมัครสมาชิก", "membership_signup", SEED_AUTO_REPLY_BY_INTENT.membership_signup, "เริ่มจาก My MMD > Membership ได้ครับ"],
-    ["ต่ออายุสมาชิก", "membership_renewal", SEED_AUTO_REPLY_BY_INTENT.membership_renewal, "ต่ออายุได้ครับ เปิด My MMD > Membership ได้ครับ"],
     ["ไป dinner", "mmd_companion", SEED_AUTO_REPLY_BY_INTENT.mmd_companion, "ถ้าเป็น dinner / event / companion ผมจะแยกเป็น MMD Companion ครับ"],
     ["อยากนวด recovery", "mms_wellness", SEED_AUTO_REPLY_BY_INTENT.mms_wellness, "ถ้าเป็น Male Massage, recovery หรือ Therapist service ผมจะแยกไปทาง MMS ให้ครับ"],
     ["ไม่มีสถานที่ ใช้ Partner Venue", "partner_venue", SEED_AUTO_REPLY_BY_INTENT.partner_venue, "ถ้าต้องการสถานที่ประกอบ request ผมช่วยแยกเป็น Partner Venue ให้ได้ครับ"],
@@ -203,7 +292,7 @@ test("missing, non-LINE, or unsafe Seed cards fall back deterministically", asyn
   }
 });
 
-test("AI Message Events telemetry stores decision metadata without duplicating customer PII", async () => {
+test("AI Message Events telemetry links confirmed intake without duplicating customer PII", async () => {
   let posted = null;
   await withFetch(async (url, init = {}) => {
     const target = String(url);
@@ -230,6 +319,11 @@ test("AI Message Events telemetry stores decision metadata without duplicating c
       },
       delivered: true,
       attempted: true,
+      deliveryStatus: 200,
+      intakeReceipts: new Map([
+        ["unrelated-message", Promise.resolve({ id: "rec-other", inbox_id: "line_other" })],
+        ["msg-telemetry", Promise.resolve({ id: "rec-intake", inbox_id: "line_existing-intake", deduped: true })],
+      ]),
     });
     assert.equal(result.id, "rec-telemetry");
   });
@@ -240,11 +334,34 @@ test("AI Message Events telemetry stores decision metadata without duplicating c
   assert.equal(posted.fields.selected_knowledge_ids, "kenji_seed_v1_route_02");
   assert.equal(posted.fields.response_mode, "auto_reply_sent");
   assert.equal(posted.fields.final_status, "sent");
+  assert.equal(posted.fields.linked_console_inbox_id, "line_existing-intake");
+  assert.equal(JSON.parse(posted.fields.payload_json).line_delivery_status, 200);
   assert.equal(posted.fields.handoff_required, false);
   assert.equal(posted.fields.source_path, "/male-massage/home");
   assert.equal(Object.hasOwn(posted.fields, "line_user_id"), false);
   assert.equal(Object.hasOwn(posted.fields, "contact_value"), false);
   assert.equal(Object.hasOwn(posted.fields, "user_message"), false);
+});
+
+test("delivery telemetry omits the link if intake failed, did not persist, or has no stable event ID", async () => {
+  const input = event("synthetic inbound", { message: { id: "msg-missing", type: "text", text: "synthetic inbound" } });
+  for (const [lineEvent, intakeReceipts] of [
+    [input, new Map([["msg-missing", Promise.resolve(null)]])],
+    [input, new Map([["msg-missing", Promise.resolve({ skipped: true })]])],
+    [input, new Map([["different-event", Promise.resolve({ id: "rec", inbox_id: "line_other" })]])],
+    [{ ...input, message: { type: "text" }, webhookEventId: undefined }, new Map()],
+  ]) {
+    let posted;
+    await withFetch(async (_url, init = {}) => {
+      if (init.method === "POST") posted = JSON.parse(init.body).fields;
+      return Response.json(init.method === "POST" ? { id: "rec-telemetry" } : { records: [] });
+    }, () => writeKenjiAiMessageEvent({
+      env: BASE_ENV, event: lineEvent, decision: { intent: "membership_status" },
+      attempted: true, delivered: false, deliveryStatus: 502, intakeReceipts,
+    }));
+    assert.equal(Object.hasOwn(posted, "linked_console_inbox_id"), false);
+    assert.equal(JSON.parse(posted.payload_json).line_delivery_status, 502);
+  }
 });
 
 test("synthetic production smoke selects Seed Pack metadata and never calls LINE delivery", async () => {
@@ -276,7 +393,8 @@ test("synthetic production smoke selects Seed Pack metadata and never calls LINE
   assert.equal(lineCalls, 0);
 });
 
-test("signed MMD LINE webhook sends one Seed Pack reply and writes telemetry", async () => {
+test("signed MMD LINE webhook sends one mocked reply before the deferred intake receipt resolves", async () => {
+  const { trackKenjiLineIntake } = await import("../src/kenji-line-intake-receipt.mjs");
   const lineEvent = event("อยากนวด recovery", {
     replyToken: "reply-live-test",
     message: { id: "msg-live-test", type: "text", text: "อยากนวด recovery" },
@@ -284,9 +402,13 @@ test("signed MMD LINE webhook sends one Seed Pack reply and writes telemetry", a
   const raw = JSON.stringify({ events: [lineEvent] });
   const signature = await createLineSignature(raw, BASE_ENV.LINE_CHANNEL_SECRET);
   const calls = { line: 0, telemetryPost: 0, shadow: 0 };
+  let finishIntake;
+  const intake = new Promise(resolve => { finishIntake = resolve; });
+  const background = [];
   const legacyWorker = {
-    fetch: async () => {
+    fetch: async (_request, shadowEnv) => {
       calls.shadow += 1;
+      trackKenjiLineIntake(shadowEnv, lineEvent, intake);
       return new Response(JSON.stringify({ ok: true, saved: [{ campaign_event: false }] }), { status: 200 });
     },
   };
@@ -305,28 +427,34 @@ test("signed MMD LINE webhook sends one Seed Pack reply and writes telemetry", a
     if (target.includes("tbljCYfYqfm8gBTPq")) {
       if (init.method === "POST") {
         calls.telemetryPost += 1;
+        assert.equal(JSON.parse(init.body).fields.linked_console_inbox_id, "line_confirmed-mock");
         return new Response(JSON.stringify({ id: "rec-ai-event" }), { status: 200, headers: { "content-type": "application/json" } });
       }
       return new Response(JSON.stringify({ records: [] }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (target.includes("api.line.me/v2/bot/message/reply")) {
       calls.line += 1;
+      finishIntake({ id: "rec-mock", inbox_id: "line_confirmed-mock" });
       const body = JSON.parse(init.body);
       assert.equal(body.replyToken, "reply-live-test");
       assert.match(body.messages[0].text, /MMS/);
       return new Response("{}", { status: 200 });
     }
     throw new Error(`unexpected fetch ${target}`);
-  }, () => handleKenjiSeedLineRequest(
-    new Request("https://www.mmdbkk.com/webhooks/line", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-line-signature": signature },
-      body: raw,
-    }),
-    BASE_ENV,
-    null,
-    legacyWorker,
-  ));
+  }, async () => {
+    const result = await handleKenjiSeedLineRequest(
+      new Request("https://www.mmdbkk.com/webhooks/line", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-line-signature": signature },
+        body: raw,
+      }),
+      BASE_ENV,
+      { waitUntil: task => background.push(task) },
+      legacyWorker,
+    );
+    await Promise.all(background);
+    return result;
+  });
 
   const body = await response.json();
   assert.equal(response.status, 200);

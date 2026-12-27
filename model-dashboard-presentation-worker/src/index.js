@@ -1,9 +1,13 @@
+import { tartReviewAssetResponse } from './tart-review-asset.js';
 import { MODEL_HISTORY_JS, MODEL_HISTORY_CSS } from "./model-history-presentation.js";
 import { modelOnboardingPhaseAHtml } from "./model-onboarding-phase-a-page.js";
 import { MODEL_LINE_BRIEFS_JS, MODEL_LINE_BRIEFS_CSS } from "./model-line-briefs.js";
 import { MODEL_MEDIA_UPLOAD_JS, MODEL_MEDIA_UPLOAD_CSS } from "./model-media-upload-presentation.js";
 import { modelLiffDigitalBootstrapHtml } from "./model-liff-digital-shell.js";
 import { modelDigitalDashboardHtml } from "./model-digital-dashboard.js";
+import { modelDocsVerificationResponse } from "./model-docs-verification-entry.js";
+import { attachModelAccountRecovery, modelAccountResetResponse } from "./model-account-recovery.js";
+import { attachModelProfileReadiness } from "./model-profile-readiness.js";
 
 const WORKER_NAME = "model-dashboard-presentation-worker";
 const UI_PREFIX = "/sigil/model/dashboard";
@@ -30,6 +34,24 @@ const MODEL_LIFF_IDS = Object.freeze({
 });
 const MODEL_LIFF_ID = MODEL_LIFF_IDS.published;
 const MODEL_LIFF_URL = `https://miniapp.line.me/${MODEL_LIFF_ID}`;
+const PARTNER_LINE_LOGIN_URL = "https://mmdbkk.com/sigil/model/dashboard/partner-login";
+
+// Shared LIFF endpoint: select Partner presentation only, never Partner authority.
+export function isPartnerLinePrimaryRequest(request) {
+  const url = new URL(request.url);
+  if (!["GET", "HEAD"].includes(request.method) || url.origin !== "https://mmdbkk.com" || url.pathname !== UI_PREFIX) return false;
+  const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];
+  return states.length === 1 && states[0].split(/[?#]/, 1)[0] === "/partner-login";
+}
+
+export function partnerLinePrimaryResponse(request) {
+  // Let the SDK consume the primary callback before changing the URL. No Model
+  // exchange, identity inference, token logging or auth-cookie mutation here.
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>SĪGIL Partner · LINE</title></head><body><p id="state" role="status">กำลังรับกลับจาก LINE</p><a href="${PARTNER_LINE_LOGIN_URL}">กลับหน้าเข้าสู่ระบบ</a><script src="${LIFF_SDK_URL}"></script><script>
+Promise.resolve().then(()=>liff.init({liffId:'${MODEL_LIFF_ID}'})).then(()=>location.replace('${PARTNER_LINE_LOGIN_URL}')).catch(()=>{document.getElementById('state').textContent='รับกลับจาก LINE ไม่สำเร็จ กรุณากลับหน้าเข้าสู่ระบบ';});
+</script></body></html>`;
+  return new Response(request.method === "HEAD" ? null : html, {headers:{"Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "Referrer-Policy":"no-referrer", "X-Content-Type-Options":"nosniff", "X-Frame-Options":"DENY", "x-mmd-worker":WORKER_NAME, "x-mmd-model-entry":"partner-liff-primary"}});
+}
 const WISH_STATUS_JS_PATH = `${ASSET_PREFIX}wish-status-v1.js`;
 const WISH_STATUS_CSS_PATH = `${ASSET_PREFIX}wish-status-v1.css`;
 const TELEGRAM_CONNECT_JS_PATH = `${ASSET_PREFIX}telegram-connect-v1.js`;
@@ -46,8 +68,8 @@ const MODEL_PWA_ICON_URL = "https://cdn.prod.website-files.com/68f879d546d2f4e2a
 export function modelPwaManifest() {
   return {
     id: UI_PREFIX,
-    name: "MMD APP",
-    short_name: "MMD APP",
+    name: "MY MODEL",
+    short_name: "MY MODEL",
     description: "MMD Privé onboarding, dashboard, Wish and model-side services",
     lang: "th",
     start_url: `${UI_PREFIX}?launch=pwa`,
@@ -173,7 +195,7 @@ const TELEGRAM_CONNECT_JS = `(() => {
       '<div class="mmd-model-telegram-connect-v1__copy">' +
         '<small>JOB NOTIFICATIONS</small>' +
         '<strong data-mmd-tg-title>กำลังตรวจ Telegram…</strong>' +
-        '<span data-mmd-tg-copy>LINE ยังเป็นบัญชีหลักของ MMD APP</span>' +
+        '<span data-mmd-tg-copy>LINE ยังเป็นบัญชีหลักของ MY MODEL</span>' +
       '</div>' +
       '<div class="mmd-model-telegram-connect-v1__actions">' +
         '<button type="button" data-mmd-tg-connect hidden>เชื่อม Telegram</button>' +
@@ -453,7 +475,13 @@ export function shouldServeLiffPrimaryBootstrap(request) {
   if (!new Set(["GET", "HEAD"]).has(method)) return false;
   const url = new URL(request.url);
   if (!isPresentationUiPath(url.pathname)) return false;
-  if (!hasLineRedirectContext(request)) return false;
+  // A bare Mini App link can carry LINE credentials only in the fragment,
+  // which never reaches the Worker. UA selects presentation, never identity.
+  const bareLineEntry = normalizePath(url.pathname) === UI_PREFIX
+    && !url.search
+    && isLineInAppBrowser(request)
+    && !hasModelSessionCookie(request);
+  if (!hasLineRedirectContext(request) && !bareLineEntry) return false;
   if (hasLiffPrimaryBootstrapCookie(request)) return false;
   return true;
 }
@@ -588,6 +616,7 @@ function safeMiniAppUrlForBootstrap(request) {
   const lang = boundedParam(source, "lang");
   if (lang === "th" || lang === "en" || lang === "zh") params.set("lang", lang);
   if (["verify", "apply"].includes(boundedParam(source, "flow"))) params.set("flow", boundedParam(source, "flow"));
+  if (modelConsoleReturnTo(request)) params.set("return_to", "console");
   if (boundedParam(source, "handoff") === "job-confirmed") params.set("handoff", "job-confirmed");
   const activation = boundedParam(source, "activation");
   if (activation && activation.length <= 4096) params.set("activation", activation);
@@ -614,19 +643,72 @@ function safeMiniAppUrlForBootstrap(request) {
   return miniAppPermanentLink(MODEL_LIFF_IDS[environment], params);
 }
 
-export function liffPrimaryBootstrapHtml(request) {
+// Enable only the generic Model entry. Explicit work/application destinations
+// keep their existing contracts, including contexts remembered during LIFF init.
+export function isModelR5FoldEntry(request, env = {}) {
+  if (env.MODEL_R5_FOLD_ENABLED !== "true") return false;
+  if (!["GET", "HEAD"].includes(request.method.toUpperCase())) return false;
+  const url = new URL(request.url);
+  if (normalizePath(url.pathname).replace(/\/$/, "") !== UI_PREFIX) return false;
+  if (!["", "verify"].includes(boundedParam(url, "flow"))) return false;
+  if (!["", "model_login", "model_verify", "model_dashboard_reverify"].includes(boundedParam(url, "source"))) return false;
+  if (["activation", "intent", "handoff", "brief_id", "briefs", "return_to", "next", "job_id", "session_id", "launch"]
+    .some((name) => Boolean(boundedParam(url, name)))) return false;
+  const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];
+  if (states.length > 1 || states.some((state) => !["", "/"].includes(state.split(/[?#]/, 1)[0]))) return false;
+  return boundedParam(url, "account") === "change"
+    || (!selectedJobReturnTo(request) && !selectedJobSessionId(request));
+}
+
+// Public account-page shell only. Canonical APIs still authenticate each data
+// request; a UI response grants no Model identity, permissions or account data.
+export function isModelR5AccountPage(request, env = {}) {
+  if (env?.MODEL_R5_FOLD_ENABLED !== "true") return false;
+  if (!["GET", "HEAD"].includes(request.method.toUpperCase())) return false;
+  const url = new URL(request.url);
+  if (!["https://mmdbkk.com", "https://www.mmdbkk.com"].includes(url.origin)) return false;
+  if (!/^\/sigil\/model\/dashboard\/(?:jobs|profile|availability|photos|support|more)\/?$/.test(url.pathname)) return false;
+  const params = [...url.searchParams];
+  return params.length === 0 || (params.length === 1 && params[0][0] === "lang"
+    && ["th", "en", "zh"].includes(params[0][1]));
+}
+
+export function liffPrimaryBootstrapHtml(request, env = {}) {
   const environment = resolveLiffEnvironmentFromRequest(request);
-  const jobBoard = resolveJobBoardContextFromRequest(request);
-  return modelLiffDigitalBootstrapHtml({
+  const foldAfterVerify = isModelR5FoldEntry(request, env);
+  const accountChoice = foldAfterVerify && boundedParam(new URL(request.url), "account") === "change";
+  const jobBoard = foldAfterVerify ? null : resolveJobBoardContextFromRequest(request);
+  const html = modelLiffDigitalBootstrapHtml({
     liffId: MODEL_LIFF_IDS[environment],
-    fallback: safeMiniAppUrlForBootstrap(request),
+    fallback: accountChoice
+      ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ flow: "verify", liff_env: environment }))
+      : safeMiniAppUrlForBootstrap(request),
     sdk: LIFF_SDK_URL,
-    returnTo: jobBoard ? "" : selectedJobReturnTo(request),
-    selectedSessionId: jobBoard ? "" : selectedJobSessionId(request),
+    returnTo: foldAfterVerify || jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
+    selectedSessionId: foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
     jobBoard,
     environment,
     mode: "primary",
+    foldAfterVerify,
   });
+  if (!foldAfterVerify) return html;
+  const url = new URL(request.url);
+  const verifyUrl = new URL(UI_PREFIX, url.origin);
+  verifyUrl.searchParams.set("flow", "verify");
+  verifyUrl.searchParams.set("source", "model_verify");
+  if (environment !== "published") verifyUrl.searchParams.set("liff_env", environment);
+  return attachModelAccountRecovery(html, {
+    enabled: true,
+    verifyUrl: verifyUrl.href,
+    resetUrl: new URL(UI_PREFIX, url.origin).href,
+    chooseAccount: accountChoice,
+  });
+}
+
+// Navigation hint only; exchange/profile still decide Model access.
+function modelConsoleReturnTo(request) {
+  return boundedParam(new URL(request.url), "return_to") === "console"
+    ? "/sigil/model/console" : "";
 }
 
 export function liffPwaBootstrapHtml(request) {
@@ -644,7 +726,7 @@ export function liffPwaBootstrapHtml(request) {
   });
 }
 
-function liffPrimaryBootstrapResponse(request) {
+function liffPrimaryBootstrapResponse(request, env) {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -662,7 +744,7 @@ function liffPrimaryBootstrapResponse(request) {
   if (selectedSession) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_SESSION_COOKIE}=${encodeURIComponent(selectedSession)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : liffPrimaryBootstrapHtml(request), {
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : liffPrimaryBootstrapHtml(request, env), {
     status: 200,
     headers,
   });
@@ -683,7 +765,7 @@ function liffPwaBootstrapResponse(request) {
   });
 }
 
-function modelOnboardingPhaseAResponse(request) {
+function modelOnboardingPhaseAResponse(request, { primaryCallback = false } = {}) {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -696,8 +778,14 @@ function modelOnboardingPhaseAResponse(request) {
     headers.set("allow", "GET, HEAD");
     return new Response(null, { status: 405, headers });
   }
+  if (primaryCallback && request.method === "GET") {
+    headers.set("set-cookie", `${LIFF_PRIMARY_BOOTSTRAP_COOKIE}=1; Path=${UI_PREFIX}; Max-Age=120; Secure; SameSite=Lax`);
+  }
   const briefId = boundedParam(new URL(request.url), "brief_id");
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : modelOnboardingPhaseAHtml(resolveLiffEnvironmentFromRequest(request), briefId), { status: 200, headers });
+  const jobBoard = resolveJobBoardContextFromRequest(request);
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : modelOnboardingPhaseAHtml(
+    resolveLiffEnvironmentFromRequest(request), briefId, jobBoard?.job_id || "", { primaryCallback }
+  ), { status: 200, headers });
 }
 
 function modelLineBriefsPageResponse(request) {
@@ -707,7 +795,7 @@ function modelLineBriefsPageResponse(request) {
     "x-mmd-model-entry": "line-briefs-v1", "x-robots-tag": "noindex, nofollow",
   });
   if (!["GET", "HEAD"].includes(request.method.toUpperCase())) return new Response(null, { status: 405, headers });
-  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>MMD APP · Model briefs</title><link rel="stylesheet" href="${MODEL_LINE_BRIEFS_CSS_PATH}"></head><body style="background:#090909;margin:0"><script src="${MODEL_LINE_BRIEFS_JS_PATH}" defer></script></body></html>`;
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>MY MODEL · Model briefs</title><link rel="stylesheet" href="${MODEL_LINE_BRIEFS_CSS_PATH}"></head><body style="background:#090909;margin:0"><script src="${MODEL_LINE_BRIEFS_JS_PATH}" defer></script></body></html>`;
   return new Response(method === "HEAD" ? null : html, { status: 200, headers });
 }
 
@@ -746,6 +834,7 @@ export function modelMiniAppHandoffUrl(request) {
   if (lang === "th" || lang === "en" || lang === "zh") params.set("lang", lang);
 
   if (["verify", "apply"].includes(source.searchParams.get("flow"))) params.set("flow", source.searchParams.get("flow"));
+  if (modelConsoleReturnTo(request)) params.set("return_to", "console");
   if (source.searchParams.get("handoff") === "job-confirmed") {
     params.set("handoff", "job-confirmed");
   }
@@ -827,13 +916,13 @@ function selectedJobExternalHandoffHtml(request) {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#080907">
-<title>MMD APP · เปิดงานใน LINE</title>
+<title>MY MODEL · เปิดงานใน LINE</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#080907}body{font-family:"LINE Seed Sans TH","Noto Sans Thai",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#f5efe5}.wrap{min-height:100dvh;display:grid;place-items:center;padding:24px}.card{width:min(100%,440px);border:1px solid rgba(223,185,102,.28);border-radius:24px;background:linear-gradient(180deg,#15140f,#0e0e0c);padding:24px;box-shadow:0 28px 80px #0008}.k{margin:0 0 10px;color:#d8bb7f;font-size:10px;font-weight:900;letter-spacing:.14em}.card h1{margin:0;font-size:30px;line-height:1.12;color:#fff4d6}.card p{margin:12px 0 0;color:#aaa69c;font-size:13px;line-height:1.7}.btn{display:flex;align-items:center;justify-content:center;min-height:52px;margin-top:22px;border-radius:14px;background:#d8bb7f;color:#17130c;text-decoration:none;font-size:13px;font-weight:900}.note{display:block;margin-top:11px;color:#77736b;font-size:10px;line-height:1.5;text-align:center}
 </style>
 </head>
 <body><main class="wrap" data-mmd-selected-job-external-handoff="v1"><section class="card">
-<p class="k">MMD APP · SELECTED JOB</p>
+<p class="k">MY MODEL · SELECTED JOB</p>
 <h1>เปิดงานนี้ใน LINE</h1>
 <p>ลิงก์นี้เปิดมาจาก Telegram หรือเบราว์เซอร์ภายนอกครับ<br>กดปุ่มด้านล่างเพื่อเปิดงานนี้ใน LINE แล้วระบบจะพากลับมาที่งานนี้ให้เลย</p>
 <a class="btn" href="${href}">เปิดงานนี้ใน LINE →</a>
@@ -894,7 +983,7 @@ export function authenticatedJobBoardResumeHtml(request) {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#080907">
-<title>MMD APP · Opening job</title>
+<title>MY MODEL · Opening job</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#080907}body{font-family:"LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif;color:#f6f0e7}.mjb-resume{min-height:100dvh;display:grid;place-items:center;padding:20px}.mjb-resume__card{width:min(100%,440px);padding:24px;border:1px solid rgba(223,185,102,.25);border-radius:22px;background:#11110e}.mjb-resume__k{margin:0 0 10px;color:#d8bb7f;font-size:9px;font-weight:900;letter-spacing:.14em}.mjb-resume h1{margin:0;font-size:28px;line-height:1.08}.mjb-resume p{margin:12px 0 0;color:#aaa69c;font-size:13px;line-height:1.65}.mjb-resume a{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:18px;border-radius:14px;background:#d8bb7f;color:#17130c;text-decoration:none;font-size:12px;font-weight:900}
 </style>
@@ -902,7 +991,7 @@ export function authenticatedJobBoardResumeHtml(request) {
 <body>
 <main class="mjb-resume" data-mmd-authenticated-job-board-resume="v1">
   <section class="mjb-resume__card" aria-live="polite">
-    <p class="mjb-resume__k">MMD APP · JOB BOARD</p>
+    <p class="mjb-resume__k">MY MODEL · JOB BOARD</p>
     <h1>กำลังเปิดงานนี้</h1>
     <p id="mjb-resume-state">พบ Model session แล้ว · กำลังยืนยันลิงก์งานเดิม</p>
     <a id="mjb-resume-retry" href=${fallbackJson} hidden>ยืนยันผ่าน LINE อีกครั้ง</a>
@@ -1021,7 +1110,7 @@ function injectModelPwaShell(html) {
     `<meta name="mobile-web-app-capable" content="yes" data-mmd-model-pwa="v1">` +
     `<meta name="apple-mobile-web-app-capable" content="yes" data-mmd-model-pwa="v1">` +
     `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" data-mmd-model-pwa="v1">` +
-    `<meta name="apple-mobile-web-app-title" content="MMD APP" data-mmd-model-pwa="v1">` +
+    `<meta name="apple-mobile-web-app-title" content="MY MODEL" data-mmd-model-pwa="v1">` +
     `<link rel="apple-touch-icon" href="${MODEL_PWA_ICON_URL}" data-mmd-model-pwa="v1">`;
   return output.replace(/<\/head\s*>/i, `${pwa}</head>`);
 }
@@ -1138,7 +1227,7 @@ async function fetchUpstream(request, upstreamUrl, { runtime = false } = {}) {
   return globalThis.fetch(new Request(upstreamUrl, init));
 }
 
-function digitalDashboardResponse(request) {
+function digitalDashboardResponse(request, protectProfile = false) {
   const method = request.method.toUpperCase();
   if (!new Set(["GET", "HEAD"]).has(method)) {
     return new Response("Method Not Allowed", {
@@ -1151,7 +1240,7 @@ function digitalDashboardResponse(request) {
     mediaJsPath: MODEL_MEDIA_UPLOAD_JS_PATH,
     miniAppUrl: MODEL_LIFF_URL,
   });
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : html, {
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : protectProfile ? attachModelProfileReadiness(html) : html, {
     status: 200,
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -1193,6 +1282,48 @@ async function proxyPage(request) {
   return new Response(html, { status: upstream.status, statusText: upstream.statusText, headers });
 }
 
+export function shouldServeWebflowDashboard(request) {
+  const url = new URL(request.url);
+  if (normalizePath(url.pathname).replace(/\/$/, "") !== UI_PREFIX) return false;
+  // The Webflow page owns the normal home and its embedded LIFF lifecycle.
+  // Keep explicit application, selected-job and job-board entry contracts.
+  if (isPwaLaunchRequest(request)) return false;
+  const flow = boundedParam(url, "flow");
+  if (flow && flow !== "verify") return false;
+  // Consume the first verify callback before displaying the Webflow home.
+  if (flow === "verify" && shouldServeLiffPrimaryBootstrap(request)) return false;
+  if (["activation", "intent", "handoff", "brief_id", "briefs", "return_to"]
+    .some((name) => Boolean(boundedParam(url, name)))) return false;
+  return !selectedJobReturnTo(request) && !selectedJobSessionId(request);
+}
+
+async function proxyWebflowDashboard(request) {
+  return proxyWebflowModelDocument(request, UI_PREFIX, "model-dashboard");
+}
+
+async function proxyWebflowModelDocument(request, pagePath, pageName) {
+  const method = request.method.toUpperCase();
+  if (!["GET", "HEAD"].includes(method)) {
+    return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store" } });
+  }
+  // Fetch only public presentation: never send the browser's callback query,
+  // cookies or Authorization to Webflow. The embedded LIFF sees the original
+  // same-origin browser URL and exchanges identity with /v1/model/* itself.
+  let upstream;
+  try {
+    upstream = await fetchUpstream(request, new URL(pagePath, WISH_PRESENTATION_ORIGIN));
+  } catch (_) {
+    return unavailable();
+  }
+  const headers = modelWishResponseHeaders(upstream.headers);
+  headers.set("x-mmd-ui-source", pageName === "model-dashboard" ? "webflow-dashboard-proxy" : "webflow-model-entry-proxy");
+  headers.set("x-mmd-page", pageName);
+  headers.set("x-mmd-page-source", `${WISH_PRESENTATION_ORIGIN}${pagePath}`);
+  return new Response(method === "HEAD" ? null : upstream.body, {
+    status: upstream.status, statusText: upstream.statusText, headers,
+  });
+}
+
 async function proxyModelWishPage(request) {
   const method = request.method.toUpperCase();
   if (!new Set(["GET", "HEAD"]).has(method)) {
@@ -1212,7 +1343,7 @@ async function proxyModelWishPage(request) {
   try {
     upstream = await fetchUpstream(request, modelWishPresentationUrl(request));
   } catch (_) {
-    return new Response("MMD APP Wish is temporarily unavailable.", {
+    return new Response("MY MODEL Wish is temporarily unavailable.", {
       status: 502,
       headers: {
         "content-type": "text/plain; charset=utf-8",
@@ -1381,7 +1512,7 @@ function modelPwaManifestResponse(method = "GET") {
 }
 
 function unavailable() {
-  return new Response("MMD APP Dashboard is temporarily unavailable.", {
+  return new Response("MY MODEL Dashboard is temporarily unavailable.", {
     status: 502,
     headers: {
       "content-type": "text/plain; charset=utf-8",
@@ -1394,8 +1525,23 @@ function unavailable() {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
+    const tart = await tartReviewAssetResponse(request, env);
+    if (tart) return tart;
+    const docsVerification = modelDocsVerificationResponse(request);
+    if (docsVerification) return docsVerification;
     const path = normalizePath(new URL(request.url).pathname);
+    if (env?.MODEL_R5_FOLD_ENABLED === "true" && request.method.toUpperCase() === "POST"
+      && [UI_PREFIX, `${UI_PREFIX}/`].includes(new URL(request.url).pathname)) {
+      const url = new URL(request.url);
+      return modelAccountResetResponse(request, { enabled: true, origin: url.origin, path: url.pathname });
+    }
+    if (isPartnerLinePrimaryRequest(request)) return partnerLinePrimaryResponse(request);
+    // Exact public documents only. Preserve browser host/query; strip credentials
+    // from the presentation fetch just as for the canonical dashboard.
+    if (path === "/sigil/model/login" || path === "/sigil/confirm/job-model") {
+      return proxyWebflowModelDocument(request, path, path.endsWith("login") ? "model-login" : "model-confirmation");
+    }
     if (isModelWishPath(path)) return proxyModelWishPage(request);
     if (isModelPwaManifestPath(path)) return modelPwaManifestResponse(request.method);
     if (isWishStatusAssetPath(path)) return wishStatusAssetResponse(path, request.method);
@@ -1405,14 +1551,34 @@ export default {
     if (isModelMediaUploadAssetPath(path)) return modelMediaUploadAssetResponse(path, request.method);
     if (isPresentationAssetPath(path) || isPresentationRootRuntimePath(path)) return proxyRuntime(request);
     if (isPresentationUiPath(path)) {
-      if (isModelOnboardingPhaseARequest(request)) {
-        if (!hasLineRedirectContext(request) && !hasLiffPrimaryBootstrapCookie(request) && !hasModelSessionCookie(request)) return miniAppHandoff(request);
-        return modelOnboardingPhaseAResponse(request);
+      if (isModelR5FoldEntry(request, env)) {
+        // Let the SDK consume the primary callback before exchanging identity.
+        // Cookie presence and LINE user-agent are navigation hints, never proof.
+        if (boundedParam(new URL(request.url), "account") === "change"
+          || hasLineRedirectContext(request) || isLineInAppBrowser(request) || hasLiffPrimaryBootstrapCookie(request)) {
+          return liffPrimaryBootstrapResponse(request, env);
+        }
+        const handoff = miniAppHandoff(request);
+        handoff.headers.set("location", safeMiniAppUrlForBootstrap(request));
+        return handoff;
       }
-      if (shouldServeLiffPrimaryBootstrap(request)) return liffPrimaryBootstrapResponse(request);
+      if (shouldServeWebflowDashboard(request)) return proxyWebflowDashboard(request);
+      if (isModelOnboardingPhaseARequest(request)) {
+        if (!["GET", "HEAD"].includes(request.method)) return modelOnboardingPhaseAResponse(request);
+        const hasBootstrap = hasLiffPrimaryBootstrapCookie(request);
+        const isCallback = hasLineRedirectContext(request);
+        if (!isCallback && !hasBootstrap && !hasModelSessionCookie(request)) return miniAppHandoff(request);
+        const params = new URL(request.url).searchParams;
+        const primaryCallback = params.has("liff.state") || params.has("liff_state");
+        return modelOnboardingPhaseAResponse(request, { primaryCallback });
+      }
+      if (shouldServeLiffPrimaryBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
       if (shouldServePwaLiffBootstrap(request)) return liffPwaBootstrapResponse(request);
+      if (modelConsoleReturnTo(request) && hasLiffPrimaryBootstrapCookie(request)) return liffPrimaryBootstrapResponse(request, env);
+      if (resolveJobBoardContextFromRequest(request)?.source === "job_application_line") return liffPrimaryBootstrapResponse(request, env);
       if (resolveJobBoardContextFromRequest(request) && hasModelSessionCookie(request)) return authenticatedJobBoardResumeResponse(request);
-      if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request);
+      if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
+      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request, true);
       if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);
       const briefId = boundedParam(new URL(request.url), "brief_id");
       if ((path === `${UI_PREFIX}/briefs` || boundedParam(new URL(request.url), "briefs") === "1" || /^brf_[a-zA-Z0-9-]{10,70}$/.test(briefId)) && !isPwaLaunchRequest(request)) return modelLineBriefsPageResponse(request);
@@ -1425,3 +1591,4 @@ export default {
     });
   },
 };
+

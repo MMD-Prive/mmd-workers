@@ -1,18 +1,17 @@
+import { SESSION_COOKIE, readCookie, sessionMatchesTherapist, verifySessionToken } from "./therapist-auth-runtime.mjs";
+import { TELEGRAM_ID_FIELD, therapistTelegramRequired } from "./therapist-telegram-oidc.mjs";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const INTERNAL_HOST = "mms.internal";
 const SELF_ACCESS_PATH = "/male-massage/therapists/api/app/access";
+const SELF_AVAILABILITY_PATH = "/male-massage/therapists/api/app/availability";
 const ADMIN_ACCESS_RE = /^\/internal\/mms\/admin\/therapists\/([A-Za-z0-9_-]{4,80})\/my-mms-access$/;
 const ADMIN_THERAPIST_RE = /^\/internal\/mms\/admin\/therapists\/([A-Za-z0-9_-]{4,80})$/;
 const APP_ROUTE = "/male-massage/therapists/app";
-const SESSION_COOKIE = "__Secure-mms_therapist_session";
-const SESSION_ROLE = "mms_therapist";
-const SESSION_VERSION = 1;
-const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const MY_MMS_VALUES = new Set(["Locked", "Approved", "Revoked"]);
 
 export function isMyMmsAccessRequest(pathname = "") {
   const path = normalizePath(pathname);
-  return path === SELF_ACCESS_PATH || ADMIN_ACCESS_RE.test(path) || ADMIN_THERAPIST_RE.test(path);
+  return path === SELF_ACCESS_PATH || path === SELF_AVAILABILITY_PATH || ADMIN_ACCESS_RE.test(path) || ADMIN_THERAPIST_RE.test(path);
 }
 
 export async function maybeHandleMyMmsAccess(request, env = {}) {
@@ -20,6 +19,20 @@ export async function maybeHandleMyMmsAccess(request, env = {}) {
   const path = normalizePath(url.pathname);
 
   try {
+    if (path === SELF_AVAILABILITY_PATH) {
+      if (request.method === "OPTIONS") {
+        requireTrustedOrigin(request, env);
+        return new Response(null, { status: 204, headers: responseHeaders(request, env) });
+      }
+      if (request.method !== "PUT") return methodNotAllowed(request, env);
+      requireTrustedOrigin(request, env);
+      const therapist = await requireMyMmsApprovedTherapist(request, env);
+      const body = await readJson(request);
+      if (!body || Array.isArray(body) || Object.keys(body).some((key) => key !== "availability_status")) throw accessError(400, "AVAILABILITY_BODY_INVALID");
+      if (!["Available", "Unavailable", "Paused"].includes(body.availability_status)) throw accessError(400, "AVAILABILITY_STATUS_INVALID");
+      const updated = await updateTherapist(env, therapist.id, { "Availability Status": body.availability_status });
+      return json({ ok: true, data: safeAccessProjection(updated) }, 200, request, env);
+    }
     if (path === SELF_ACCESS_PATH) {
       if (request.method === "OPTIONS") {
         requireTrustedOrigin(request, env);
@@ -137,10 +150,11 @@ async function requireCurrentTherapist(request, env) {
   requireRuntimeConfig(env);
   const cookie = readCookie(request.headers.get("Cookie") || "", SESSION_COOKIE);
   if (!cookie) throw accessError(401, "THERAPIST_SESSION_REQUIRED");
-  const session = await verifySessionToken(cookie, env);
+  const session = await verifySessionToken(cookie, env, accessError);
   const record = await findUniqueTherapist(env, session.therapist_id);
   if (!record) throw accessError(401, "THERAPIST_SESSION_INVALID");
   assertTherapistCanAuthenticate(record);
+  if (!await sessionMatchesTherapist(session, record, env)) throw accessError(401, "THERAPIST_SESSION_INVALID");
   return record;
 }
 
@@ -162,6 +176,10 @@ function safeAccessProjection(record) {
     can_open: access === "Approved",
     app_route: access === "Approved" ? APP_ROUTE : null,
     approved_at: access === "Approved" ? clean(fields["MY MMS Approved At"], 80) || null : null,
+    display_name: clean(fields["Display Name"], 120) || null,
+    availability_status: clean(fields["Availability Status"], 40) || "Unavailable",
+    matching_enabled: fields["Matching Enabled"] === true,
+    verified_skills: Array.isArray(fields["Verified Skills"]) ? fields["Verified Skills"].filter((item) => typeof item === "string").slice(0, 20) : [],
   };
 }
 
@@ -223,7 +241,9 @@ async function findUniqueTherapist(env, therapistId) {
   for (const field of [
     "Therapist ID", "Display Name", "Status", "Therapist Auth Status", "LINE Subject Hash",
     "MY MMS Access", "MY MMS Approved At", "MY MMS Approved By", "MY MMS Review Note",
+    "Availability Status", "Matching Enabled", "Verified Skills",
   ]) url.searchParams.append("fields[]", field);
+  if (therapistTelegramRequired(env)) url.searchParams.append("fields[]", TELEGRAM_ID_FIELD);
   const data = await airtableFetch(url, { method: "GET" }, env);
   const records = Array.isArray(data.records) ? data.records : [];
   if (records.length > 1) throw accessError(503, "THERAPIST_IDENTITY_CONFLICT");
@@ -284,25 +304,6 @@ function requireTrustedOrigin(request, env) {
   if (!origin || !allowed.has(origin)) throw accessError(403, "ORIGIN_NOT_ALLOWED");
 }
 
-async function verifySessionToken(token, env) {
-  const parts = String(token || "").split(".");
-  if (parts.length !== 3 || parts[0] !== "v1") throw accessError(401, "THERAPIST_SESSION_INVALID");
-  const [, encoded, signature] = parts;
-  if (!/^[A-Za-z0-9_-]+$/.test(encoded) || !/^[a-f0-9]{64}$/.test(signature)) throw accessError(401, "THERAPIST_SESSION_INVALID");
-  const expected = await hmacHex(sessionSecret(env), `mms-therapist-session-v1.${encoded}`);
-  if (!constantTimeEqual(signature, expected)) throw accessError(401, "THERAPIST_SESSION_INVALID");
-  let payload;
-  try { payload = JSON.parse(base64UrlDecodeText(encoded)); }
-  catch { throw accessError(401, "THERAPIST_SESSION_INVALID"); }
-  const now = Math.floor(Date.now() / 1000);
-  const therapistId = clean(payload?.therapist_id, 80);
-  if (payload?.v !== SESSION_VERSION || payload?.role !== SESSION_ROLE) throw accessError(401, "THERAPIST_SESSION_INVALID");
-  if (!/^[A-Za-z0-9_-]{4,80}$/.test(therapistId)) throw accessError(401, "THERAPIST_SESSION_INVALID");
-  if (!Number.isFinite(payload?.iat) || !Number.isFinite(payload?.exp)) throw accessError(401, "THERAPIST_SESSION_INVALID");
-  if (payload.exp <= now || payload.iat > now + 300 || payload.exp - payload.iat > SESSION_TTL_SECONDS) throw accessError(401, "THERAPIST_SESSION_INVALID");
-  return { therapist_id: therapistId, role: SESSION_ROLE };
-}
-
 function sessionSecret(env) {
   const secret = String(env.MMS_THERAPIST_SESSION_SECRET || "");
   if (secret.length < 32) throw accessError(503, "MY_MMS_ACCESS_NOT_CONFIGURED");
@@ -323,15 +324,6 @@ async function readJson(request) {
   }
 }
 
-function readCookie(header, name) {
-  for (const part of String(header || "").split(";")) {
-    const index = part.indexOf("=");
-    if (index < 0) continue;
-    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
-  }
-  return "";
-}
-
 function responseHeaders(request, env) {
   const headers = {
     "Cache-Control": "no-store, max-age=0",
@@ -345,7 +337,7 @@ function responseHeaders(request, env) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Credentials"] = "true";
     headers["Access-Control-Allow-Headers"] = "Content-Type";
-    headers["Access-Control-Allow-Methods"] = "GET,OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET,PUT,OPTIONS";
     headers.Vary = "Origin";
   }
   return headers;
@@ -371,27 +363,6 @@ function normalizePath(pathname = "") {
 function clean(value, max = 500) {
   if (value === undefined || value === null) return "";
   return String(value).trim().slice(0, max);
-}
-
-async function hmacHex(secret, value) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(secret)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(String(value))));
-  return Array.from(signature, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function base64UrlDecodeText(value) {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
-  const binary = atob(padded);
-  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
-}
-
-function constantTimeEqual(a, b) {
-  const left = String(a || "");
-  const right = String(b || "");
-  if (left.length !== right.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < left.length; i += 1) mismatch |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  return mismatch === 0;
 }
 
 class MyMmsAccessError extends Error {

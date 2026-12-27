@@ -9,7 +9,9 @@
   window.__mmdDirectPrivateFirstJobGateV1 = true;
 
   const nativeFetch = window.fetch.bind(window);
-  const STATUS = "/v1/model/direct-job-gate/status";
+  // MY MODEL creates a host-only session on the canonical apex API.
+  // Webflow redirects the confirmation view to www; keep cookie reads on apex.
+  const STATUS = "https://mmdbkk.com/v1/model/direct-job-gate/status";
   const DETAILS = "/v1/confirm/details";
   const LIFF = "https://miniapp.line.me/2010864854-N34SgCqq/";
   const STATUS_TIMEOUT_MS = 15000;
@@ -23,6 +25,8 @@
     return raw.startsWith("en") ? "en" : raw.startsWith("zh") ? "zh" : "th";
   };
 
+  // MY MODEL accepts a return_to with exactly one query key (t). Language travels
+  // on the LIFF URL itself, so it must not be appended here.
   function modelReturnTo(token) {
     return "/sigil/confirm/job-model?t=" + encodeURIComponent(token);
   }
@@ -56,12 +60,25 @@
   // bounced here within the window, a second automatic redirect would loop, so
   // show a visible screen with a manual button and an owner reference instead.
   function enterLiff(token, code) {
+    // Desktop LINE shows a QR wall; retain an explicit user-gesture handoff.
+    if (!/Android|iPhone|iPad|iPod/i.test(String(navigator.userAgent || ""))) {
+      renderBlocked("เปิด MY MODEL ผ่าน LINE บนมือถือเพื่อยืนยันตัวตน แล้วระบบจะพากลับมาดูรายละเอียดงานนี้ก่อนยืนยันรับงาน", code || "model_session_required", liffUrl(token));
+      return false;
+    }
     if (insideLiff() || recentReentry()) {
-      renderBlocked("ยังยืนยันตัวตนใน LINE ไม่สำเร็จ กรุณากดปุ่มด้านล่างเพื่อเปิดงานใน MMD APP อีกครั้ง", code || "model_session_reentry_loop", liffUrl(token));
+      renderBlocked("ยังยืนยันตัวตนใน LINE ไม่สำเร็จ กรุณากดปุ่มด้านล่างเพื่อเปิดงานใน MY MODEL อีกครั้ง", code || "model_session_reentry_loop", liffUrl(token));
       return false;
     }
     markReentry();
-    location.replace(liffUrl(token));
+    // Some LINE in-app browsers keep this document open when scripted Mini App
+    // navigation is blocked. Render a user-gesture fallback before navigating;
+    // leaving the page must not be the only way out of the loading state.
+    renderBlocked("กรุณาเปิดงานใน MY MODEL เพื่อยืนยันตัวตน หาก LINE ไม่เปิดอัตโนมัติ ให้กดปุ่มด้านล่าง", code || "model_session_required", liffUrl(token));
+    try {
+      location.replace(liffUrl(token));
+    } catch (_) {
+      // Keep the manual link and the identity gate visible; never release details.
+    }
     return true;
   }
 
@@ -130,9 +147,9 @@
     card.className = "mmd-dfjg__card";
     const kicker = document.createElement("p");
     kicker.className = "mmd-dfjg__k";
-    kicker.textContent = "MMD APP";
+    kicker.textContent = "MY MODEL";
     const title = document.createElement("h1");
-    title.textContent = "ยังเปิดรายละเอียดงานไม่ได้";
+    title.textContent = "ยืนยันตัวตนเพื่อดูงาน";
     const text = document.createElement("p");
     text.textContent = message || "ระบบยังตรวจสิทธิ์ของงานนี้ไม่ครบ กรุณาเปิดลิงก์ผ่าน LINE อีกครั้ง";
     card.append(kicker, title, text);
@@ -140,7 +157,8 @@
       const button = document.createElement("a");
       button.className = "mmd-dfjg__btn";
       button.href = actionUrl;
-      button.textContent = "เปิดใน MMD APP (LINE)";
+      button.referrerPolicy = "no-referrer";
+      button.textContent = "เปิดใน MY MODEL (LINE)";
       card.appendChild(button);
     }
     const retry = document.createElement("a");
@@ -203,6 +221,7 @@
       renderBlocked("ระบบยังตรวจ First Direct Job Gate ไม่ครบ กรุณาเปิดงานผ่าน LINE อีกครั้ง", clean(body.error) || `http_${response.status}`);
       throw new Error(clean(body.error) || "direct_job_gate_unavailable");
     }
+    if (typeof CustomEvent === "function" && window.dispatchEvent) window.dispatchEvent(new CustomEvent("mmd:model-job-brand", { detail:body }));
     if (body.applies !== true || body.required !== true) return true;
     renderGate(body, token);
     return false;
@@ -237,6 +256,8 @@
     const allowed = await preflight;
     if (allowed) return nativeFetch(input, init);
 
-    return new Promise(() => {});
+    // The rules screen remains visible, but the confirmation runtime must be
+    // allowed to leave its loading state while the model reads the rules.
+    throw new Error("job_day_rules_required");
   };
 })();

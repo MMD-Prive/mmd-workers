@@ -1,27 +1,87 @@
 const AIRTABLE_API = "https://api.airtable.com/v0";
+import { readTravelSession } from '../../shared/model-travel-store.mjs';
+import { assertTravelCustomer, cancelTravelSubmission, commitTravelSubmission, meetingBinding, prepareTravelSubmission, projectTravel, readBoundedTravelBody, resolveTravelEta, saveMeetingDetails, travelJson, travelPhotoResponse, uploadTravelPhoto } from '../../shared/model-travel-store.mjs';
+import { travelClock, travelEtaFromEvents } from '../../shared/model-travel-eta.mjs';
+import { customerSessionLifecycle as lifecycleOf } from '../../shared/model-travel-lifecycle.mjs';
+import { writeOwnedCustomerAftercare } from '../../events-worker/src/customer-aftercare-v2.js';
+import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, sigilCompletion, submitSigilAftercare } from '../../shared/sigil-aftercare.mjs';
+import { sigilAftercarePage } from '../../shared/sigil-aftercare-page.mjs';
 const DEFAULT_SESSIONS_TABLE = "Sessions";
-const DEFAULT_JOBS_TABLE = "Jobs";
 const SESSION_PATH = "/api/member/app/session/";
 const TERMINAL = new Set(["completed", "cancelled", "canceled"]);
-const ETA_EVENT = "eta_update";
-const ETA_MAX_MINUTES = 240;
-const MAX_EVENTS_JSON_LENGTH = 64_000;
-const DISPLAYABLE = new Set([
-  "pending_confirmation", "confirmed", "preparing", "en_route", "nearby",
-  "arrived", "met_customer", "final_payment_pending", "final_payment_confirmed",
-  "work_started", "in_progress", "work_finished", "separated", "completed", "cancelled",
-]);
 
 export function isMemberAppSessionPath(input) {
   const url = input instanceof URL ? input : new URL(String(input));
   const path = normalizePath(url.pathname);
   return path === `${SESSION_PATH}current`
     || path === `${SESSION_PATH}context`
+    || path === `${SESSION_PATH}travel`
+    || path === `${SESSION_PATH}travel/photo`
     || path === `${SESSION_PATH}ack`;
 }
 
 export async function handleMemberAppSessionApi(request, env = {}, readSession) {
-  const path = normalizePath(new URL(request.url).pathname);
+  const url = new URL(request.url);
+  const path = normalizePath(url.pathname);
+  if (path === `${SESSION_PATH}current` && url.searchParams.get('view') === 'sigil-aftercare') {
+    return handleOwnedSigilAftercare(request, env, readSession);
+  }
+  if (path === `${SESSION_PATH}travel` || path === `${SESSION_PATH}travel/photo`) {
+    try {
+      const method = request.method, url = new URL(request.url);
+      if (!['GET', 'POST', 'PUT'].includes(method) || (path.endsWith('/photo') && method !== 'GET')) return travelJson({ ok: false, error: 'method_not_allowed' }, 405);
+      let identity = await readSession(request, env);
+      const authorization=request.headers.get('authorization');
+      let signedId=null;
+      if(authorization){
+        if(!/^Bearer [^\s]{1,12000}$/.test(authorization))return travelJson({ok:false,error:'confirmation_token_invalid'},401);
+        if(!env.PAYMENTS_WORKER?.fetch)return travelJson({ok:false,error:'confirmation_verifier_unavailable'},503);
+        const verified=await env.PAYMENTS_WORKER.fetch(new Request(new URL('/v1/confirm/details',request.url),{method:'POST',headers:{'content-type':'application/json',origin:url.origin},body:JSON.stringify({t:authorization.slice(7),expected_role:'customer'}),signal:AbortSignal.timeout(10000)}));
+        const subject=await verified.json().catch(()=>null);
+        if(!verified.ok||subject?.ok!==true||subject.role!=='customer'||!subject.session_id)return travelJson({ok:false,error:'confirmation_token_invalid'},401);
+        signedId=subject.session_id;
+      }
+      if (!signedId&&!identity?.lineUserId) return travelJson({ ok: false, error: 'member_session_required' }, 401);
+      if (method !== 'GET' && identity?.readGraceOnly === true) return travelJson({ok:false,error:'member_session_refresh_required'},401);
+      if (method !== 'GET' && (request.headers.get('origin') !== url.origin || request.headers.get('sec-fetch-site') === 'cross-site')) return travelJson({ ok: false, error: 'origin_not_allowed' }, 403);
+      let body = null;
+      if (method === 'POST') {
+        try { body = JSON.parse(new TextDecoder().decode(await readBoundedTravelBody(request, 8192))); }
+        catch (error) { return travelJson({ok:false,error:error.code || 'invalid_json'}, error.status || 400); }
+      }
+      const params = url.searchParams, id = body?.session_id || params.get('session_id');
+      const selectors = ['client_id', 'member_id', 'line_user_id', 'model_id', 'model_record_id', 'sender_role', 'sender_id', 'role'];
+      if (selectors.some(key => params.has(key) || Object.hasOwn(body || {}, key)) || params.getAll('session_id').length > 1
+        || (body?.session_id && params.has('session_id') && body.session_id !== params.get('session_id'))
+        || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(id || '')) return travelJson({ ok: false, error: 'invalid_session_selector' }, 400);
+      if(signedId&&signedId!==id)return travelJson({ok:false,error:'confirmation_session_mismatch'},403);
+      const record = signedId?await readTravelSession(env,id):await findOwnedSessionById(env, identity, id);
+      if (!record) return travelJson({ ok: false, error: 'session_not_found' }, 404);
+      if(signedId){
+        if(identity?.lineUserId)assertTravelCustomer(record,identity);
+        else identity={lineUserId:record.fields.line_user_id,memberId:Array.isArray(record.fields.member_id)?record.fields.member_id[0]:record.fields.member_id};
+      }
+      assertTravelCustomer(record, identity);
+      if (path.endsWith('/photo')) return await travelPhotoResponse(env, record, params.get('media_id'));
+      if (method === 'GET') {
+        const data = await projectTravel(env, record, 'customer');
+        if (identity.readGraceOnly === true) {data.can_send = false;data.can_edit_meeting=false;}
+        return travelJson(data);
+      }
+      if (method === 'PUT') {
+        if (params.getAll('index').length !== 1 || !/^[0-2]$/.test(params.get('index') || '')) return travelJson({ok:false,error:'travel_photo_invalid'},400);
+        return travelJson(await uploadTravelPhoto(env, record, identity, params.get('id'), Number(params.get('index')), request, Date.now(), 'customer'));
+      }
+      if (body?.action === 'prepare') return travelJson(await prepareTravelSubmission(env, record, identity, body, Date.now(), 'customer'));
+      if (body?.action === 'save_meeting_details') {
+        if(body.context_binding!==await meetingBinding(env,record))return travelJson({ok:false,error:'travel_binding_changed'},409);
+        return travelJson(await saveMeetingDetails(env,record,identity,body.details));
+      }
+      if (body?.action === 'commit') return travelJson(await commitTravelSubmission(env, record, identity, body.id, Date.now(), 'customer'));
+      if (body?.action === 'cancel') return travelJson(await cancelTravelSubmission(env, record, identity, body.id, Date.now(), 'customer'));
+      return travelJson({ok:false,error:'travel_action_invalid'},400);
+    } catch (error) { return travelJson({ ok: false, error: error.code || 'travel_unavailable' }, error.status || 503); }
+  }
   const allowed = path === `${SESSION_PATH}ack` ? "POST" : "GET";
   if (request.method !== allowed) return jsonError(405, "METHOD_NOT_ALLOWED", `${allowed} required.`, { allow: allowed });
 
@@ -44,7 +104,18 @@ export async function handleMemberAppSessionApi(request, env = {}, readSession) 
   if (!identity?.lineUserId) return jsonError(401, "MEMBER_SESSION_REQUIRED", "Open MY MMD through LINE and sign in again.");
 
   if (path === `${SESSION_PATH}current`) {
-    const record = await findCurrentOwnedSession(env, identity);
+    const query = new URL(request.url).searchParams;
+    const selectedId = query.get("session_id");
+    if (query.has("client_id") || query.has("member_id") || query.has("line_user_id")) {
+      return jsonError(400, "BROWSER_AUTHORITY_REJECTED", "Customer identity comes from the verified session.");
+    }
+    if (selectedId !== null && (query.getAll("session_id").length !== 1 || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(selectedId))) {
+      return jsonError(400, "INVALID_SESSION_ID", "Invalid session reference.");
+    }
+    const record = selectedId === null
+      ? await findCurrentOwnedSession(env, identity)
+      : await findOwnedSessionById(env, identity, selectedId);
+    if (selectedId !== null && !record) return jsonError(404, "SESSION_NOT_FOUND", "Session is unavailable.");
     return record ? json(await projectSession(record, env)) : new Response(null, { status: 204, headers: noStoreHeaders() });
   }
 
@@ -73,6 +144,29 @@ export async function handleMemberAppSessionApi(request, env = {}, readSession) 
   return json(await projectSession(refreshed, env));
 }
 
+async function handleOwnedSigilAftercare(request, env, readSession) {
+  try {
+    if (!['GET', 'POST'].includes(request.method)) return sigilAftercareJson({ ok: false, error: 'method_not_allowed' }, 405);
+    const url = new URL(request.url);
+    const sessionId = sigilAftercareSessionId(url);
+    const identity = await readSession(request, env);
+    if (!identity?.lineUserId) return sigilAftercareJson({ ok: false, error: 'member_session_required' }, 401);
+    const record = await findOwnedSessionById(env, identity, sessionId);
+    if (!record) return sigilAftercareJson({ ok: false, error: 'session_not_found' }, 404);
+    const context = { record, sessionId, role: 'customer', subject: identity.lineUserId, readOnly: identity.readGraceOnly === true };
+    if (request.method === 'POST') {
+      const input = await readSigilAftercareInput(request);
+      const result = await submitSigilAftercare(env, context, input,
+        data => writeOwnedCustomerAftercare(env, sessionId, data, fresh => owns(fresh, identity)));
+      return sigilAftercareJson(result);
+    }
+    const data = await readSigilParticipantAftercare(env, context);
+    return url.searchParams.get('format') === 'json'
+      ? sigilAftercareJson({ ok: true, ...data })
+      : sigilAftercarePage('customer', sessionId);
+  } catch (error) { return sigilAftercareError(error); }
+}
+
 async function findCurrentOwnedSession(env, identity) {
   const records = await listOwnedSessions(env, identity);
   const today = new Date().toISOString().slice(0, 10);
@@ -99,7 +193,7 @@ async function findSignedSessionById(env, sessionId) {
 
 async function findOwnedSessionById(env, identity, sessionId) {
   const record = await findSignedSessionById(env, sessionId);
-  return record && owns(record, identity) ? record : null;
+  return record && clean(record.fields?.session_id, 160) === sessionId && owns(record, identity) ? record : null;
 }
 
 async function listOwnedSessions(env, identity) {
@@ -130,11 +224,11 @@ async function projectSession(record, env) {
   const modelName = clean(fields.model_name || fields["Assigned Model"], 120) || null;
   const start = clock(fields.start_time || fields["Start Time"]);
   const end = clock(fields.end_time || fields["End Time"]);
-  const eventEta = await resolveCustomerEtaEvent(env, sessionId);
-  const legacyEtaLabel = clean(fields.customer_eta_label, 120) || null;
+  const eta = await resolveTravelEta(env, record);
   return {
     sessionId,
     lifecycle,
+    completion: sigilCompletion(fields),
     jobDate: dateOnly(fields.job_date || fields["Session Date"]) || null,
     jobTimeLabel: start && end ? `${start} – ${end}` : start || end || null,
     locationDisplay: clean(fields.location_name || fields["Location Name"], 240) || null,
@@ -145,99 +239,33 @@ async function projectSession(record, env) {
       modelAckAt,
       customerAckAllowed: !customerAckAt && ["pending_confirmation", "confirmed"].includes(lifecycle),
     },
-    // ETA events are the live source of truth. The old Session label remains
-    // only as a backwards-compatible fallback before an ETA event exists.
-    etaLabel: eventEta.hasEvent ? eventEta.label : legacyEtaLabel,
+    // Jobs events are the only live ETA authority. An old Session label has
+    // no verified update time and must not appear as current tracking.
+    eta,
+    etaLabel: eta.status === 'active' || lifecycle === 'arrived' ? travelClock(eta, lifecycle) || null : null,
+    etaUpdatedAt: eta.updated_at,
+    etaStale: eta.status === 'expired',
     missionReady: sessionPaymentConfirmed(fields),
     nextMessage: clean(fields.customer_next_message, 500) || null,
   };
 }
 
 function sessionPaymentConfirmed(fields = {}) {
-  const depositPaid = fields.deposit_paid === true ? "paid" : String(fields.deposit_paid ?? "");
-  const state = [
-    fields.payment_status,
-    fields["Payment Status"],
-    fields.deposit_status,
-    fields.verification_status,
-    fields["Verification Status"],
-    depositPaid,
-  ].map((value) => String(value ?? "").trim().toLowerCase()).filter(Boolean).join(" ");
-  return /official_verified|verified|deposit_paid|paid|confirmed|complete/.test(state)
-    && !/pending|unverified|rejected|failed|void/.test(state);
+  // Read-only compatibility with canonical paid/deposit_paid and verified
+  // Session evidence. Unknown/negative fields veto, rather than concatenating
+  // strings ("unpaid" contains "paid"). Never inspect booking status here.
+  const normalize = value => String(value ?? '').trim().toLowerCase().replace(/[\s-]+/g,'_');
+  const positive = new Set(['paid','deposit_paid','verified','official_verified']);
+  const states = [fields.payment_status,fields['Payment Status'],fields.deposit_status,fields.verification_status,fields['Verification Status']].map(normalize).filter(Boolean);
+  if(states.some(value=>!positive.has(value)))return false;
+  if(fields.deposit_paid!=null&&fields.deposit_paid!==''&&fields.deposit_paid!==true&&normalize(fields.deposit_paid)!=='true'&&!positive.has(normalize(fields.deposit_paid)))return false;
+  return states.length>0 || fields.deposit_paid===true || normalize(fields.deposit_paid)==='true' || positive.has(normalize(fields.deposit_paid));
 }
 
-async function resolveCustomerEtaEvent(env, sessionId) {
-  if (!sessionId) return { hasEvent: false, label: null };
-  try {
-    // This read happens only after canonical customer ownership of the Session
-    // has been established. Raw Job/event data is never returned to MY MMD.
-    const records = await airtableList(env, {
-      table: String(env.AIRTABLE_TABLE_JOBS || DEFAULT_JOBS_TABLE),
-      filterByFormula: `{session_id}=${formulaString(sessionId)}`,
-      maxRecords: 2,
-    });
-    if (records.length !== 1) return { hasEvent: false, label: null };
-    return customerEtaFromEvents(records[0]?.fields?.events_json);
-  } catch {
-    // Do not make the customer Session unavailable because the derived Jobs
-    // read is temporarily unavailable. The legacy label remains the fallback.
-    return { hasEvent: false, label: null };
-  }
-}
-
+// Kept for legacy callers; all timestamp math is owned by the shared helper.
 export function customerEtaFromEvents(value, now = Date.now()) {
-  const events = parseEvents(value);
-  const nowMs = Number(now);
-  const currentMs = Number.isFinite(nowMs) ? nowMs : Date.now();
-  let latest = null;
-
-  for (const entry of events) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const event = clean(entry.event, 80).toLowerCase().replace(/[\s-]+/g, "_");
-    const etaMinutes = validEtaMinutes(entry.eta_minutes);
-    const updatedAt = Date.parse(clean(entry.ts, 80));
-    if (event !== ETA_EVENT || !etaMinutes || !Number.isFinite(updatedAt)) continue;
-    if (!latest || updatedAt >= latest.updatedAt) latest = { etaMinutes, updatedAt };
-  }
-
-  if (!latest) return { hasEvent: false, label: null };
-  const remainingMs = (latest.updatedAt + latest.etaMinutes * 60_000) - currentMs;
-  if (remainingMs <= 0) return { hasEvent: true, label: null };
-  const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
-  return { hasEvent: true, label: `ถึงโดยประมาณในอีก ${remainingMinutes} นาที` };
-}
-
-function parseEvents(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== "string") return [];
-  const serialized = value.trim();
-  if (!serialized || serialized.length > MAX_EVENTS_JSON_LENGTH) return [];
-  try {
-    const parsed = JSON.parse(serialized);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function validEtaMinutes(value) {
-  const number = (typeof value === "number" || typeof value === "string") ? Number(value) : 0;
-  return Number.isInteger(number) && number >= 1 && number <= ETA_MAX_MINUTES ? number : 0;
-}
-
-function lifecycleOf(fields = {}) {
-  const raw = clean(fields.session_state || fields["Session Status"], 80)
-    .toLowerCase().replace(/[\s-]+/g, "_");
-  const aliases = {
-    pending: "pending_confirmation", pending_confirm: "pending_confirmation",
-    ready: "confirmed", confirm: "confirmed", confirmed: "confirmed",
-    prep: "preparing", on_the_way: "en_route", enroute: "en_route",
-    meeting: "met_customer", started: "in_progress", complete: "completed",
-    done: "completed", canceled: "cancelled",
-  };
-  const value = aliases[raw] || raw;
-  return DISPLAYABLE.has(value) ? value : "checking";
+  const eta=travelEtaFromEvents(value,now);
+  return {hasEvent:Boolean(eta.updated_at),label:eta.status==='active'?travelClock(eta,'en_route','th',now):null,updatedAt:eta.updated_at};
 }
 
 async function verifyCustomerToken(request, env, token) {

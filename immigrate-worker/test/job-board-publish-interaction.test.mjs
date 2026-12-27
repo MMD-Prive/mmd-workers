@@ -1,10 +1,11 @@
+import { webcrypto } from 'node:crypto';
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../src/internal-pages.ts", import.meta.url), "utf8");
-const script = source.split("const jobBoardScript = `")[1].split("`;")[0];
+const script = source.split("const jobBoardScript = `")[1].split("`;")[0].replaceAll("\\\\", "\\");
 const goodLink = "https://www.mmdbkk.com/sigil/model/login?job_id=demo-job";
 const good = () => Response.json({ ok: true, broadcast_url: goodLink, board_destination: "https://sigil.mmdbkk.com/public/api/jobs/demo-job" });
 function deferred() {
@@ -28,17 +29,21 @@ function harness() {
     });
     return nodes.get(id);
   }
+  const storage = new Map();
+  const requested = deferred();
   vm.runInNewContext(script, {
+    crypto: webcrypto, TextEncoder,
+    sessionStorage: {getItem:key=>storage.get(key), setItem:(k,v)=>storage.set(k,v)},
     document: { getElementById: node },
     FormData: class { get(key) { return values[key]; } },
-    fetch: async (...args) => { calls.push(args); return respond(...args); },
+    fetch: async (...args) => { calls.push(args); requested.resolve(); return respond(...args); },
     navigator: { clipboard: { writeText: async (value) => { copied.push(value); return clipboard(value); } } },
     window: { open: (...args) => opened.push(args) },
     setTimeout(fn) { const id = ++counter; timers.set(id, fn); return id; },
     clearTimeout(id) { timers.delete(id); },
   });
   return {
-    node, calls, copied, opened, timers, values,
+    node, calls, requested, copied, opened, timers, values,
     respond(fn) { respond = fn; }, clipboard(fn) { clipboard = fn; },
     publish: () => node("job-board-form").handlers.submit({ preventDefault() {} }),
     copy: () => node("job-board-copy").handlers.click(),
@@ -109,6 +114,7 @@ test("repeated submit and copy clicks issue a single in-flight request", async (
   h.respond(() => pending.promise);
   const publishing = h.publish();
   await h.publish();
+  await h.requested.promise;
   assert.equal(h.calls.length, 1);
   pending.resolve(good());
   await publishing;

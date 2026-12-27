@@ -20,11 +20,10 @@ const membership = applyKenjiNextAction({
     },
   },
 });
-assert.equal(membership.cta_type, "open_action_route");
-assert.equal(membership.cta_route, "https://mmdbkk.com/member/dashboard");
-assert.equal(membership.cta_appended, true);
-assert.match(membership.text, /MY MMD Home/);
-assert.match(membership.text, /https:\/\/mmdbkk\.com\/member\/dashboard/);
+assert.equal(membership.cta_type, "none");
+assert.equal(membership.cta_route, "");
+assert.equal(membership.cta_appended, false);
+assert.doesNotMatch(membership.text, /MY MMD Home|intent=status/);
 assert.equal(membership.next_action_policy.max_primary_cta, 1);
 assert.equal(membership.next_action_policy.relationship_mode, "known_customer_continuation");
 assert.doesNotMatch(membership.text, /อนุมัติสิทธิ์|ได้รับสิทธิ์แล้ว|เปิดสิทธิ์แล้ว/i);
@@ -34,31 +33,32 @@ const points = applyKenjiNextAction({
   intent: "points_status",
 }, { continuity: {} });
 assert.equal(points.cta_type, "open_action_route");
-assert.equal(points.cta_route, "https://mmdbkk.com/my-mmd/points");
+assert.equal(points.cta_route, "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=points");
 assert.match(points.text, /My MMD > Points/);
 
 const signup = applyKenjiNextAction({
-  text: "สมัครสมาชิกได้ที่นี่ครับ → https://mmdbkk.com/pay/membership?source=line",
+  text: "สมัครสมาชิกได้ที่นี่ครับ → https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
   intent: "membership_signup",
 }, { continuity: {} });
 assert.equal(signup.cta_type, "open_action_route");
-assert.equal(signup.cta_route, "https://mmdbkk.com/pay/membership?source=line");
+assert.equal(signup.cta_route, "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup");
 
 const privateSignup = applyKenjiNextAction({
-  text: "สมัคร Private Membership ได้ที่นี่ครับ → https://mmdbkk.com/sigil/member/membership?source=line&intent=signup",
+  text: "สมัคร Private Membership ได้ที่นี่ครับ → https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
   intent: "private_membership_signup",
 }, { continuity: {} });
 assert.equal(privateSignup.cta_type, "open_action_route");
-assert.equal(privateSignup.cta_route, "https://mmdbkk.com/sigil/member/membership?source=line&intent=signup");
+assert.equal(privateSignup.cta_route, "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private");
 assert.match(privateSignup.text, /Private Membership/);
+assert.deepEqual(privateSignup.text.match(/https?:\/\/\S+/g), [privateSignup.cta_route]);
 assert.equal(signup.cta_appended, false);
 
 const renewal = applyKenjiNextAction({
-  text: "เริ่มขั้นตอนต่ออายุสมาชิกได้ที่นี่ครับ → https://mmdbkk.com/sigil/member/membership?source=line&intent=renew",
+  text: "เริ่มขั้นตอนต่ออายุสมาชิกได้ที่นี่ครับ → https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package",
   intent: "membership_renewal",
 }, { continuity: {} });
-assert.equal(renewal.cta_type, "open_action_route");
-assert.equal(renewal.cta_route, "https://mmdbkk.com/sigil/member/membership?source=line&intent=renew");
+assert.equal(renewal.cta_type, "none");
+assert.equal(renewal.cta_route, "");
 assert.equal(renewal.cta_appended, false);
 assert.doesNotMatch(renewal.text, /สถานะ.*(?:เปลี่ยนแล้ว|active แล้ว)|อนุมัติแล้ว/i);
 
@@ -69,7 +69,7 @@ const protectedPayment = decideKenjiCapability({
 assert.equal(protectedPayment.capability, "protected_authority");
 assert.equal(protectedPayment.requested_domain, "payment");
 const protectedPaymentReply = buildProtectedCapabilityReply(protectedPayment);
-assert.match(protectedPaymentReply, /https:\/\/mmdbkk\.com\/member\/payments/);
+assert.match(protectedPaymentReply, /https:\/\/miniapp\.line\.me\/2010862595-yT4DCEMc\/\?intent=continue_payment/);
 assert.match(protectedPaymentReply, /ไม่ต้องสร้างรายการหรือส่งหลักฐานซ้ำ/);
 assert.doesNotMatch(protectedPaymentReply, /confirm\/payment-proof/);
 assert.doesNotMatch(protectedPaymentReply, /ชำระ(?:เงิน)?สำเร็จ(?:แล้ว)?|อนุมัติแล้ว|(?:ได้รับการ)?ยืนยัน(?:การ)?ชำระ(?:เงิน)?แล้ว/i);
@@ -96,18 +96,19 @@ const paymentNeedsAction = resolveKenjiNextAction({
   continuity: { matrix: { conversation_stage: "in_progress", do_not_ask_again: [] } },
 });
 assert.equal(paymentNeedsAction.type, "open_action_route");
-assert.equal(paymentNeedsAction.route, "https://mmdbkk.com/member/payments");
+assert.equal(paymentNeedsAction.route, "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment");
 assert.match(paymentNeedsAction.customer_text, /รายการชำระเงิน/);
 assert.match(paymentNeedsAction.customer_text, /ไม่ต้องสร้างหรือส่งซ้ำ/);
 assert.doesNotMatch(paymentNeedsAction.customer_text, /confirm\/payment-proof/);
 
 const existingCta = applyKenjiNextAction({
-  text: "ดูสถานะล่าสุดได้ที่ https://mmdbkk.com/member/dashboard ครับ",
+  truth_status: "verified",
+  text: "ดูสถานะล่าสุดได้ที่ https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview ครับ",
   intent: "membership_status",
 }, { continuity: {} });
 assert.equal(existingCta.cta_type, "open_action_route");
 assert.equal(existingCta.cta_appended, false);
-assert.equal((existingCta.text.match(/https:\/\/mmdbkk\.com\/member\/dashboard/g) || []).length, 1);
+assert.equal((existingCta.text.match(/https:\/\/miniapp\.line\.me\/2010862595-yT4DCEMc\/\?intent=status&view=overview/g) || []).length, 1);
 
 const availability = applyKenjiNextAction({
   text: "ส่งวัน เวลา โซน และชื่อคนที่อยากเช็กมาได้เลยครับ",

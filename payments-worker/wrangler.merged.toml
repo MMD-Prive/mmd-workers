@@ -1,10 +1,12 @@
 name = "payments-worker"
-main = "index.review-wrapper.js"
+main = "index.session-paid-projection-wrapper.js"
+keep_vars = true
 triggers = { crons = ["*/5 * * * *"] }
 compatibility_date = "2026-01-20"
 
 # Production entrypoint:
-# - index.review-wrapper.js adds unified payment + proof intake and reviewed-proof handoff.
+# - index.session-paid-projection-wrapper.js exports the derived job-cache coordinator.
+# - index.review-wrapper.js retains unified payment + proof intake and reviewed-proof handoff.
 # - index.phase1.js owns verified Base Points Phase 1 awards.
 # - index.with-slip-evidence.js remains the evidence-only compatibility writer.
 # - unified-payment-proof.js locks one payment_ref per session/stage, writes web proof records,
@@ -41,6 +43,10 @@ tag = "points-phase1-v1"
 new_sqlite_classes = ["PointsPhase1Coordinator"]
 
 [vars]
+# Preserve the live purchase gate; this release does not enable purchases.
+DOUBLE_MOMENT_PURCHASE_ENABLED = "false"
+# Approved free-text retention only; structured Companion/readback has no TTL here.
+KBANK_SANDBOX_ENABLED = "true"
 POSTHOG_PROJECT_TOKEN = "phc_vi3BckZetrC6yfCoopFGwuBKiKTxaujz7B4jadBYkuYK"
 ALLOWED_ORIGINS = "\"https://mmdprive.com,https://mmdprive.webflow.io,https://mmdbkk.com,https://www.mmdbkk.com,https://sigil.mmdbkk.com\""
 
@@ -131,3 +137,45 @@ service = "himai-chat-worker"
 [[services]]
 binding = "TELEGRAM_WORKER"
 service = "telegram-worker"
+
+[[services]]
+binding = "MEMBER_PAGES_WORKER"
+service = "member-pages-worker"
+
+# Sandbox credential checks only; no transfer execution.
+[[durable_objects.bindings]]
+name = "KBANK_SANDBOX_COORDINATOR"
+class_name = "KbankSandboxCoordinator"
+
+[[migrations]]
+tag = "kbank-sandbox-v1"
+new_sqlite_classes = ["KbankSandboxCoordinator"]
+
+# Derived MMD job cache only; never a Payment/verification or MMS writer.
+# Local release candidate: this binding/migration requires release approval.
+[[durable_objects.bindings]]
+name = "SESSION_PAID_PROJECTION_COORDINATOR"
+class_name = "SessionPaidProjectionCoordinator"
+
+[[migrations]]
+tag = "session-paid-projection-v1"
+new_sqlite_classes = ["SessionPaidProjectionCoordinator"]
+
+# Existing production namespace and migration, never recreate or rename it.
+[[durable_objects.bindings]]
+name = "DOUBLE_MOMENT_COORDINATOR"
+class_name = "DoubleMomentCoordinator"
+
+[[migrations]]
+tag = "double-moment-v2"
+new_sqlite_classes = ["DoubleMomentCoordinator"]
+
+
+# Set PARTNER_MODEL_LINK_CUTOVER_AT to the production activation time at release.
+[[durable_objects.bindings]]
+name = "PARTNER_MODEL_LINK_ISSUER"
+class_name = "PartnerModelLinkIssuer"
+
+[[migrations]]
+tag = "partner-model-link-issuer-v1"
+new_sqlite_classes = ["PartnerModelLinkIssuer"]

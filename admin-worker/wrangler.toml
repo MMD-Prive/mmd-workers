@@ -4,10 +4,66 @@
 
 name = "admin-worker"
 main = "src/admin-login-hero-worker.js"
+keep_vars = true
+
+# Preserve the existing production namespace used by availability snapshots.
+kv_namespaces = [{ binding = "SIGIL_AVAILABILITY_SNAPSHOTS", id = "5489a27c5ad94e4d80944a524d624cb2" }]
 
 triggers = { crons = ["*/5 * * * *"] }
 compatibility_date = "2026-01-01"
 workers_dev = true
+
+# Rebuilt owner Console. The handler matches only the exact normalized pathname;
+# the wildcard keeps query filters and the slash alias on the same Worker.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/console*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/console*"
+zone_name = "mmdbkk.com"
+
+# Owner Social Media composer. Keep the route narrow; no publishing endpoints.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/social-media*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/social-media*"
+zone_name = "mmdbkk.com"
+
+# LINE Notes evidence intake: own only this page and its existing import API.
+[[routes]]
+pattern = "mmdbkk.com/internal/ceo/line-notes-import*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/kenji/control/line-ofc/import"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/ceo/line-notes-import*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/kenji/control/line-ofc/import"
+zone_name = "mmdbkk.com"
 
 # Model LIFF auth and session runtime. Keep these exact so the public page stays
 # owned by Webflow while API traffic is owned by admin-worker.
@@ -50,6 +106,40 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/v1/admin/job-board/publish"
 zone_name = "mmdbkk.com"
 
+# Session Creator Pro Work Room and its linked Create Job / Jobs pages.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/work*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/work*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/jobs/create-job*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/jobs/create-job*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/jobs/all"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/jobs/all"
+zone_name = "mmdbkk.com"
+
+# A trailing wildcard is required to match query strings and the slash alias.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/jobs/all*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/jobs/all*"
+zone_name = "mmdbkk.com"
+
 # First-time Model Dashboard activation. A short-lived admin-issued invite plus
 # a real LINE ID token binds the canonical Models.line_user_id exactly once.
 [[routes]]
@@ -66,6 +156,15 @@ zone_name = "mmdbkk.com"
 
 [[routes]]
 pattern = "www.mmdbkk.com/v1/model/session/current*"
+zone_name = "mmdbkk.com"
+
+# LV9 travel messages and authenticated private image reads.
+[[routes]]
+pattern = "mmdbkk.com/v1/model/session/travel*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/model/session/travel*"
 zone_name = "mmdbkk.com"
 
 [[routes]]
@@ -360,6 +459,15 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/internal/admin/hype-job-daily/*"
 zone_name = "mmdbkk.com"
 
+# PREMIUM_GROUP_ELIGIBILITY_CLEANUP (#2141) owner-only read-only dry-run audit (owner admin session required).
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/premium-group-cleanup/*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/premium-group-cleanup/*"
+zone_name = "mmdbkk.com"
+
 # MODEL_RECONFIRM guard v2 owner-only status / dry-run preview / owner-destination smoke.
 [[routes]]
 pattern = "mmdbkk.com/internal/admin/model-reconfirm/*"
@@ -466,9 +574,36 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/v1/admin/membership/payment-entitlement/approve"
 zone_name = "mmdbkk.com"
 
+# Money Control presentation. The bounded prefix also covers proof_id queries;
+# only the exact payments page (or slash alias) is proxied by the runtime.
+# Historical Backfill and API destinations keep their existing handlers.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/payments"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/payments*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/payments"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/payments*"
+zone_name = "mmdbkk.com"
+
 # Payment Review Console browser facade. These are exact/narrow API routes only;
-# /internal/admin/payments remains Webflow-owned presentation. The canonical
+# /internal/admin/payments uses the authenticated Lovable presentation proxy. The canonical
 # login entrypoint applies the browser-session gate before review handling.
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/payments/held-images*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/payments/held-images*"
+zone_name = "mmdbkk.com"
+
 [[routes]]
 pattern = "mmdbkk.com/v1/admin/payments/review-queue*"
 zone_name = "mmdbkk.com"
@@ -650,6 +785,25 @@ zone_name = "mmdbkk.com"
 
 [[routes]]
 pattern = "www.mmdbkk.com/internal/admin/kenji/"
+zone_name = "mmdbkk.com"
+
+# Preserve the existing Kenji query views (including ?view=qa) at ingress.
+# Runtime dispatch remains pathname-exact; these match the route-repair workflow.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/kenji*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/kenji*"
+zone_name = "mmdbkk.com"
+
+# Owner-only LINE OA source preview. This route does not send messages or publish.
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/kenji/qa/line-oa"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/kenji/qa/line-oa"
 zone_name = "mmdbkk.com"
 
 # Legacy Kenji Knowledge route remains Worker-owned for a 308 redirect only.
@@ -939,10 +1093,22 @@ service = "mmd-slip-extractor"
 binding = "MODEL_DRIVE_DIRECTORY"
 service = "member-pages-worker"
 
+# Owner-only member resolver diagnostic (POST /internal/admin with an admin session).
+# RPC only: no route and no resolver secret on admin-worker.
+[[services]]
+binding = "MEMBER_PAGES_RESOLVER_DIAGNOSTIC"
+service = "member-pages-worker"
+entrypoint = "MemberResolverDiagnosticEntrypoint"
+
 # Bounded customer-safe Points + Coupon projection for HYPE.
 # Identity is resolved in admin-worker first; member-pages-worker owns points/coupon truth.
 [[services]]
 binding = "MEMBER_PAGES_MEMBER_WALLET"
+service = "member-pages-worker"
+
+# Preserve the current live owner request/recovery service bridge.
+[[services]]
+binding = "MEMBER_PAGES_REQUESTS"
 service = "member-pages-worker"
 
 # Bounded customer-safe MMD Shop order projection for HYPE.
@@ -961,7 +1127,20 @@ service = "cal-sync-worker"
 [vars]
 INTERNAL_LOVABLE_ORIGIN = "https://mmd-os.lovable.app"
 MODEL_CARD_AUTO_ENABLED = "false"
-HYPE_JOB_DAILY_ENABLED = "false"
+HYPE_JOB_DAILY_ENABLED = "true"
+# PREMIUM_GROUP_ELIGIBILITY_CLEANUP (#2141) phase 1: owner dry-run audit only. Sends/removes nothing.
+PREMIUM_GROUP_ELIGIBILITY_CLEANUP_ENABLED = "false"
+PREMIUM_GROUP_CLEANUP_DRY_RUN = "true"
+# #2141 Telegram chat_join_request -> private Owner review staging.
+# Standard was explicitly enabled on 2026-11-08 and must survive Wrangler redeploys.
+TELEGRAM_STANDARD_JOIN_CAPTURE_ENABLED = "true"
+# Premium owner-reviewed Admin release completed 2026-11-09; keep the enabled intake setting across future deploys.
+TELEGRAM_PREMIUM_JOIN_CAPTURE_ENABLED = "true"
+AIRTABLE_TELEGRAM_STANDARD_JOIN_INTAKE_TABLE_ID = "tblGFkPcMFsxsW5Ul"
+AIRTABLE_TELEGRAM_PREMIUM_JOIN_INTAKE_TABLE_ID = "tblQVya3rvb1CpRrB"
+AIRTABLE_TELEGRAM_LINK_SOURCE_STAGING_TABLE_ID = "tblCVwWXwyEhU2AEN"
+# Internal promo grace: expired Premium stays "grace" (never a removal candidate) through this instant. Customer-facing promo deadline stays 31 Oct 2026.
+PREMIUM_GROUP_PROMO_GRACE_UNTIL = "2026-12-31T23:59:59+07:00"
 # MODEL_RECONFIRM guard v2 (owner preview/dry-run accuracy). Owner chat id is set in Cloudflare only, never in this file.
 MODEL_RECONFIRM_GUARD_V2 = "false"
 # Optional comma/space-separated canonical Airtable Model record IDs for a controlled production pilot. Empty means no additional allowlist.\nMODEL_CARD_PILOT_MODEL_IDS = ""\nMODEL_CARD_DAILY_LIMIT = "20"
@@ -1109,6 +1288,11 @@ bucket_name = "mmd-models"
 [[r2_buckets]]
 binding = "PRIVATE_MODEL_MEDIA"
 bucket_name = "mmd-private-model-media"
+
+# Compcard Library reads submitted Job Board images; originals remain private.
+[[r2_buckets]]
+binding = "JOB_BOARD_COMPCARDS"
+bucket_name = "mmd-public-access-evidence"
 
 [[r2_buckets]]
 binding = "PUBLIC_MODEL_UPLOADS_R2"
@@ -1328,3 +1512,114 @@ zone_name = "mmdbkk.com"
 [[routes]]
 pattern = "www.mmdbkk.com/refund-receipt/media*"
 zone_name = "mmdbkk.com"
+
+# Authenticated existing-job confirmation reissue API used by MMD OS.
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/jobs/*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/jobs/*"
+zone_name = "mmdbkk.com"
+
+# Read-only owner/admin job preview; the handler requires the existing admin cookie.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/jobs/model-preview*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/jobs/model-preview*"
+zone_name = "mmdbkk.com"
+
+# Exact owner/admin Drive selection after discovery; canonical matching occurs only on POST.
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/models/drive-select*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/models/drive-select*"
+zone_name = "mmdbkk.com"
+
+# Owner edit journal: one coordinator per existing Session.
+[[durable_objects.bindings]]
+name = "JOB_EDIT_COORDINATOR"
+class_name = "JobEditCoordinator"
+
+[[migrations]]
+tag = "job-edit-v1"
+new_sqlite_classes = ["JobEditCoordinator"]
+
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/jobs/edit"
+zone_name = "mmdbkk.com"
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/jobs/edit"
+zone_name = "mmdbkk.com"
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/jobs/edit*"
+zone_name = "mmdbkk.com"
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/jobs/edit*"
+zone_name = "mmdbkk.com"
+
+
+[[durable_objects.bindings]]
+name = "MODEL_DISCOVERY_COORDINATOR"
+class_name = "ModelDiscoveryCoordinator"
+
+[[migrations]]
+tag = "model-discovery-v1"
+new_sqlite_classes = ["ModelDiscoveryCoordinator"]
+
+[[routes]]
+pattern = "mmdbkk.com/v1/model/settings/customer-visibility"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/model/settings/customer-visibility"
+zone_name = "mmdbkk.com"
+
+# Owner/admin-only Booking Model search and profile diagnostics.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/booking-models*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/booking-models*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/booking-models*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/booking-models*"
+zone_name = "mmdbkk.com"
+
+# Owner/admin Compcard Library. Source files and proxy previews require the
+# credential-bound admin cookie on every request.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/compcards*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/compcards*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/compcards*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/compcards*"
+zone_name = "mmdbkk.com"
+
+# Store only filtered aggregate runtime metadata in the internal monitor.
+[[tail_consumers]]
+service = "mmd-job-board-runtime-monitor"
+
+# Read-only evidence from the existing isolated QA Worker (never a production payment binding).
+[[services]]
+binding = "KENJI_PAYMENT_QA_EVIDENCE"
+service = "mmd-isolated-qa-staging"
+entrypoint = "KenjiPaymentQaEvidence"

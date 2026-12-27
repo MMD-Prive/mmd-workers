@@ -1,0 +1,86 @@
+{
+  "Models": {
+    "rec33333333333333": {
+      "id": "rec33333333333333",
+      "fields": {
+        "status": "active",
+        "working_name": "QA · Travel",
+        "drive_folder_id": "qa-travel-folder",
+        "booking_visibility": "public",
+        "sales_layer": "public",
+        "client_visibility_status": "approved",
+        "visibility_review_status": "approved",
+        "approved_client_visibility": "standard"
+      }
+    },
+    "rec44444444444444": {
+      "id": "rec44444444444444",
+      "fields": {
+        "status": "active",
+        "working_name": "QA · Extreme",
+        "drive_folder_id": "qa-extreme-folder",
+        "booking_visibility": "public",
+        "sales_layer": "public",
+        "client_visibility_status": "approved",
+        "visibility_review_status": "approved",
+        "approved_client_visibility": "standard"
+      }
+    }
+  },
+  "tblrpQXhHnbTU9RhW": {
+    "recA33333333333333": {
+      "id": "recA33333333333333",
+      "fields": {
+        "Model": [
+          "rec33333333333333"
+        ],
+        "media_type": "private_gallery",
+        "media_visibility": "private_candidate",
+        "review_status": "approved",
+        "private_safe": true,
+        "media_id": "media_qa-travel",
+        "file_type": "image/png",
+        "file_size_bytes": 4205,
+        "r2_bucket": "mmd-curated-flush-fixture-staging",
+        "private_original_key": "private-model-media/rec33333333333333/media_qa-travel.png",
+        "MMD — Model Review Requests": [
+          "recR33333333333333"
+        ]
+      }
+    },
+    "recA44444444444444": {
+      "id": "recA44444444444444",
+      "fields": {
+        "Model": [
+          "rec44444444444444"
+        ],
+        "media_type": "private_gallery",
+        "media_visibility": "private_candidate",
+        "review_status": "approved",
+        "private_safe": true,
+        "media_id": "media_qa-extreme",
+        "file_type": "image/png",
+        "file_size_bytes": 4210,
+        "r2_bucket": "mmd-curated-flush-fixture-staging",
+        "private_original_key": "private-model-media/rec44444444444444/media_qa-extreme.png",
+        "MMD — Model Review Requests": [
+          "recR44444444444444"
+        ]
+      }
+    }
+  },
+  "MMD — Model Review Requests": {
+    "recR33333333333333": {
+      "id": "recR33333333333333",
+      "fields": {
+        "payload_json": "{\"schema\": \"mmd.new_model_production.v1\", \"source\": {\"root_id\": \"qa-travel-root\", \"category\": \"travel\", \"ancestry\": [\"qa-travel-root\", \"qa-travel-folder\"], \"visibility\": \"review\", \"file_id\": \"qa-travel-photo\", \"version\": \"1\"}, \"sha256\": \"628cc6cf747538f310b11d35ed24a8161e67a4553b6ae15faa85be6d29686359\", \"intake_id\": \"87de619e5636f3764d2b1c9a358401b99a7dcceb8f527366088978ce5f325665\"}"
+      }
+    },
+    "recR44444444444444": {
+      "id": "recR44444444444444",
+      "fields": {
+        "payload_json": "{\"schema\": \"mmd.new_model_production.v1\", \"source\": {\"root_id\": \"qa-extreme-root\", \"category\": \"extreme\", \"ancestry\": [\"qa-extreme-root\", \"qa-extreme-folder\"], \"visibility\": \"review\", \"file_id\": \"qa-extreme-photo\", \"version\": \"1\"}, \"sha256\": \"dd776efafa9a03690d56ecccc9061fbd9b51966ea7cf75063f005ca4ba0ba665\", \"intake_id\": \"7105ab37489e0cca32f240c651b254020225dc5e3542e32d6f90e9f9b7cfe847\"}"
+      }
+    }
+  }
+}

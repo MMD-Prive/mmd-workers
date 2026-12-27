@@ -1,0 +1,24 @@
+{
+  "schema": "mmd.liff3552.member-function-proof.v1",
+  "baseline_version": "2953c5db-1fc9-48b5-b42c-f704ba9d49fd",
+  "baseline_deployment": "c6e89455-ee27-439f-81c7-7256854ec7a1",
+  "source_path": "member-pages-worker/src/owned-job-history.js",
+  "source_old_blob": "8212a6e3ad4445afe7fc8f5fb92baa6bfc341e14",
+  "source_new_blob": "bf2a750257ee308aa20ead712b4ea014307d1c4f",
+  "source_provenance": "#3552 exact approved source function, with only the export wrapper omitted",
+  "baseline_module": "model-console-live-entrypoint.js",
+  "baseline_bytes": 5487793,
+  "baseline_sha256": "471840fa4b9bb5ebfdde4c2beee9799b8f4876e1931bd05689235491d96b11db",
+  "candidate_bytes": 5488518,
+  "candidate_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
+  "inverse_sha256": "471840fa4b9bb5ebfdde4c2beee9799b8f4876e1931bd05689235491d96b11db",
+  "prefix_suffix_unchanged": true,
+  "changed_modules": [
+    "model-console-live-entrypoint.js"
+  ],
+  "unchanged_modules": 65,
+  "module_count": 66,
+  "owner_resolver_unchanged": true,
+  "entry_routing_unchanged": true,
+  "settings_changed": false
+}

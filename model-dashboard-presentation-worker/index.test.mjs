@@ -64,7 +64,7 @@ test("keeps Model Wish on apex while fetching only presentation HTML from Webflo
   globalThis.fetch = async (request) => {
     upstreamRequests.push(request);
     return new Response(
-      '<!doctype html><html><head></head><body><main id="mmd-wish">MMD APP</main></body></html>',
+      '<!doctype html><html><head></head><body><main id="mmd-wish">MY MODEL</main></body></html>',
       {
         status: 200,
         headers: {
@@ -124,11 +124,11 @@ test("Model Wish front gate allows only GET and HEAD", async () => {
   assert.equal(response.headers.get("x-mmd-page"), "model-wish");
 });
 
-test("exposes an installable MMD APP standalone PWA manifest", async () => {
+test("exposes an installable MY MODEL standalone PWA manifest", async () => {
   assert.deepEqual(modelPwaManifest(), {
     id: "/sigil/model/dashboard",
-    name: "MMD APP",
-    short_name: "MMD APP",
+    name: "MY MODEL",
+    short_name: "MY MODEL",
     description: "MMD Privé onboarding, dashboard, Wish and model-side services",
     lang: "th",
     start_url: "/sigil/model/dashboard?launch=pwa",
@@ -161,7 +161,7 @@ test("exposes an installable MMD APP standalone PWA manifest", async () => {
   assert.equal(blocked.status, 405);
 });
 
-test("bare MMD APP entry keeps the exact published Mini App base URL", () => {
+test("bare MY MODEL entry keeps the exact published Mini App base URL", () => {
   const request = new Request("https://mmdbkk.com/sigil/model/dashboard");
   assert.equal(
     modelMiniAppHandoffUrl(request),
@@ -219,10 +219,11 @@ test("Job Board Mini App callback exchanges LINE session then opens the exact jo
   assert.equal(context?.next, next);
 
   const html = liffPrimaryBootstrapHtml(callback);
-  assert.match(html, /ที่นี่พี่เปอร์ดูแลงานให้ครับ/);
-  assert.match(html, /ส่งรูปและข้อมูลเพิ่มเติมให้พี่เปอร์ดูหน่อยน้า/);
+  assert.match(html, /ที่นี่เปอร์ดูแลงานให้ครับ/);
+  assert.match(html, /เริ่มส่งข้อมูล/);
   assert.match(html, /t\.me\/per_mmd/);
-  assert.match(html, /\/apply\/public-model/);
+  assert.match(html, /window\.location\.replace\("https:\/\/sigil\.mmdbkk\.com\/public\/api\/jobs"\)/);
+  assert.doesNotMatch(html, /intake|flow","apply/);
   assert.doesNotMatch(html, /ลูกค้าเลือกคุณสำหรับงานนี้|ยืนยันตัวตน|กำลังตรวจสอบตัวตน/);
   assert.match(html, /\/v1\/model\/liff\/exchange/);
   assert.match(html, /\/v1\/model\/job-board\/handoff/);
@@ -454,7 +455,7 @@ test("selected-job intent survives a LIFF OAuth reload that strips the query str
 
 test("invalid remembered selected-job cookie cannot suppress normal onboarding", async () => {
   const worker = (await import("./src/index.js")).default;
-  const response = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard", {
+  const response = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard?flow=apply", {
     headers: {
       cookie: `mmd_liff_boot=1; mmd_model_selected_job=${encodeURIComponent("/internal/admin?t=bad")}`,
     },
@@ -479,12 +480,14 @@ test("LINE primary redirect is consumed before the SPA renders", async () => {
   assert.match(html, /2010864854-N34SgCqq/);
   assert.doesNotMatch(html, /liff\.login/);
   assert.doesNotMatch(html, /redirectUri/);
-  assert.doesNotMatch(html, /location\.(?:reload|replace)\s*\(/);
+  assert.doesNotMatch(html, /location\.reload\s*\(/);
+  assert.match(html, /window\.location\.replace\(dashboard\.pathname\+dashboard\.search\)/);
+  assert.match(html, /\/v1\/model\/liff\/exchange/);
   assert.doesNotMatch(html, /tanstack|react/i);
   assert.match(html, /data-mmd-app-digital="v1"/);
   assert.match(html, /DIGITAL MODEL WORKSPACE/);
   assert.match(html, /--mmd-bg:#080907/);
-  assert.match(html, /<span class="mmd-digital-pill" id="session-pill">MMD APP<\/span>/);
+  assert.match(html, /<span class="mmd-digital-pill" id="session-pill">MY MODEL<\/span>/);
   assert.match(html, /กำลังเปิดพื้นที่ทำงาน/);
   assert.doesNotMatch(html, /LINE · CHECKING|กำลังตรวจสอบตัวตน|ยืนยันตัวตน/);
 
@@ -530,7 +533,9 @@ test("installed PWA uses external-browser LIFF bootstrap instead of sending its 
   assert.match(html, /2010864854-N34SgCqq/);
   assert.doesNotMatch(html, /liff\.login/);
   assert.doesNotMatch(html, /redirectUri/);
-  assert.doesNotMatch(html, /location\.(?:reload|replace)\s*\(/);
+  assert.doesNotMatch(html, /location\.reload\s*\(/);
+  assert.match(html, /window\.location\.replace\(dashboard\.pathname\+dashboard\.search\)/);
+  assert.match(html, /\/v1\/model\/liff\/exchange/);
 
   const worker = (await import("./src/index.js")).default;
   const response = await worker.fetch(request);
@@ -591,7 +596,7 @@ test("dashboard stays on presentation when a Model session or real LINE redirect
   assert.equal(shouldHandoffToMiniApp(oauth), false);
 });
 
-test("authenticated dashboard is worker-rendered digital LIFF and does not fetch Lovable", async () => {
+test("nested dashboard is worker-rendered digital LIFF and does not fetch Lovable", async () => {
   const worker = (await import("./src/index.js")).default;
   const originalFetch = globalThis.fetch;
   let upstreamCalls = 0;
@@ -600,7 +605,7 @@ test("authenticated dashboard is worker-rendered digital LIFF and does not fetch
     throw new Error("unexpected_upstream_fetch");
   };
   try {
-    const response = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard", {
+    const response = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard/jobs", {
       headers: { cookie: "mmd_model_session_v1=opaque-session" },
     }));
     assert.equal(response.status, 200);
@@ -677,7 +682,7 @@ test("rewrites Lovable runtime paths and bounded app links to canonical same-ori
   assert.match(out, /data-mmd-ui-source="lovable-model-dashboard"/);
   assert.match(out, /rel="manifest" href="\/sigil\/model\/dashboard\/manifest\.webmanifest"/);
   assert.match(out, /apple-mobile-web-app-capable/);
-  assert.match(out, /apple-mobile-web-app-title" content="MMD APP"/);
+  assert.match(out, /apple-mobile-web-app-title" content="MY MODEL"/);
   assert.match(out, /\/sigil\/model\/dashboard-assets\/_build\/app\.js/);
   assert.match(out, /\/sigil\/model\/dashboard-assets\/favicon\.ico/);
   assert.match(out, /href="\/sigil\/model\/dashboard"/);
@@ -764,7 +769,7 @@ test("serves the Model Telegram readiness add-on locally and keeps LINE as autho
   assert.match(await css.text(), /#mmd-model-telegram-connect-v1/);
 });
 
-test("serves the MMD APP history add-on with no customer-facing or raw-chat content", async () => {
+test("serves the MY MODEL history add-on with no customer-facing or raw-chat content", async () => {
   const worker = (await import("./src/index.js")).default;
   const js = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard-assets/model-history-v1.js"));
   assert.equal(js.status, 200);
@@ -776,4 +781,105 @@ test("serves the MMD APP history add-on with no customer-facing or raw-chat cont
   const css = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard-assets/model-history-v1.css"));
   assert.equal(css.status, 200);
   assert.match(await css.text(), /#mmd-model-history-v1/);
+});
+
+
+test("normal Mini App bootstrap exchanges LINE identity before dashboard navigation", async () => {
+  const { modelLiffDigitalBootstrapHtml } = await import("./src/model-liff-digital-shell.js");
+  const { runInNewContext } = await import("node:vm");
+  for (const outcome of ["success", "missing-token", "rejected", "invalid-json"]) {
+    const nodes = Object.fromEntries(["status", "session-pill", "fallback", "detail"].map(id => [id, { textContent: "", hidden: true }]));
+    const calls = [], redirects = [];
+    const html = modelLiffDigitalBootstrapHtml({
+      liffId: "2010864854-N34SgCqq", sdk: "https://static.line-scdn.net/liff/edge/2/sdk.js",
+      fallback: "https://miniapp.line.me/2010864854-N34SgCqq", environment: "review", mode: "primary",
+    });
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+    await runInNewContext(script, {
+      URL, setTimeout, clearTimeout,
+      document: { getElementById: id => nodes[id] },
+      window: {
+        liff: { init: async () => {}, getIDToken: () => outcome === "missing-token" ? "" : "fixture-token" },
+        location: { origin: "https://mmdbkk.com", replace: url => redirects.push(url) },
+      },
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return { ok: outcome !== "rejected", json: async () => outcome === "invalid-json" ? null : { ok: outcome === "success" } };
+      },
+    });
+    if (outcome === "success") {
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, "/v1/model/liff/exchange");
+      assert.equal(calls[0].init.credentials, "include");
+      assert.deepEqual(JSON.parse(calls[0].init.body), { idToken: "fixture-token", environment: "review" });
+      assert.deepEqual(redirects, ["/sigil/model/dashboard?liff_env=review"]);
+    } else {
+      assert.equal(redirects.length, 0);
+      assert.equal(nodes.fallback.hidden, false);
+      assert.doesNotMatch(nodes.detail.textContent, /fixture-token/);
+    }
+  }
+});
+
+
+
+test("selected-job LIFF handoff sends exact Session and opens verified confirmation", async () => {
+  const { modelLiffDigitalBootstrapHtml } = await import("./src/model-liff-digital-shell.js");
+  const { runInNewContext } = await import("node:vm");
+  const sessionId = "sess_mu8oo9ao_a97c529604a34602";
+  const html = modelLiffDigitalBootstrapHtml({
+    liffId:"2010864854-N34SgCqq",
+    fallback:"https://miniapp.line.me/2010864854-N34SgCqq/?handoff=job-confirmed",
+    sdk:"https://static.line-scdn.net/liff/edge/2/sdk.js",
+    selectedSessionId:sessionId,environment:"published",mode:"primary",
+  });
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes = Object.fromEntries(["status","session-pill","fallback","detail"].map(id => [id,{textContent:"",hidden:true}]));
+  const calls = [], redirects = [];
+  await runInNewContext(script, {
+    URL,URLSearchParams,AbortController,setTimeout,clearTimeout,
+    document:{getElementById:id=>nodes[id]},
+    window:{
+      liff:{init:async()=>{},getIDToken:()=>"test-id-token"},
+      location:{replace:url=>redirects.push(url)},
+    },
+    fetch:async (url,init)=>{
+      calls.push({url,init});
+      return {ok:true,status:200,json:async()=>({
+        ok:true,redirect_url:"https://mmdbkk.com/sigil/confirm/job-model?t=fixture.signed-model",
+      })};
+    },
+  });
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,"/v1/model/selected-job/handoff");
+  assert.equal(JSON.parse(calls[0].init.body).session_id,sessionId);
+  assert.equal(calls[0].init.credentials,"include");
+  assert.ok(calls[0].init.signal);
+  assert.deepEqual(redirects,["/sigil/confirm/job-model?t=fixture.signed-model"]);
+  assert.equal(nodes.fallback.hidden,true);
+});
+
+test("selected-job LIFF request timeout stops loading and shows retry without leaking token", async () => {
+  const { modelLiffDigitalBootstrapHtml } = await import("./src/model-liff-digital-shell.js");
+  const { runInNewContext } = await import("node:vm");
+  const html = modelLiffDigitalBootstrapHtml({
+    liffId:"2010864854-N34SgCqq",
+    fallback:"https://miniapp.line.me/2010864854-N34SgCqq/",
+    sdk:"https://static.line-scdn.net/liff/edge/2/sdk.js",
+    selectedSessionId:"sess_mu8oo9ao_a97c529604a34602",mode:"primary",
+  });
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes = Object.fromEntries(["status","session-pill","fallback","detail"].map(id => [id,{textContent:"",hidden:true}]));
+  const redirects = [];
+  await runInNewContext(script, {
+    URL,URLSearchParams,AbortController,setTimeout,clearTimeout,
+    document:{getElementById:id=>nodes[id]},
+    window:{liff:{init:async()=>{},getIDToken:()=>"private-token"},location:{replace:url=>redirects.push(url)}},
+    fetch:async ()=>{const error=new Error("request interrupted");error.name="AbortError";throw error;},
+  });
+  assert.equal(nodes.fallback.hidden,false);
+  assert.match(nodes.status.textContent,/เปิดรายละเอียดงานไม่สำเร็จ/);
+  assert.match(nodes.detail.textContent,/ไม่ต้องสมัครใหม่/);
+  assert.doesNotMatch(nodes.detail.textContent,/private-token/);
+  assert.deepEqual(redirects,[]);
 });

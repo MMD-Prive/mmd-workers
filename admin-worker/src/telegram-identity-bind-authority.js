@@ -1,3 +1,7 @@
+import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
+import { protectedRoomPolicy } from "../../auth-worker/src/protected-telegram-room-policy.js";
+import { handleJobBoardTelegramBridge } from "./job-board-telegram-bridge.js";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const TELEGRAM_BIND_INTERNAL_PATH = "/__internal/telegram-identity-bind";
 const BINDS_TABLE_DEFAULT = "tblnoEmhS3EpdtV6E";
@@ -7,7 +11,7 @@ const PARTNERS_TABLE_DEFAULT = "tbl1ksDlsTiiGEHWe";
 const MEMBER_ENTITLEMENTS_TABLE_DEFAULT = "tblNImdF9PKAxhXGi";
 const BOT_USERNAME_DEFAULT = "mmdprivebot";
 const BIND_TTL_MS = 15 * 60 * 1000;
-const ALLOWED_INTERNAL_CALLERS = new Set(["member-pages-worker", "partners-worker", "telegram-worker"]);
+const ALLOWED_INTERNAL_CALLERS = new Set(["member-pages-worker", "partners-worker", "telegram-worker", "public-access-worker"]);
 
 export async function handleTelegramBindAuthorityRpc(request, env = {}) {
   let url;
@@ -20,12 +24,37 @@ export async function handleTelegramBindAuthorityRpc(request, env = {}) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return json({ ok:false, error:"invalid_json" }, 400);
 
+  if (["consume_job_board_contact", "job_board_model_contact", "job_board_telegram_ready", "job_application_line"].includes(body.operation)) {
+    return handleJobBoardTelegramBridge(request, env, body, {
+      readModel: recordId => airtableGet(env, modelsTable(env), recordId),
+    });
+  }
+
   if (body.operation === "issue_client" && caller === "member-pages-worker") {
     return json(await issueClientTelegramBind(env, { line_user_id: body.line_user_id }), 200);
   }
   if (body.operation === "issue_partner" && caller === "partners-worker") {
     const result = await issuePartnerTelegramBind(env, { partner_record_id: body.partner_record_id });
     return json(result, result.ok ? 200 : result.status || 400);
+  }
+  if (body.operation === "protected_room_subject" && caller === "telegram-worker") {
+    let lineId = clean(body.line_user_id, 80);
+    if (body.record_id) {
+      if (!/^rec[A-Za-z0-9]{14}$/.test(body.record_id)) return json({ state: "invalid_record" }, 400);
+      const result = await airtableGet(env, entitlementsTable(env), body.record_id);
+      if (!result.ok) return json({ state: "authority_unavailable" }, 503);
+      lineId = clean(result.record.fields?.line_user_id, 80);
+    }
+    if (!/^U[0-9a-f]{32}$/i.test(lineId)) return json({ state: "identity_required" }, 400);
+    const rows = await airtableList(env, clientsTable(env), `{line_user_id}="${lineId}"`, 2);
+    if (!rows.ok) return json({ state: "authority_unavailable" }, 503);
+    const fields = rows.records[0]?.fields;
+    if (rows.records.length !== 1 || !telegramConnectedFromFields(fields)) return json({ state: "identity_review" });
+    return json({ telegram_user_id: clean(fields.telegram_user_id, 40) });
+  }
+  if (body.operation === "protected_room_access" && caller === "telegram-worker") {
+    const result = await readProtectedRoomAccess(env, body.telegram_user_id).catch(() => null);
+    return result ? json(result) : json({ ok: false, state: "authority_unavailable" }, 503);
   }
   if (body.operation === "consume" && caller === "telegram-worker") {
     const result = await consumeTelegramBind(env, {
@@ -207,6 +236,59 @@ async function syncMemberEntitlementsTelegram(env, lineUserIdValue, telegramUser
     }, true).catch(() => null);
   }
   return { ok:true, updated:list.records.length };
+}
+
+export async function readProtectedRoomAccess(env, value) {
+  const userId = clean(value, 40);
+  if (!/^\d{5,20}$/.test(userId)) return { ok: false, state: "identity_invalid" };
+  const lookup = await airtableList(env, clientsTable(env), `{telegram_user_id}="${userId}"`, 2);
+  if (!lookup.ok) return null;
+  const client = lookup.records[0];
+  if (lookup.records.length !== 1 || !telegramConnectedFromFields(client?.fields)) {
+    return { ok: false, state: "verified_identity_required" };
+  }
+  const lineId = clean(client.fields.line_user_id, 80);
+  if (!/^U[0-9a-f]{32}$/i.test(lineId)) return { ok: false, state: "canonical_line_identity_required" };
+
+  const [clients, binds, entitlements] = await Promise.all([
+    airtableList(env, clientsTable(env), `{line_user_id}="${lineId}"`, 2),
+    airtableList(env, bindsTable(env), `AND({telegram_user_id}="${userId}",{role}="client",{status}="consumed")`, 100),
+    airtableList(env, entitlementsTable(env), `{line_user_id}="${lineId}"`, 100),
+  ]);
+  if (![clients, binds, entitlements].every(result => result.ok)
+    || binds.records.length >= 100 || entitlements.records.length >= 100) return null;
+  if (clients.records.length !== 1 || clients.records[0].id !== client.id || !binds.records.length
+    || binds.records.some(record => {
+      const linked = linkedIds(record.fields?.Client);
+      return linked.length !== 1 || linked[0] !== client.id;
+    })) return { ok: false, state: "identity_conflict" };
+
+  const fields = client.fields;
+  const blocked = ["blocked", "suspended", "revoked", "ban", "banned"].includes(normalizeStatus(fields.Status))
+    || [fields.line_display_name, fields.mmd_client_name, fields["Client Name"], fields.notes_raw, fields["Internal Notes"]]
+      .some(text => /#ban(?![a-z0-9_])/i.test(String(text || "")));
+  const lineRecords = entitlements.records;
+  const memberIds = new Set(lineRecords.map(record => clean(record.fields?.member_id, 100)).filter(Boolean));
+  if (memberIds.size !== 1) return { ok: false, state: "canonical_member_identity_required" };
+  const [memberId] = memberIds;
+  const byMember = await airtableList(env, entitlementsTable(env),
+    `{member_id}="${escapeFormula(memberId)}"`, 100);
+  if (!byMember.ok || byMember.records.length >= 100) return null;
+  const records = [...new Map([...lineRecords, ...byMember.records].map(row => [row.id, row])).values()];
+  if (records.some(record => {
+    const linked = linkedIds(record.fields?.client);
+    const rowLine = clean(record.fields?.line_user_id, 80);
+    return linked.length > 1 || (linked.length === 1 && linked[0] !== client.id)
+      || (rowLine && rowLine !== lineId);
+  })) return { ok: false, state: "identity_conflict" };
+  if (blocked || records.some(record => /#ban(?![a-z0-9_])/i.test(String(record.fields?.notes || "")))) {
+    return { ok: false, state: "membership_blocked" };
+  }
+  if (records.some(record => record.fields?.pre_release_review_required === true)) {
+    return { ok: false, state: "pending_owner_review" };
+  }
+  const snapshot = resolveMemberEntitlements(records);
+  return { ok: true, state: "verified", rooms: protectedRoomPolicy(snapshot) };
 }
 
 export function telegramConnectedFromFields(fields = {}) {

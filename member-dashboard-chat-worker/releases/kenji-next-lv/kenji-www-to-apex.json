@@ -1,0 +1,16 @@
+{
+  "ref": "kenji_www_to_apex",
+  "description": "Send the www Kenji member entry to the MY MMD apex host",
+  "expression": "(http.host eq \"www.mmdbkk.com\" and http.request.uri.path in {\"/member/kenji\" \"/member/kenji/\"} and http.request.method in {\"GET\" \"HEAD\"})",
+  "action": "redirect",
+  "action_parameters": {
+    "from_value": {
+      "target_url": {
+        "value": "https://mmdbkk.com/member/kenji"
+      },
+      "status_code": 302,
+      "preserve_query_string": false
+    }
+  },
+  "enabled": true
+}
