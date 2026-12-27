@@ -396,9 +396,9 @@
   function staticCopy(lang){
     const d=COPY[lang];
     const requirements = {
-      th: ['ใช้บัญชีสมาชิก MMD ที่ยังมีสิทธิ์ · งบเริ่มต้น 3,500 บาท','MMD จะเช็กคิวตามรายละเอียดในคำขอก่อนยืนยัน'],
-      en: ['Active MMD membership · Budget from ฿3,500','MMD checks availability and details before confirming.'],
-      zh: ['需有效 MMD 会员资格 · 预算 ฿3,500 起','MMD 将先核实档期与详情，再确认预约。'],
+      th: ['ใช้บัญชีสมาชิก MMD ที่ยังมีสิทธิ์ · งบเริ่มต้น 4,000 บาท','MMD จะเช็กคิวตามรายละเอียดในคำขอก่อนยืนยัน'],
+      en: ['Active MMD membership · Budget from ฿4,000','MMD checks availability and details before confirming.'],
+      zh: ['需有效 MMD 会员资格 · 预算 ฿4,000 起','MMD 将先核实档期与详情，再确认预约。'],
     };
     const [access, followup] = requirements[lang] || requirements.th;
     setText(root.querySelector('[data-bk10-access]'), access);
