@@ -47,9 +47,11 @@ async function memberRecords(env, lineUserId, memberId) {
   const members = await read(env, env.AIRTABLE_TABLE_MEMBERS_ID || MEMBERS, `{line_id}="${lineUserId}"`);
   const member = members.find(row => !memberId || row.fields?.member_id === memberId);
   const id = memberId || String(member?.fields?.member_id || "").trim();
+  if (members.length !== 1 || !member || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error("member_identity_required");
   const byMember = /^[A-Za-z0-9_-]{1,128}$/.test(id) ? `{member_id}="${id}"` : "";
   const rows = await read(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || ENTITLEMENTS,
     byMember ? `OR(${byMember},{line_user_id}="${lineUserId}")` : `{line_user_id}="${lineUserId}"`);
+  if (rows.some(r => !r?.fields || (r.fields.member_id && r.fields.member_id !== id))) throw new Error("member_history_conflict");
   return { rows, date_joined: member?.fields?.["Date Joined"] };
 }
 

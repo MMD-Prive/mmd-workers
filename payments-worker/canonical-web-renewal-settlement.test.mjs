@@ -396,3 +396,20 @@ test("a replaced owner link gives no rights", async () => {
   assert.notEqual(body.entitlement_materialized, true);
   assert.equal(h.tables.entitlements.length, 1);
 });
+
+test("poster renewal: late signup, prior CARE BACK and retry use the verified paid term", async () => {
+  for (const [rule,expiry] of [["","2029-03-31"],["care_back_private_standard_2026","2028-03-30"],["care_back_premium_90_2026","2027-12-31"]]) {
+    const h=harness();
+    Object.assign(h.tables.payments[0].fields,{amount_thb:2500, package_code:"premium", paid_at:"2026-12-27T05:00:00Z"});
+    Object.assign(h.tables.renewals[0].fields,{requested_package:"premium",renewal_amount_thb:2500});
+    Object.assign(h.tables.packages[0].fields,{code:"premium",duration_days:730,renew_price:2500});
+    Object.assign(h.tables.entitlements[0].fields,{capability:"private_premium",entitlement_level:"premium",package_code:"premium",
+      expire_at:"2026-12-31T00:00:00Z",start_at:"2026-10-10T00:00:00Z",notes:"action=signup",membership_expiry_rule:rule});
+    for (let i=0;i<2;i++) {
+      const body=await (await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+      assert.equal(body.entitlement_materialized,true);
+      assert.equal(h.tables.entitlements.at(-1).fields.expire_at.slice(0,10),expiry);
+      assert.equal(h.tables.entitlements.length,2);
+    }
+  }
+});

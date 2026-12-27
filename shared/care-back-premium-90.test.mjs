@@ -56,3 +56,21 @@ test("Standard and a period the owner scheduled are untouched", () => {
   assert.deepEqual([careBackPromotion(renewal({ promotions: [own] }), { rows: [row()] }).promotion].map(p => [p.bonus_months, p.bonus_days]), [[3, 0]]);
   assert.equal(addPremium90(null, { package_code: "standard", paid_at: PAID }), null);
 });
+
+test("27 Dec Bangkok poster: prior CARE BACK and prior 90-day bonus are distinct", () => {
+  const late = { start_at: "2026-11-06", notes: "action=signup" };
+  const quote = (history, paid_at="2026-12-26T17:00:00Z") =>
+    careBackPromotion(renewal({ paid_at }), { rows: history.map(row), date_joined:"2026-11-06" }).promotion;
+  assert.equal(quote([late], "2026-12-26T16:59:59Z").bonus_years, 0);
+  assert.equal(quote([late]).bonus_years, 1);
+  assert.equal(quote([late]).bonus_days, 90);
+  for (const code of ["care_back_private_standard_2026","november_returning_standard_2026","care_back_first_standard_december_2026"]) {
+    const result = quote([late, {membership_expiry_rule:code}]);
+    assert.deepEqual([result.bonus_years,result.bonus_days],[0,90]);
+  }
+  assert.equal(quote([late, { notes:"promotion=care_back_premium_90_2026" }]), null);
+  assert.equal(quote([late, { notes:"+90 days", benefit_reversed_at:PAID }]).bonus_years,1);
+  assert.equal(quote([]),null);
+  assert.equal(quote([late],"2026-12-31T16:59:59.999Z").bonus_years,1);
+  assert.equal(quote([late],"2026-12-31T17:00:00Z"),null);
+});

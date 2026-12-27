@@ -61,3 +61,15 @@ test('invalid request and changed package retain validation',async()=>{
   const result=await withLiffRenewalEligibility(req('purchase',{method:'POST',body:JSON.stringify({package_code:'premium'})}),env,()=>assert.fail(),deps);
   assert.equal(result.status,409);
 });
+
+for (const tier of ['standard','premium']) test(tier+' over 90 days routes to signup and blocks purchase',async()=>{
+  const s=session(tier,91);
+  s.memberProfile.membership_expires_at=new Date(Date.now()-91*86400000).toISOString();
+  const call=r=>withLiffRenewalEligibility(r,env,()=>assert.fail('no checkout'),{readSession:async()=>s});
+  const offer=await (await call(req())).json();
+  assert.equal(offer.status,'signup_instead');
+  assert.equal(offer.payment_available,false);
+  const purchase=await call(req('purchase',{method:'POST',body:JSON.stringify({package_code:tier})}));
+  assert.equal(purchase.status,409);
+  assert.equal((await purchase.json()).entitlement_granted,false);
+});

@@ -67,3 +67,28 @@ export function composeLinkedRenewal(modules) {
   if (updated.toLowerCase().includes('</script')) throw Error('Unexpected script terminator');
   return {[reader]:server,[rc]:once(modules[rc],line,'const ADAPTER = '+JSON.stringify(updated)+';')};
 }
+
+// Only the isolated RC22 renewal read uses this overlay. Status retains its existing route.
+export function composeRenewal365(modules) {
+  const api='isolated-qa-staging-worker/renewal-auto.mjs', ui='liff2027-rc22-qa.mjs';
+  const replace=(s,a,b,n=1)=>{
+    if(s.split(a).length!==n+1)throw Error('Renewal QA baseline changed: '+a);
+    return s.replaceAll(a,()=>b);
+  };
+  let u=replace(modules[api],"const rc22=r.headers.get('X-Kenji-View')==='rc22';",
+    "const renewal22=r.headers.get('X-Kenji-View')==='rc22-renew';\n    const rc22=renewal22||r.headers.get('X-Kenji-View')==='rc22';");
+  u=replace(u,'if(rc22 && access.standard &&','if(rc22 && !renewal22 && access.standard &&');
+  u=replace(u,'if(rc22 && (access.standard || subject!==access.premiumSubject))',
+    "if(rc22 && !(access.standard===true ? renewal22 && subject!==access.premiumSubject : subject===access.premiumSubject))");
+  u=replace(u,"if(rc22 && isReview(member))","if(rc22 && !access.standard && isReview(member))");
+  u=replace(u,"sample.status==='ready' && sample.package_code==='premium' ?",
+    "sample.status==='ready' && sample.membership_years===1 && (sample.package_code==='premium' ? sample.amount_thb===2500 : renewal22 && sample.package_code==='standard' && sample.amount_thb===1000) ?");
+  let f=replace(modules[ui],"'X-Kenji-View':'rc22'","'X-Kenji-View':mode==='renew'?'rc22-renew':'rc22'",2);
+  f=replace(f,"if(m.tier!=='Premium'||!['active','expired','grace'].includes(m.state)","if((m.tier!=='Premium'&&C.mode!=='renew')||!['active','expired','grace'].includes(m.state)",2);
+  f=replace(f,"if(kind==='route')return null;","if(kind==='route')return mode==='renew'?{error:503}:null;",2);
+  f=replace(f,"return {ok:true,status:'review_required',package_code:'premium',payment_available:false};\\n  return {ok:true,status:'ready',package_code:'premium',payment_available:false,",
+    "return {ok:true,status:'review_required',package_code:m.tier.toLowerCase(),payment_available:false};\\n  return {ok:true,status:'ready',package_code:m.tier.toLowerCase(),payment_available:false, promotion_label:offer.promotion_label,",2);
+  u=replace(u,'{amount_thb:sample.amount_thb,membership_years:sample.membership_years,renewal_starts_at:sample.membership_start_at}',
+    "{amount_thb:sample.amount_thb,membership_years:sample.membership_years,renewal_starts_at:sample.membership_start_at,...(renewal22 && Date.now()<Date.parse('2027-01-01T00:00:00+07:00') ? {promotion_label:sample.package_code==='standard'?'ยอดใช้บริการ 10,000 บาทขึ้นไปใน 365 วัน · รับเพิ่ม 180 วันตามเงื่อนไข · ถึง 31 ธ.ค. 2569 เวลา 23:59 น.':'ยอดใช้บริการ 20,000 บาทขึ้นไปใน 365 วัน · เพิ่ม 90 วันหากยังไม่เคยรับโบนัสนี้ และเพิ่ม 1 ปีหากยังไม่เคยรับ CARE BACK · รอตรวจประวัติสิทธิ์ · ถึง 31 ธ.ค. 2569 เวลา 23:59 น.'}:{})}");
+  return {[api]:u,[ui]:f};
+}

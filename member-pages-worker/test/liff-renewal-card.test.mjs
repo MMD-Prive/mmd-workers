@@ -90,11 +90,12 @@ test("expired within 90 days is offered at the original price", async () => {
   assert.equal(payload.amount_thb, 1000);
 });
 
-test("expired beyond 90 days requires owner review without a signup assumption", async () => {
-  const fx = await fixture({ expires: new Date(Date.now() - 400 * 86400000).toISOString() });
+for (const age of [91, 400]) test(`expired ${age} days requires signup and cannot initiate renewal payment`, async () => {
+  const fx = await fixture({ expires: new Date(Date.now() - age * 86400000).toISOString() });
   const payload = await (await get(fx)).json();
-  assert.equal(payload.status, "contact_owner");
+  assert.equal(payload.status, "signup_instead");
   assert.equal(payload.payment_available, false);
+  assert.equal(payload.amount_thb == null, true);
   assert.equal((await post(fx, { package_code: "standard" })).status, 409);
   assert.equal(fx.calls.length, 0);
 });

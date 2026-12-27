@@ -39,6 +39,7 @@ export function addPremium90(promotion, { package_code = "", paid_at = "", rows 
 export function careBackPromotion(payment, { rows = [], date_joined = "", signup_terms = false } = {}) {
   if (signup_terms) return { promotion: null, withheld: "" };
   const guarded = guardOnePlusOne(currentPrivateMembershipPromotion(payment), { paid_at: payment.paid_at, rows, date_joined });
+  if (guarded.withheld === "history_unverified") return guarded;
   const owner_scheduled = managedPromotion(payment.promotions, payment) !== undefined;
   return { ...guarded, promotion: addPremium90(guarded.promotion, { package_code: payment.package_code, paid_at: payment.paid_at, rows, owner_scheduled }) };
 }

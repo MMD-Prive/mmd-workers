@@ -48,7 +48,7 @@ function reviewResponse(context, method) {
   if (method === "POST") return json({ ok: false, error: { code: "LIFF_RENEWAL_REVIEW_REQUIRED" },
     reason: safe.reason, payment_available: false, entitlement_granted: false }, 409);
   return json({ ok: true, schema: "mmd_liff_renewal_offer_v1", ...safe,
-    status: "contact_owner", payment_available: false, amount_thb: null,
+    status: safe.reason === "renewal_expired_over_90_days_review_required" ? "signup_instead" : "contact_owner", payment_available: false, amount_thb: null,
     entitlement_granted: false, official_verification_required: true });
 }
 
