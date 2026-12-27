@@ -2,10 +2,13 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 export function compose(entry) {
-  const previous = original(entry);
+  const v25 = "||url.pathname==='/member/kenji/draft-v25'";
+  const current = createHash('sha256').update(entry).digest('hex') ===
+    '9674e382b7dde1e50cbfd432b0b05d281468baa2ba032853701ebe157ae08318';
+  const previous = original(current ? entry.replace(v25, '') : entry);
   const marker = "if(url.pathname==='/member/kenji/draft-v21')return perDraft";
   assert.equal(previous.split(marker).length,2);
-  return previous.replace(marker,"if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25')return perDraft");
+  return previous.replace(marker,"if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25'||url.pathname==='/member/kenji/draft-v26')return perDraft");
 }
 
 function original(entry) {
