@@ -38,3 +38,6 @@ test('Telegram sender uses injected transport, bounded timeout and environment c
   assert.deepEqual(JSON.parse(request.options.body), {chat_id:'chat',text:'hello',disable_web_page_preview:true});
   await assert.rejects(notify.sendTelegram('hello', {TELEGRAM_BOT_TOKEN:'token', TELEGRAM_DEPLOY_CHAT_ID:'chat'}, async () => new Response('{}', {status:503})), /HTTP 503/);
 });
+
+// Temporary Cloudflare Pages CI verification only.
+throw new Error("MMD_CI_EXPECTED_FAILURE");
