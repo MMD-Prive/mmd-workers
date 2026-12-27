@@ -1,0 +1,502 @@
+{
+  "recorded_at": "2026-12-14T08:44:52.107812+00:00",
+  "checks": {
+    "focused_local": {
+      "passed": 73,
+      "failed": 0
+    },
+    "existing_dashboard_regressions": {
+      "passed": 70,
+      "failed": 0,
+      "rerun_for_account_recovery": true
+    },
+    "staging_live": {
+      "scope": "Current retained-navigation Stage with authenticated browser evidence; previous HTTP captures remain separately dated",
+      "unsigned_http": "passed",
+      "asset_hashes": "19 unchanged assets retain prior HTTP evidence; new runtime matches immutable KV readback; fresh executor HTTP probe returned 403 and is not a passed served-byte check",
+      "browser_auth_gate": "passed; displayed LINE verification link without private data",
+      "actual_line": "Owner completed actual LINE authentication. Fold, Profile, Jobs, More/history, original Console and return navigation passed for the observed empty-work account. Expected Model identity confirmation pending."
+    },
+    "real_line": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+    "production_traffic": "Original Presentation and Console versions unchanged at 100%; re-read 2026-12-14T10:45:15.225Z after latest Stage deployment",
+    "ci_code_commit": {
+      "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0
+    },
+    "latest_staging_tests": {
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "local account-recovery candidate; live provider email/QR options also observed; linked real Model acceptance remains pending"
+    },
+    "ci_latest_code_commit": {
+      "sha": "0e530080ad6f41f27a1581eaebfa393e17f29d83",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0
+    },
+    "account_recovery": "passed local suites, pinned build and Stage source readback; corrected query routing; actual LINE email/QR options observed",
+    "focused_ci_command_local": {
+      "passed": 107,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "Console, Stage, Fold entry, account recovery and account-page routing suites with the exact saved live baseline",
+      "hosted_ci_result": false,
+      "source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89"
+    },
+    "pinned_live_patch_latest": {
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "source_pin": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b"
+    },
+    "retained_account_pages": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "test_sha256": "255522aaff4e9350a0901ce34860ea00eb4c38d3efc8d1929fd97791163e374f",
+      "overlaps_focused_local": true
+    },
+    "hosted_ci_navigation_followup": {
+      "pr": 3575,
+      "sha": "5a46159df69550a544091b1fd664c4f2365d17f1",
+      "observed_at": "2026-12-14T10:55:05Z",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0,
+      "pending": 0,
+      "deployment_job": "skipped",
+      "scope": "Exact code head; a later evidence-only head must be checked separately"
+    }
+  },
+  "actual_line_attempts": [
+    {
+      "attempt": 1,
+      "reported_attempt_date": "2026-12-14",
+      "entry_context": "User reported scanning the official Staging miniapp entry in LINE.",
+      "reported_entry": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify",
+      "expected_landing": "/sigil/model/dashboard/r5-qa/fold",
+      "result": "failed_expected_landing",
+      "evidence_type": "user-supplied mobile screenshot",
+      "screenshot": {
+        "format": "webp",
+        "width": 591,
+        "height": 1280,
+        "bytes": 37350,
+        "sha256": "a4ef85dc1ad65648725f9e48a2b08c4954e02e439542bce41eaa0f6fae81b11f",
+        "raw_image_committed": false,
+        "visible_device_clock": "15:59",
+        "capture_date_and_timezone_proven": false
+      },
+      "visible_observations": [
+        "Host label mmdbkk.com",
+        "Title MY MODEL · พื้นที่ของคุณ",
+        "Legacy cream DIGITAL MODEL WORKSPACE presentation",
+        "Made in Webflow badge",
+        "Account-connected message displayed; this alone does not prove authentication or ownership"
+      ],
+      "full_landing_url_visible": false,
+      "candidate_version_proven": false,
+      "root_cause": "Not established by this screenshot",
+      "acceptance_pending": [
+        "Successful LINE identity/token exchange",
+        "Same model account and owner binding",
+        "Correct r5 Fold landing",
+        "Public / SĪGIL entitlements and cross-account isolation",
+        "Jobs and operational Console access",
+        "Profile access",
+        "Work history and income access",
+        "Reopening the same link"
+      ],
+      "production_release_gate": "held; requires corrected Staging and actual LINE evidence"
+    },
+    {
+      "attempt": 2,
+      "observed_at_utc": "2026-12-14T09:15:46.369783+00:00",
+      "evidence_type": "live cloud browser, actual LINE account login continuation",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "staging_version": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+      "result": "failed_expected_landing",
+      "observed_callback_origin": "https://mmdbkk.com",
+      "observed_callback_path": "/sigil/model/dashboard",
+      "observed_liff_state": "/r5-qa",
+      "oauth_response_parameter_names_present": [
+        "code",
+        "state",
+        "liffClientId",
+        "liffRedirectUri"
+      ],
+      "oauth_values_recorded": false,
+      "observed_title": "MY MODEL · พื้นที่ของคุณ",
+      "visible_legacy_marker": "Made in Webflow",
+      "model_token_exchange_verified": false,
+      "actual_model_identity_verified": false,
+      "production_changed": false,
+      "finding": "The Published MINIAPP SDK rewrote the explicit stage redirect URI into the configured primary URL with a nested path and no flow=verify. The primary served the legacy Webflow page."
+    },
+    {
+      "attempt": 3,
+      "observed_at_utc": "2026-12-14T09:25:05.815884+00:00",
+      "evidence_type": "live cloud browser with existing LINE login context",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "staging_version": "5f27a630-ab05-4637-8828-74412dd80224",
+      "observed_final_origin": "https://mmdbkk.com",
+      "observed_final_path": "/sigil/model/dashboard/r5-qa",
+      "observed_title": "MY MODEL",
+      "visible_state": "identity_review_required",
+      "visible_message": "MMD กำลังตรวจสอบการเชื่อมข้อมูลเดิม ไม่ต้องสมัครซ้ำครับ",
+      "result": "identity_review_gate_preserved; Fold acceptance pending correct existing Model account",
+      "legacy_webflow_page_observed": false,
+      "fresh_oauth_round_trip_proven": false,
+      "canonical_model_access_granted": false,
+      "account_details_recorded": false,
+      "owner_clarification": "The prior attempt used the existing browser account; the owner is preparing a different account already used for MY MODEL. No identity binding was changed.",
+      "production_changed": false
+    },
+    {
+      "attempt": 4,
+      "recorded_at": "2026-12-14T10:16:03.166103+00:00",
+      "evidence_type": "live cloud browser, explicit account-change and actual LINE provider UI",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?account=change",
+      "staging_version": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+      "initial_result": "Stage query URL initially selected Production parent route and MiniApp navigation QR",
+      "route_correction": {
+        "pattern_before": "mmdbkk.com/sigil/model/dashboard/r5-qa",
+        "pattern_after": "mmdbkk.com/sigil/model/dashboard/r5-qa*",
+        "all_other_routes_unchanged": true
+      },
+      "final_result": "LINE email/password form and fresh authentication QR options reached",
+      "visible_provider_origin": "https://access.line.me",
+      "visible_controls": [
+        "Email address",
+        "Password",
+        "QR code login",
+        "Generate new QR code",
+        "Log in with email"
+      ],
+      "credentials_entered": false,
+      "oauth_values_recorded": false,
+      "authentication_completed": false,
+      "linked_model_data_acceptance": "pending",
+      "owner_clarification": "The next account is a real Model account already in use, not a test identity. Inspect existing data without submitting business-data changes.",
+      "production_changed": false
+    },
+    {
+      "attempt": 5,
+      "recorded_at": "2026-12-14T10:38:58.731070+00:00",
+      "evidence_type": "live browser after owner completed actual LINE sign-in",
+      "staging_version": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+      "observed_final_origin": "https://mmdbkk.com",
+      "observed_final_path": "/sigil/model/dashboard/r5-qa/fold",
+      "observed_title": "งานของฉัน · MY MODEL",
+      "visible_state": "ยังไม่มีงานที่ได้รับมอบหมาย",
+      "result": "Authenticated Fold reached and reopened. Retained profile navigation failed by returning to LINE MiniApp navigation QR.",
+      "reopen_fold_passed": true,
+      "profile_link_target": "/sigil/model/dashboard/profile?lang=th",
+      "profile_observed_destination": "https://miniapp.line.me/2010864854-N34SgCqq/?lang=th",
+      "account_identity_name_in_fold_ui": false,
+      "profile_jobs_and_income_acceptance": "pending retained-navigation correction",
+      "business_data_mutations": false,
+      "oauth_values_or_personal_account_values_recorded": false,
+      "production_changed": false
+    },
+    {
+      "attempt": 6,
+      "recorded_at": "2026-12-14T10:53:16Z",
+      "evidence_type": "live cloud browser continuing the owner-completed actual LINE authentication",
+      "staging_version": "53b104c8-5b9a-4c5a-ae1a-e4297e93134e",
+      "source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89",
+      "result": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+      "checks": {
+        "fold_reload": "passed; authenticated empty assigned-job state",
+        "profile": "opened retained Stage profile and displayed LINE VERIFIED without returning to the Mini App login",
+        "more_history": "opened retained Stage More/history, displayed a Model account name and no linked history",
+        "jobs": "opened retained Stage Jobs and displayed LINE VERIFIED with no active verified job",
+        "home_return": "returned to Stage Fold with the same session",
+        "direct_fold_history_link": "opened /sigil/model/dashboard/r5-qa/more?lang=th#history",
+        "original_console": "opened /sigil/model/console?lang=th and displayed its existing no-active-job state; returned to Stage Fold"
+      },
+      "identity_display_name_observed": true,
+      "expected_model_identity_owner_confirmation": "pending; question sent privately to owner",
+      "business_data_mutations": false,
+      "identity_binding_changes": false,
+      "oauth_values_personal_names_contacts_ids_or_financial_values_committed": false,
+      "unexercised": [
+        "positive assigned Public job",
+        "positive assigned SĪGIL job",
+        "real cross-account job isolation using two sessions",
+        "job detail and operational action states",
+        "non-empty linked history and actual earnings totals",
+        "fresh mobile in-client round trip on this navigation revision"
+      ],
+      "production_changed": false
+    }
+  ],
+  "artifacts": {
+    "staging-entry.mjs": {
+      "path": ".build-r5/staging-entry.mjs",
+      "sha256": "61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364",
+      "bytes": 688650,
+      "built": true,
+      "production_deployed": false
+    },
+    "console-entry.mjs": {
+      "path": ".build-r5/console-entry.mjs",
+      "sha256": "040fc81884a930e0e070ae80359c22c7d9e1d8ef016a8ebfb94c5b655f3976af",
+      "bytes": 604706,
+      "built": true,
+      "production_deployed": false
+    },
+    "dashboard-entry.mjs": {
+      "sha256": "9d864568b51f780205658fba057afc1c28fd14be262318e37cfe060b2bbced73",
+      "bytes": 424358
+    },
+    "dashboard-entry-account-recovery.mjs": {
+      "path": ".build-r5/dashboard-entry-account-recovery.mjs",
+      "sha256": "c38c8b11e75f2be3e6d1a38f293869a7f1edf79961174ec59f74d591a32fa164",
+      "bytes": 436168,
+      "built": true,
+      "local_hash_and_size_verified_at": "2026-12-14T10:11:25.842772+00:00",
+      "method": "12 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+      "declared_byte_edits": 12,
+      "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+      "baseline_bytes": 422441,
+      "all_other_bytes_and_live_outer_fold_overlay_preserved": true,
+      "production_deployed": false
+    },
+    "dashboard-entry-retained-pages.mjs": {
+      "path": ".build-r5/dashboard-entry-retained-pages.mjs",
+      "sha256": "cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10",
+      "bytes": 436870,
+      "built": true,
+      "production_deployed": false,
+      "method": "13 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+      "declared_byte_edits": 13,
+      "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+      "baseline_bytes": 422441,
+      "all_other_bytes_and_live_outer_fold_overlay_preserved": true
+    }
+  },
+  "r5_asset_count": 20,
+  "r5_asset_bytes": 15372417,
+  "runtime_asset": {
+    "name": "r5-fold-runtime.js",
+    "key": "r5/b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+    "sha256": "b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+    "bytes": 40977,
+    "kv_readback_exact": true,
+    "old_keys_retained": true
+  },
+  "staging_entry_correction": {
+    "recorded_at": "2026-12-14T09:08:02.243395+00:00",
+    "scope": "existing Staging Verify document only",
+    "source_sha256": "a28c9cc9f49f1137320f1afeb059b3600df354b56680f315641dd767f58888b7",
+    "bytes": 48291,
+    "direct_entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "explicit_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "local_staging_tests": {
+      "passed": 12,
+      "failed": 0
+    },
+    "candidate_primary_entry_regressions": {
+      "passed": 10,
+      "failed": 0
+    },
+    "deployed": true,
+    "actual_line": "failed expected landing; MINIAPP SDK converted explicit redirect URI back to configured primary with nested staging path",
+    "published_miniapp_primary_changed": false,
+    "production_changed": false,
+    "version_id": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+    "source_readback_exact": true
+  },
+  "staging_primary_handoff_correction": {
+    "recorded_at": "2026-12-14T09:19:51.218945+00:00",
+    "scope": "existing Staging Verify GET/HEAD only",
+    "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
+    "bytes": 48612,
+    "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+    "only_expired_navigation_hint": "mmd_liff_boot; Path=/",
+    "auth_and_selected_job_cookies_preserved": true,
+    "local_staging_tests": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "includes_preserved_live_bundle_cookie_transition": true
+    },
+    "deployed": true,
+    "actual_line": "live direct Staging entry reached identity_review_required for the existing browser account; user confirmed a different Model account will be used",
+    "production_changed": false,
+    "version_id": "5f27a630-ab05-4637-8828-74412dd80224",
+    "source_commit": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
+    "source_readback_exact": true,
+    "fresh_oauth_callback_reobserved": false
+  },
+  "account_recovery": {
+    "recorded_at": "2026-12-14T10:11:25.842772+00:00",
+    "scope": "existing generic r5 Verify document and a same-origin browser-session reset POST",
+    "chooser_query": "account=change",
+    "chooser_waits_for_user_gesture_before_sdk_init_and_exchange": true,
+    "native_line_behavior": "open the fixed chooser URL in an external browser",
+    "external_browser_behavior": "after explicit user action and any pending exchange settles, reset browser Model cookies, log out of LIFF and start LINE login with the fixed Verify return URL",
+    "provider_account_selection": "LINE supplies Log in to another account, email or QR options; the application does not collect LINE credentials or change account email",
+    "provider_email_or_qr_observed_for_this_candidate": true,
+    "reset": {
+      "method": "POST",
+      "path_scope": "exact configured Verify root",
+      "feature_flag_required": true,
+      "same_origin_required": true,
+      "required_action_header": "x-mmd-account-action: restart",
+      "invoked_only_by_explicit_account_change_action": true,
+      "timeout_including_response_json_ms": 15000,
+      "expires_browser_cookies": [
+        {
+          "name": "mmd_model_session_v1",
+          "path": "/v1/model"
+        },
+        {
+          "name": "mmd_liff_boot",
+          "path": "/"
+        },
+        {
+          "name": "mmd_model_selected_job",
+          "path": "/sigil/model/dashboard"
+        },
+        {
+          "name": "mmd_model_selected_job_session",
+          "path": "/sigil/model/dashboard"
+        }
+      ],
+      "backend_calls": false,
+      "identity_binding_mutation": false,
+      "profile_job_permission_or_income_mutation": false
+    },
+    "default_flag_off_and_explicit_job_flows_byte_identical": true,
+    "helper_sha256": "ebf085e8aca071b82f702aab6b8064fd85d4e97234b411319f8ba3120c6a5000",
+    "local_tests": {
+      "helper": {
+        "passed": 14,
+        "failed": 0
+      },
+      "production_entry": {
+        "passed": 12,
+        "failed": 0
+      },
+      "staging": {
+        "passed": 17,
+        "failed": 0
+      },
+      "pinned_live_patch": {
+        "passed": 9,
+        "failed": 0
+      },
+      "note": "These suites overlap the 90-test local focused CI command; totals are not additive and do not constitute actual-account evidence."
+    },
+    "whitespace_validation": "passed",
+    "staging_deployed": true,
+    "staging_status": "Deployed and byte-verified. Query-bearing chooser and fixed callback now route to Stage. Browser verified the chooser button opens LINE email/password, then QR code login with Generate new QR code and Log in with email.",
+    "production_changed": false,
+    "actual_linked_model_account_acceptance": "pending",
+    "production_release_gate": "held pending authentication with the real Model account and Fold, permissions, jobs, profile and income acceptance",
+    "staging_version": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+    "source_commit": "2c42bf1773db5716058df1a36aec7281118ddb43",
+    "staging_source_sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
+    "source_readback_exact": true,
+    "route_correction": {
+      "before": {
+        "id": "50f6024b710e4e469da5a9fb90b134f5",
+        "pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa",
+        "script": "model-r5-staging-worker",
+        "request_limit_fail_open": false
+      },
+      "after": {
+        "id": "50f6024b710e4e469da5a9fb90b134f5",
+        "pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa*",
+        "script": "model-r5-staging-worker",
+        "request_limit_fail_open": false
+      },
+      "all_other_routes_unchanged": true,
+      "checked_at": "2026-12-14T10:13:07.730Z"
+    }
+  },
+  "next_required_step": "Confirm that the visible Model account is the owner-intended account and its empty work/history state is expected. Review current PR hosted CI. Keep unexercised positive job/lane/income checks explicit; do not create or relink data to make acceptance pass. Production remains held.",
+  "active_review": {
+    "number": 3575,
+    "state": "open",
+    "draft": true,
+    "previous_reviews": [
+      {
+        "number": 3565,
+        "merged_at": "2026-12-14T10:02:44Z"
+      },
+      {
+        "number": 3571,
+        "merged_at": "2026-12-14T10:37:48Z",
+        "merged_head": "0e530080ad6f41f27a1581eaebfa393e17f29d83"
+      }
+    ],
+    "stage_source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89",
+    "followup_scope": "Exact navigation patch rebased onto main; all 16 file blobs match the staged source commit",
+    "code_head": "5a46159df69550a544091b1fd664c4f2365d17f1",
+    "observed_at": "2026-12-14T10:55:05Z"
+  },
+  "updated_at": "2026-12-14T10:53:16Z",
+  "artifact_history": [
+    {
+      "recorded_before": "2026-12-14T10:53:16Z",
+      "artifacts": {
+        "staging-entry.mjs": {
+          "path": ".build-r5/staging-entry.mjs",
+          "sha256": "61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364",
+          "bytes": 688650,
+          "built": true,
+          "production_deployed": false
+        },
+        "console-entry.mjs": {
+          "path": ".build-r5/console-entry.mjs",
+          "sha256": "040fc81884a930e0e070ae80359c22c7d9e1d8ef016a8ebfb94c5b655f3976af",
+          "bytes": 604706,
+          "built": true,
+          "production_deployed": false
+        },
+        "dashboard-entry.mjs": {
+          "sha256": "9d864568b51f780205658fba057afc1c28fd14be262318e37cfe060b2bbced73",
+          "bytes": 424358
+        },
+        "dashboard-entry-account-recovery.mjs": {
+          "path": ".build-r5/dashboard-entry-account-recovery.mjs",
+          "sha256": "c38c8b11e75f2be3e6d1a38f293869a7f1edf79961174ec59f74d591a32fa164",
+          "bytes": 436168,
+          "built": true,
+          "local_hash_and_size_verified_at": "2026-12-14T10:11:25.842772+00:00",
+          "method": "12 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+          "declared_byte_edits": 12,
+          "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+          "baseline_bytes": 422441,
+          "all_other_bytes_and_live_outer_fold_overlay_preserved": true,
+          "production_deployed": false
+        },
+        "dashboard-entry-retained-pages.mjs": {
+          "path": ".build-r5/dashboard-entry-retained-pages.mjs",
+          "sha256": "cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10",
+          "bytes": 436870,
+          "built": true,
+          "production_deployed": false,
+          "method": "13 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+          "declared_byte_edits": 13,
+          "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+          "baseline_bytes": 422441,
+          "all_other_bytes_and_live_outer_fold_overlay_preserved": true
+        }
+      },
+      "runtime_asset": {
+        "name": "r5-fold-runtime.js",
+        "key": "r5/840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+        "sha256": "840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+        "bytes": 40758
+      },
+      "r5_asset_bytes": 15372198
+    }
+  ]
+}

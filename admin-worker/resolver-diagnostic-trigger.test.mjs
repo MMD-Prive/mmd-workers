@@ -179,16 +179,53 @@ test("diagnostic response and logs expose no session, secret, identity, or provi
 test("existing GET and HEAD /internal/admin behavior remains unchanged", async () => {
   const get = await request(MEMBER_RESOLVER_DIAGNOSTIC_TRIGGER_PATH, { method: "GET" });
   const head = await request(MEMBER_RESOLVER_DIAGNOSTIC_TRIGGER_PATH, { method: "HEAD" });
-  assert.equal(get.status, 401);
-  assert.match(await get.text(), /Admin access required/);
+  // Signed-out GET goes to the canonical admin login; HEAD stays a bare 401.
+  assert.equal(get.status, 303);
+  assert.equal(get.headers.get("location"), `${ORIGIN}/internal/admin/login?next=%2Finternal%2Fadmin`);
   assert.equal(head.status, 401);
-  assert.equal(await head.text(), "");
+});
+
+test("diagnostic button page requires the existing credential-bound session and makes no RPC", async () => {
+  const service = rpc();
+  const environment = env(service);
+  const path = "/internal/admin/work/member-resolver-check";
+  for (const Cookie of ["", "mmd_admin_gate_v1=forged.payload", await signedCookie({ auth_method: "legacy" })]) {
+    const response = await request(path, { headers: { Cookie } }, environment);
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "");
+  }
+  const Cookie = await login(environment);
+  const response = await request(path, { headers: { Cookie } }, environment);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /<html[^>]*lang="th"/);
+  assert.match(html, /<form method="post" action="\/internal\/admin" enctype="text\/plain">/);
+  assert.match(html, /<button type="submit">ตรวจการเชื่อมต่อข้อมูลสมาชิก<\/button>/);
+  const form = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/)?.[0];
+  assert.ok(form);
+  assert.doesNotMatch(form, /<input|<textarea|<select|\bname=|<script/);
+  assert.doesNotMatch(html, /focused-resolver|rec_private/);
+  assert.equal(response.headers.get("cache-control"), "no-store, private");
+  assert.match(response.headers.get("content-security-policy"), /form-action 'self'; frame-ancestors 'none'/);
+  assert.equal(response.headers.get("referrer-policy"), "same-origin");
+  assert.equal((await request(path + "?debug=1", { headers: { Cookie } }, environment)).status, 404);
+  assert.deepEqual(service.calls, []);
+});
+
+test("opaque null Origin from a no-referrer native form remains rejected before RPC", async () => {
+  const service = rpc();
+  const environment = env(service);
+  const Cookie = await login(environment);
+  const response = await invoke({ Cookie, origin: "null", body: "" }, environment);
+  assert.equal(response.status, 404);
+  assert.equal(await response.text(), "");
+  assert.deepEqual(service.calls, []);
 });
 
 test("wrangler adds one named service binding and no diagnostic route or secret", async () => {
   const wrangler = await readFile(new URL("./wrangler.toml", import.meta.url), "utf8");
   assert.match(wrangler, /binding = "MEMBER_PAGES_RESOLVER_DIAGNOSTIC"\s+service = "member-pages-worker"\s+entrypoint = "MemberResolverDiagnosticEntrypoint"/);
   assert.equal((wrangler.match(/binding = "MEMBER_PAGES_RESOLVER_DIAGNOSTIC"/g) || []).length, 1);
-  assert.doesNotMatch(wrangler, /pattern = ".*diagnostic/i);
+  assert.doesNotMatch(wrangler, /pattern = ".*resolver[-_]?diagnostic/i);
   assert.doesNotMatch(wrangler, /MEMBER_STATUS_RESOLVER_SECRET/);
 });

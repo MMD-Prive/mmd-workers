@@ -11,13 +11,14 @@ const SYNC_PATH = "/v1/internal/line/rich-menu/sync";
 const THREE_LEVEL_PREPARE_PATH = "/v1/internal/line/rich-menu/three-level/prepare";
 const THREE_LEVEL_ACTIVATE_PATH = "/v1/internal/line/rich-menu/three-level/activate";
 const THREE_LEVEL_AUDIT_PATH = "/v1/internal/line/rich-menu/three-level/audit";
-const VERSION = "mmd-rm3-20260930-v4.11";
+const VERSION = "mmd-rm3-20261027-v4.16";
+const EXISTING_VERSION = "mmd-rm3-20261004-v4.15";
 const ROOT = "https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90";
 const GUEST_PRIMARY_SHA256 = "3d8ce3eea915806f46bffb7119705a7251f71b8f2a892ff94f664e66f8fda86c";
 const PUBLIC_PRIMARY_SHA256 = "2d1cfaee2865db81f3bc7cc3e3c95c13241861a8c0d5a59c7bdbc3a8e9c82957";
 const PRIVATE_PRIMARY_SHA256 = "afc7a024ab6bca40d873aca18f17c0de5be56f6bfc4c701dffd9c75c870b9620";
-const GUEST_REPAIR_NAME = `MMD Guest ${VERSION} artwork-${GUEST_PRIMARY_SHA256.slice(0, 8)}`;
-const PUBLIC_REPAIR_NAME = `MMD Public ${VERSION} artwork-${PUBLIC_PRIMARY_SHA256.slice(0, 8)}`;
+const GUEST_REPAIR_NAME = `MMD Guest ${EXISTING_VERSION} artwork-${GUEST_PRIMARY_SHA256.slice(0, 8)}`;
+const PUBLIC_REPAIR_NAME = `MMD Public ${EXISTING_VERSION} artwork-${PUBLIC_PRIMARY_SHA256.slice(0, 8)}`;
 const PRIVATE_REPAIR_NAME = `MMD Private ${VERSION} artwork-${PRIVATE_PRIMARY_SHA256.slice(0, 8)}`;
 
 function clean(v) { return String(v == null ? "" : v).trim(); }
@@ -42,7 +43,7 @@ function liffReturn(path, entry) {
 
 const MENUS = Object.freeze({
   guest: {
-    name: `MMD Guest ${VERSION}`,
+    name: `MMD Guest ${EXISTING_VERSION}`,
     frame: { left: .49, top: .16, right: .985, bottom: .75 },
     repairName: GUEST_REPAIR_NAME,
     images: [
@@ -54,15 +55,15 @@ const MENUS = Object.freeze({
     ],
     actions: [
       uri("START HERE", signupLiff()),
-      uri("PUBLIC MODELS", liffReturn("/profiles", "rich_menu_guest_models")),
-      uri("BOOKING", liffReturn("/booking", "rich_menu_guest_booking")),
-      uri("PUBLIC SERVICES", liffReturn("/services/companion", "rich_menu_guest_services")),
-      uri("MMD STORIES", liffReturn("/tmib", "rich_menu_guest_stories")),
+      uri("PUBLIC MODELS", site("/profiles", "rich_menu_guest_models")),
+      uri("BOOKING", site("/booking", "rich_menu_guest_booking")),
+      uri("PUBLIC SERVICES", site("/services/companion", "rich_menu_guest_services")),
+      uri("MMD STORIES", site("/tmib", "rich_menu_guest_stories")),
       postback("SUPPORT", "mmd_action=support&audience=guest&intent=ใช้บริการยังไง"),
     ],
   },
   public: {
-    name: `MMD Public ${VERSION}`,
+    name: `MMD Public ${EXISTING_VERSION}`,
     frame: { left: .45, top: .215, right: .99, bottom: .755 },
     repairName: PUBLIC_REPAIR_NAME,
     images: [
@@ -74,10 +75,10 @@ const MENUS = Object.freeze({
     ],
     actions: [
       msg("คุยกับ PER", "Hi Per"),
-      uri("PUBLIC MODELS", liffReturn("/profiles", "rich_menu_public_models")),
-      uri("BOOKING", liffReturn("/booking", "rich_menu_public_booking")),
+      uri("PUBLIC MODELS", site("/profiles", "rich_menu_public_models")),
+      uri("BOOKING", site("/booking", "rich_menu_public_booking")),
       uri("MY MMD", liff()),
-      uri("PRIVE ACCESS", liffReturn("/sigil/start", "rich_menu_prive_access")),
+      uri("PRIVE ACCESS", site("/sigil/start", "rich_menu_prive_access")),
       postback("SUPPORT", "mmd_action=support&audience=public&intent=ใช้บริการยังไง"),
     ],
   },
@@ -96,9 +97,9 @@ const MENUS = Object.freeze({
       },
     ],
     actions: [
-      postback("KENJI AI", "mmd_action=kenji_ai&audience=private&source=private_rich_menu"),
-      uri("MODEL CARDS", liffReturn("/sigil/booking?mode=search&scope=private", "rich_menu_model_cards")),
-      uri("BOOKING", liffReturn("/sigil/booking?mode=booking&scope=private", "rich_menu_private_booking")),
+      uri("KENJI AI", "https://www.mmdbkk.com/concierge/kenji?source=line&entry_route=rich_menu_private_kenji"),
+      uri("MODEL CARDS", site("/sigil/booking?mode=search&scope=private", "rich_menu_model_cards")),
+      uri("BOOKING", site("/sigil/booking?mode=booking&scope=private", "rich_menu_private_booking")),
       uri("MY MMD", liff()),
       uri("PRIVE UPDATE", liff()),
       postback("SUPPORT", "mmd_action=kenji_ai&entry=support&audience=private&source=private_rich_menu"),
@@ -106,11 +107,21 @@ const MENUS = Object.freeze({
   },
 });
 
+const DESTINATIONS = Object.fromEntries(Object.entries(MENUS).map(([key, spec]) => [key, spec.actions.map(action => ({ ...action }))]));
+for (const [key, spec] of Object.entries(MENUS)) spec.actions = replyActions(key, spec.actions);
+
+export function getMmdRichMenuDestinationMap() {
+  return Object.fromEntries(Object.entries(DESTINATIONS).map(([key, actions]) => [key, actions.map(action => ({ ...action }))]));
+}
+
+// Private Kenji opens the member web concierge directly while LINE auto-replies stay paused.
+function replyActions(key, actions) {
+  return actions.map((action, index) =>
+    key === "private" && index === 0 ? action : postback(action.label, `mmd_action=rich_menu&menu=${key}&button=${index}`));
+}
+
 export function getMmdRichMenuActionMap() {
-  return Object.fromEntries(Object.entries(MENUS).map(([key, spec]) => [
-    key,
-    spec.actions.map((action) => ({ ...action })),
-  ]));
+  return Object.fromEntries(Object.entries(MENUS).map(([key, spec]) => [key, replyActions(key, spec.actions)]));
 }
 
 export function getMmdRichMenuImageSources() {
@@ -178,7 +189,8 @@ export function getMmdRichMenuFiveStateMatrix(now = new Date()) {
 }
 
 export function bangkokHour(now = new Date()) { return new Date(now.getTime() + 7 * 3600_000).getUTCHours(); }
-export function isMmdRichMenuHidden(now = new Date()) { const h = bangkokHour(now); return h >= 16 && h < 23; }
+// Menus stay reachable 24h; selected:false sets the initially collapsed display.
+export function isMmdRichMenuHidden(_now = new Date()) { return false; }
 
 function pngSize(buffer) {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 24) return null;
@@ -401,8 +413,38 @@ export async function auditMmdRichMenus(env, now = new Date(), menuSpecs = MENUS
     physical_tap_verified: false,
   };
 }
-async function createMenu(env, spec, name) {
-  const image = await imageFor(spec);
+async function approvedLineImageFallback(env, rows, key, spec) {
+  const prefix = key === "guest" ? "MMD Guest " : key === "public" ? "MMD Public " : key === "private" ? "MMD Private " : "";
+  const pinned = spec.images.map(imageSource).filter((source) =>
+    source.bytes > 0 && /^[a-f0-9]{64}$/.test(source.sha256));
+  if (!prefix || !pinned.length) return null;
+
+  for (const row of rows) {
+    const richMenuId = clean(row?.richMenuId);
+    if (!richMenuId || !clean(row?.name).startsWith(prefix)) continue;
+    const response = await fetch(`${LINE_DATA_API}/richmenu/${encodeURIComponent(richMenuId)}/content`, {
+      headers: lineHeaders(env),
+    }).catch(() => null);
+    if (!response?.ok) continue;
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > MAX_IMAGE_BYTES) continue;
+    const size = pngSize(buffer);
+    if (!size || size.width < 800 || size.width > 2500 || size.height < 250 || size.width / size.height < 1.45) continue;
+    const digest = await sha256Hex(buffer);
+    if (!pinned.some((source) => source.bytes === buffer.byteLength && source.sha256 === digest)) continue;
+    return { buffer, ...size };
+  }
+  return null;
+}
+
+async function createMenu(env, spec, name, rows = [], key = "") {
+  let image;
+  try {
+    image = await imageFor(spec);
+  } catch (sourceError) {
+    image = await approvedLineImageFallback(env, rows, key, spec);
+    if (!image) throw sourceError;
+  }
   const targetSpec = { ...spec, name };
   const created = await line(env, `${LINE_API}/richmenu`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(draft(targetSpec, image.width, image.height)) });
   const id = clean(created.body?.richMenuId); if (!id) throw new Error("rich_menu_id_missing");
@@ -440,11 +482,11 @@ async function ensureMenus(env, menuSpecs = MENUS, options = {}) {
         if (options.selectedNames) options.selectedNames[key] = spec.name;
         continue;
       }
-      out[key] = await createMenu(env, spec, spec.repairName);
+      out[key] = await createMenu(env, spec, spec.repairName, rows, key);
       if (options.selectedNames) options.selectedNames[key] = spec.repairName;
       continue;
     }
-    out[key] = await createMenu(env, spec, spec.name);
+    out[key] = await createMenu(env, spec, spec.name, rows, key);
     if (options.selectedNames) options.selectedNames[key] = spec.name;
   }
   return out;
@@ -483,15 +525,19 @@ async function users(env, now) {
   return classifyMmdUsers(clients, ents, now);
 }
 
-async function chunksApply(items, fn) { const unique = [...new Set(items.filter(Boolean))]; for (let i = 0; i < unique.length; i += 500) await fn(unique.slice(i, i + 500)); }
+export function validMmdLineUserId(value) { return /^U[0-9a-f]{32}$/i.test(clean(value)); }
+
+async function chunksApply(items, fn) { const unique = [...new Set(items.map(clean).filter(validMmdLineUserId))]; for (let i = 0; i < unique.length; i += 500) await fn(unique.slice(i, i + 500)); }
 async function bulkLink(env, id, ids) { return chunksApply(ids, chunk => line(env, `${LINE_API}/richmenu/bulk/link`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ richMenuId: id, userIds: chunk }) })); }
 async function bulkUnlink(env, ids) { return chunksApply(ids, chunk => line(env, `${LINE_API}/richmenu/bulk/unlink`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userIds: chunk }) })); }
 
 export async function showMmdRichMenus(env, now = new Date()) {
-  const [menus, group] = await Promise.all([ensureMenus(env), users(env, now)]);
+  const [menus, resolvedGroup] = await Promise.all([ensureMenus(env), users(env, now)]);
+  const group = Object.fromEntries(Object.entries(resolvedGroup).map(([key, ids]) => [key, [...new Set(ids.map(clean).filter(validMmdLineUserId))]]));
+  const skippedInvalid = Object.values(resolvedGroup).flat().filter(id => !validMmdLineUserId(id)).length;
   await line(env, `${LINE_API}/user/all/richmenu/${encodeURIComponent(menus.guest)}`, { method: "POST" });
   await Promise.all([bulkUnlink(env, group.guest), bulkLink(env, menus.public, group.public), bulkLink(env, menus.private, group.private)]);
-  return { visible: true, counts: { guest_known: group.guest.length, public: group.public.length, private: group.private.length } };
+  return { visible: true, skipped_invalid_line_ids: skippedInvalid, counts: { guest_known: group.guest.length, public: group.public.length, private: group.private.length } };
 }
 
 export async function hideMmdRichMenus(env) {
@@ -533,7 +579,7 @@ export async function handleMmdRichMenuScheduledRequest(request, env) {
   if (request.method === "POST" && path === THREE_LEVEL_ACTIVATE_PATH) {
     try {
       const result = await reconcileMmdRichMenus(env, new Date());
-      return json({ ok: true, version: VERSION, active: result.visible, selected_default: result.visible ? false : null, counts: result.counts || {} });
+      return json({ ok: true, version: VERSION, active: result.visible, selected_default: result.visible ? false : null, counts: result.counts || {}, skipped_invalid_line_ids: result.skipped_invalid_line_ids || 0 });
     } catch (error) {
       return json({ ok: false, error: "rich_menu_activate_failed", reason: clean(error?.message || error).slice(0, 120) }, 502);
     }
@@ -551,6 +597,7 @@ export async function handleMmdRichMenuScheduledRequest(request, env) {
   const body = await request.json().catch(() => ({}));
   const id = clean(body.line_user_id || body.lineUserId);
   if (!id) return json({ ok: false, error: "line_user_id_missing" }, 400);
+  if (!validMmdLineUserId(id)) return json({ ok: false, error: "line_user_id_invalid" }, 400);
   if (isMmdRichMenuHidden()) {
     await line(env, `${LINE_API}/user/${encodeURIComponent(id)}/richmenu`, { method: "DELETE" }, [404]);
     return json({ ok: true, target: "hidden" });

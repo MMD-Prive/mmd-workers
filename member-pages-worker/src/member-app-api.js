@@ -1,4 +1,6 @@
+import { readCareBackCoupons } from './vfinal-care-back.js';
 import * as runtime from "./member-app-api-runtime.js";
+import { projectCouponPresentation } from './member-coupon-presentation.js';
 export * from "./member-app-api-runtime.js";
 import stableLiffFoundation from "./liff-stable-session-binding.js";
 import { getCareBackStore } from "./care-back-claim-store.js";
@@ -6,6 +8,7 @@ import {
   memberAppRecoveryCare,
   memberAppRecoveryCoupons,
   readCareBackPhase1RecoveryForRequest,
+  readCareBackPhase1Recovery,
 } from "./care-back-phase1-recovery.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
@@ -109,7 +112,7 @@ async function tryRecoveryMemberAppResponse(request, env) {
   try {
     const recovery = await readCareBackPhase1RecoveryForRequest(request, env);
     if (!recovery) return null;
-    if (isCouponRead(request)) return recoveryResponse(memberAppRecoveryCoupons(recovery));
+    if (isCouponRead(request)) return recoveryResponse(memberAppRecoveryCoupons(recovery).map(coupon => projectCouponPresentation(coupon)));
     return recoveryResponse(memberAppRecoveryCare(recovery));
   } catch (error) {
     console.warn({
@@ -149,12 +152,30 @@ async function reconcileCompletedWishCoupon(request, env) {
   }
 }
 
+// No access-triggered history recovery or wish reconciliation on this route.
+export function handleVFinalCoupons(request, env) {
+  return readCareBackCoupons(request, env, runtime.readCouponOwner, async owner => {
+    const recovery = await readCareBackPhase1Recovery(env, owner.lineUserId);
+    if (recovery) return memberAppRecoveryCoupons(recovery).map(row => projectCouponPresentation(row));
+    const store = getCareBackStore(env);
+    const wallet = await store.readCouponWallet({identityHash:owner.identityHash, memberId:owner.memberId});
+    return runtime.couponsFromWallet(wallet).map(row => projectCouponPresentation(row));
+  });
+}
+
 export async function handleMemberAppApi(request, env = {}, delegate = stableLiffFoundation) {
   const recoveryResponseOverride = await tryRecoveryMemberAppResponse(request, env);
   if (recoveryResponseOverride) return recoveryResponseOverride;
 
   if (isCouponRead(request)) await reconcileCompletedWishCoupon(request, env);
-  if (!isCareRead(request)) return runtime.handleMemberAppApi(request, env, delegate);
+  if (!isCareRead(request)) {
+    const result = await runtime.handleMemberAppApi(request, env, delegate);
+    if (!isCouponRead(request) || !result.ok) return result;
+    const payload = await result.clone().json().catch(() => null);
+    if (!Array.isArray(payload)) return result;
+    const headers = new Headers(result.headers); headers.delete('content-length');
+    return new Response(JSON.stringify(payload.map(coupon => projectCouponPresentation(coupon))), { status: result.status, headers });
+  }
   const snapshot = await readWishIdentitySnapshot(request, env);
   const response = await runtime.handleMemberAppApi(request, env, delegate);
   if (!response.ok || !snapshot) return response;

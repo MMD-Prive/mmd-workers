@@ -1,0 +1,84 @@
+{
+  "schema": "mmd_model_r5_job_board_validation_v1",
+  "prepared_date_bangkok": "2026-12-15",
+  "implementation_commit": "cb33bdb9b51b7119658972b289f3155d2e829edf",
+  "base_commit": "ef949e6b5341e650eeef74971cea714a068e2b72",
+  "release_state": "not_deployed",
+  "live_line_acceptance": "pending_release",
+  "live_mobile_visual_acceptance": "pending_release",
+  "test_counts_overlap": true,
+  "suites": [
+    {
+      "name": "r5_console_and_account_contracts",
+      "passed": 218,
+      "failed": 0,
+      "skipped": 0,
+      "command": "node --test model-console-page-worker/test/*.test.mjs model-r5-staging-worker/test/*.test.mjs model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs model-dashboard-presentation-worker/model-account-recovery.test.mjs model-dashboard-presentation-worker/model-r5-account-pages.test.mjs",
+      "environment": {
+        "MODEL_R5_LIVE_BASELINE": "local pinned original presentation-worker module",
+        "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b"
+      }
+    },
+    {
+      "name": "canonical_create_job",
+      "passed": 130,
+      "failed": 0,
+      "skipped": 0,
+      "command": "npm run test:create-job-runtime"
+    },
+    {
+      "name": "public_job_board_and_handoff",
+      "passed": 122,
+      "failed": 0,
+      "skipped": 0,
+      "command": "node --test public-access-worker/test/model-r5-navigation.test.mjs public-access-worker/test/public-job-board-v2.test.mjs public-access-worker/test/direct-contact-attachments.test.mjs public-access-worker/test/curated-release.test.mjs public-access-worker/test/job-board-telegram-contact.test.mjs public-access-worker/test/job-board-telegram-form.test.mjs admin-worker/model-job-board-handoff.test.mjs shared/model-job-board-links.test.mjs"
+    },
+    {
+      "name": "integration_after_curated_3618_rebase",
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "command": "node --test model-r5-staging-worker/test/job-board-to-console.test.mjs public-access-worker/test/model-r5-navigation.test.mjs"
+    },
+    {
+      "name": "curated_checkout_lane_follow_up",
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0,
+      "command": "node --experimental-global-webcrypto --test admin-worker/curated-selection-payment.test.mjs payments-worker/model-work-lane.test.mjs"
+    },
+    {
+      "name": "existing_workerd_r2_runtime",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "command": "npm test --prefix public-access-worker/test-runtime"
+    }
+  ],
+  "build": {
+    "tool": "esbuild",
+    "tool_version": "0.25.4",
+    "stage_bundle": {
+      "entry": "model-r5-staging-worker/src/index.js",
+      "format": "esm",
+      "platform": "browser",
+      "target": "es2022",
+      "bytes": 927246,
+      "sha256": "30e85475a3613b61b3a745abb046aa9276d786bd80953ae8cdbb6036e1458bbd"
+    },
+    "changed_generated_asset": {
+      "name": "r5-fold-runtime.js",
+      "bytes": 54119,
+      "sha256": "d9bd8dd1967ee6604b7641a445985780b928b1798600e024577faf55333bda03",
+      "kv_key": "r5/d9bd8dd1967ee6604b7641a445985780b928b1798600e024577faf55333bda03"
+    }
+  },
+  "integration": {
+    "handlers": "actual production source handlers with synthetic in-memory stores",
+    "outbound_network": "blocked before handler imports; zero attempted live calls asserted",
+    "real_line_oauth": false,
+    "live_business_records_created": false,
+    "live_notifications_sent": false,
+    "native_line_result": "not_claimed"
+  }
+}

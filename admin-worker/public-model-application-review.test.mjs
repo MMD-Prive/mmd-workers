@@ -1,3 +1,4 @@
+import { installReviewTestCoordinator } from './public-model-review-test-coordinator.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -116,6 +117,7 @@ function createEnv({ modelRecords = [], includeAsset = true } = {}) {
       return jsonResponse({ error: { type: "UNEXPECTED_TEST_REQUEST" } }, 500);
     },
   };
+  installReviewTestCoordinator(env);
   return { env, calls, getApplication: () => application, getAsset: () => asset };
 }
 
@@ -298,4 +300,52 @@ test("Medical Professional policy is verified and brief-only before a public pro
   assert.equal(body.ok, true);
   assert.equal(state.getApplication().fields[PUBLIC_MODEL_REVIEW_FIELDS.bookingMode], "brief_only");
   assert.equal(state.getApplication().fields[PUBLIC_MODEL_REVIEW_FIELDS.credentialStatus], "verified");
+});
+
+test("rendered review script compiles and starts queue and detail loading", async () => {
+  const { Script } = await import("node:vm");
+  const response = await handlePublicModelApplicationReviewRequest(new Request("https://mmdbkk.com/internal/admin/model-applications"));
+  const html = await response.text();
+  const source = html.split("<script>")[1]?.split("</script>")[0];
+  assert.ok(source, "review page must include its bootstrap script");
+  const script = new Script(source);
+  for (const query of ["", "?application_id=" + APP_ID]) {
+    const app = { className: "loading", textContent: "กำลังโหลดใบสมัคร…" };
+    const requests = [];
+    await script.runInNewContext({
+      document: { querySelector: (selector) => selector === "#app" ? app : {} },
+      location: { href: "https://mmdbkk.com/internal/admin/model-applications" + query },
+      URL,
+      fetch: async (path) => {
+        requests.push(path);
+        return { ok: false, status: 503, json: async () => ({ ok: false, error: "test_backend_unavailable" }) };
+      },
+    });
+    assert.equal(requests[0], query ? "/v1/admin/model-applications/" + APP_ID : "/v1/admin/model-applications?limit=30");
+    assert.equal(app.className, "card error");
+    assert.match(app.textContent, /test_backend_unavailable/);
+  }
+});
+
+test("queue read returns a JSON 503 instead of throwing when Airtable is not configured", async () => {
+  const response = await handlePublicModelApplicationReviewRequest(
+    new Request("https://mmdbkk.com/v1/admin/model-applications", { headers: { Origin: "https://mmdbkk.com" } }),
+    {},
+    null,
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "public_model_review_airtable_not_configured" });
+});
+
+test("detail read returns a JSON 502 when Airtable rejects the request", async () => {
+  const response = await handlePublicModelApplicationReviewRequest(
+    new Request(`https://mmdbkk.com/v1/admin/model-applications/${APP_ID}`, { headers: { Origin: "https://mmdbkk.com" } }),
+    {
+      AIRTABLE_API_KEY: "test",
+      AIRTABLE_FETCH: async () => new Response(JSON.stringify({ error: { type: "INVALID_PERMISSIONS" } }), { status: 403 }),
+    },
+    null,
+  );
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { ok: false, error: "public_model_review_airtable_failed", provider: "INVALID_PERMISSIONS" });
 });

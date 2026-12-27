@@ -1,0 +1,21 @@
+name = "member-pages-line-qa"
+main = "index.mjs"
+compatibility_date = "2026-07-02"
+workers_dev = false
+preview_urls = false
+
+# QA_HOME_MEMBERSHIP_SECRET: share only with the isolated QA Gateway.
+[vars]
+LINE_LOGIN_CHANNEL_ID = "2012247942"
+
+[[services]]
+binding = "QA_AUTH"
+service = "mmd-auth-worker-staging"
+
+[[durable_objects.bindings]]
+name = "QA_MEMBER_SESSIONS"
+class_name = "QaMemberSession"
+
+[[migrations]]
+tag = "v1-qa-member-session"
+new_sqlite_classes = ["QaMemberSession"]

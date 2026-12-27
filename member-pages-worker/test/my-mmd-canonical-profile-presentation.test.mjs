@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   applyMyMmdCanonicalEntitlementResponse,
+  projectVerifiedMemberBrand,
+  canonicalPresentationContext,
   projectProtectedEntitlement,
   protectedConnectNowActiveThrough,
   readOrCreateProtectedActiveThroughAnchor,
@@ -315,4 +317,110 @@ test("missing membership dates alone never create recovery_pending without a rec
     historyRecoveryStatus: null,
     historyReviewRequired: false,
   });
+});
+
+const approvedSvipProjection = { capability: "svip", label: "SVIP", lifecycle: "active", startAt: "2026-09-17", expiresAt: "2028-09-17", packageLabel: "SVIP Membership" };
+const fastTrustProfile = {
+  fast_trust: true,
+  tier_source: "line_oa_renamed_name_fast_trust",
+  membership_start: "2026-10-07",
+  membership_expires_at: "2028-10-07",
+  customer_360: { member: { tier_source: "line_oa_renamed_name_fast_trust", membership_start: "2026-10-07", membership_expires_at: "2028-10-07" } },
+};
+
+test("approved entitlement dates win over Fast Trust placeholder dates", () => {
+  const ctx = canonicalPresentationContext(fastTrustProfile, fastTrustProfile, approvedSvipProjection);
+  assert.equal(ctx.membershipStart, "2026-09-17");
+  assert.equal(ctx.membershipExpiresAt, "2028-09-17");
+});
+
+test("Fast Trust placeholder dates remain the fallback when no approved entitlement dates exist", () => {
+  const ctx = canonicalPresentationContext(fastTrustProfile, fastTrustProfile, { ...approvedSvipProjection, startAt: null, expiresAt: null });
+  assert.equal(ctx.membershipStart, "2026-10-07");
+  assert.equal(ctx.membershipExpiresAt, "2028-10-07");
+});
+
+test("non Fast Trust profile dates keep their existing precedence", () => {
+  const profile = { membership_start: "2026-01-01", membership_expires_at: "2027-01-01" };
+  const ctx = canonicalPresentationContext(profile, profile, approvedSvipProjection);
+  assert.equal(ctx.membershipExpiresAt, "2027-01-01");
+});
+
+
+test("verified canonical member levels share SIGIL without granting access", async () => {
+  for (const tier of ["Standard", "Premium", "VIP", "SVIP", "Black Card"]) {
+    for (const membership_status of ["active", "grace", "expired"]) {
+      const profile = {member_id:"recMemberA", tier, membership_status};
+      const brandAudience = projectVerifiedMemberBrand({memberId:"recMemberA", profile});
+      assert.equal(brandAudience, "sigil");
+      const response = await applyMyMmdCanonicalEntitlementResponse(new Request("https://mmdbkk.com/member/api/liff/profile"), jsonResponse({ok:true,data:profile}), {profileRefreshed:true,memberId:"recMemberA",brandAudience});
+      const body = await response.json();
+      assert.equal(body.data.brand_audience, "sigil");
+      assert.equal(body.data.tier, tier);
+      assert.equal(body.data.membership_status, membership_status);
+      assert.equal(body.data.actual_access, undefined);
+      assert.equal(response.headers.get("x-mmd-brand-authority"), "canonical_member_account_v1");
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    }
+  }
+});
+
+test("brand projection fails closed for unverified, blocked, unknown or conflicting accounts", () => {
+  const valid = {memberId:"recMemberA",profile:{member_id:"recMemberA",tier:"VIP",membership_status:"active"}};
+  for (const resolved of [{}, {...valid,memberId:null}, {...valid,profile:null}, {...valid,entitlementSnapshot:{member_blocked:true}},
+    ...["blocked","suspended","revoked","under_review","pending_review","checking", ""].map(membership_status=>({...valid,profile:{...valid.profile,membership_status}})),
+    {...valid,profile:{...valid.profile,tier:"unknown"}}, {...valid,profile:{...valid.profile,member_id:"recMemberB"}},
+    {...valid,profile:{...valid.profile,customer_360:{member:{member_id:"recMemberB",tier:"VIP",membership_status:"active"}}}}]) {
+    assert.equal(projectVerifiedMemberBrand(resolved), "unresolved");
+  }
+});
+
+test("profile response cannot retain forged brand authority or cross-client SIGIL", async () => {
+  const context={profileRefreshed:true,memberId:"recMemberA",brandAudience:"sigil"};
+  for (const [data,ctx,ok] of [
+    [{member_id:"recMemberB"},context,true], [{member_id:"recMemberA",customer_360:{member:{member_id:"recMemberB"}}},context,true],
+    [{member_id:"recMemberA"},{...context,profileRefreshed:false},true],
+    [{member_id:"recMemberA"},{...context,brandAudience:"unresolved"},true], [{member_id:"recMemberA"},context,false], [{},context,true]]) {
+    const upstream=jsonResponse({ok,data:{...data,brand_audience:"sigil"}});
+    upstream.headers.set("x-mmd-brand-authority","canonical_member_account_v1");
+    const result=await applyMyMmdCanonicalEntitlementResponse(new Request("https://mmdbkk.com/member/api/liff/profile"),upstream,ctx);
+    assert.equal((await result.json()).data.brand_audience,"unresolved");
+    assert.equal(result.headers.get("x-mmd-brand-authority"),null);
+  }
+});
+
+test("matching Premium grace is displayed on the LINE profile without changing service access", async () => {
+  const { verifiedPremiumGraceDisplay } = await import("../src/my-mmd-canonical-entitlement-bridge.js");
+  const { resolveMemberEntitlements } = await import("../../auth-worker/src/member-entitlement-resolver.js");
+  const memberId = "fixturePremium";
+  const member = { member_id: memberId, tier: "Premium", membership_status: "expired" };
+  const profile = { ...member, customer_360: { member } };
+  const snapshot = { ...resolveMemberEntitlements([{ fields: { capability: "private_premium",
+    expire_at: "2026-12-02T01:00:00Z", access_status: "active" } }], { now: "2026-12-11T01:00:00Z" }), source_status: "verified" };
+  const resolved = { memberId, profile, entitlementSnapshot: snapshot };
+  assert.equal(verifiedPremiumGraceDisplay(resolved), true);
+  for (const change of [{ source_status: "unavailable" }, { member_blocked: true }, { capability_state: { grace: [], active: [] } }]) {
+    assert.equal(verifiedPremiumGraceDisplay({ ...resolved, entitlementSnapshot: { ...snapshot, ...change } }), false);
+  }
+  assert.equal(verifiedPremiumGraceDisplay({ ...resolved, profile: { ...profile, membership_status: "revoked" } }), false);
+  const request = new Request("https://example.test/member/api/liff/profile");
+  for (const sameMember of [true, false]) {
+    const input = { ...profile, member_id: sameMember ? memberId : "otherFixture", membership_status: "checking", actual_access: "restricted" };
+    const response = await applyMyMmdCanonicalEntitlementResponse(request, jsonResponse({ ok: true, data: input }),
+      { memberId, profileRefreshed: true, premiumGraceDisplay: verifiedPremiumGraceDisplay(resolved) });
+    const {data} = await response.json();
+    assert.equal(data.membership_status, sameMember ? "grace" : "checking");
+    assert.equal(data.brand_audience, sameMember ? "sigil" : "unresolved");
+    assert.equal(data.actual_access, "restricted");
+  }
+});
+
+test("verified public tiers (MMD Member, Elite, Red Card) project to public brand; unknown tiers stay unresolved", async () => {
+  const { projectVerifiedMemberBrand } = await import("../src/my-mmd-canonical-entitlement-bridge.js");
+  for (const tier of ["MMD Member", "Elite", "Red Card"]) {
+    const profile = { member_id: "recMemberA", membership_status: "active", tier };
+    assert.equal(projectVerifiedMemberBrand({ memberId: "recMemberA", profile }), "public", tier);
+  }
+  assert.equal(projectVerifiedMemberBrand({ memberId: "recMemberA", profile: { member_id: "recMemberA", membership_status: "active", tier: "Unknown Tier" } }), "unresolved");
+  assert.equal(projectVerifiedMemberBrand({ memberId: "recMemberB", profile: { member_id: "recMemberA", membership_status: "active", tier: "Elite" } }), "unresolved");
 });

@@ -1,0 +1,40 @@
+--- current/member-reads-3522.mjs
++++ candidate/member-reads-3522.mjs
+@@ -24236,6 +24236,7 @@
+ // member-pages-worker/src/my-mmd-canonical-entitlement-bridge.js
+ var SESSION_COOKIE14 = "__Host-mmd_liff_session";
+ var SESSION_TTL_SECONDS4 = 15 * 60;
++var MIN_KV_TTL_SECONDS2 = 60;
+ var MEMBER_PROFILE_PATH = "/__internal/member-profile/read";
+ var MEMBER_PROFILE_PURPOSE = "liff_member_profile_read";
+ var MEMBER_RESOLVER_SECRET_HEADER2 = "x-mmd-member-resolver-secret";
+@@ -24369,7 +24370,8 @@
+     if (!sessionRef.session.member_exists) refreshedSession.renewal_flow_status = "identity_linked";
+   }
+   try {
+-    const ttl = remainingSessionTtl(refreshedSession);
++    const ttl = sessionStorageTtl(refreshedSession);
++    if (ttl === 0) return { unavailable: true };
+     await env.LIFF_IDENTITY_KV.put(sessionRef.key, JSON.stringify(refreshedSession), { expirationTtl: ttl });
+   } catch {
+     return { unavailable: true };
+@@ -25083,12 +25085,14 @@
+   }
+ }
+ __name(readSessionRef, "readSessionRef");
+-function remainingSessionTtl(session = {}) {
+-  const remaining = Math.ceil((Number(session.expires_at || 0) - Date.now()) / 1e3);
+-  if (!Number.isFinite(remaining) || remaining <= 0) return 1;
+-  return Math.max(1, Math.min(SESSION_TTL_SECONDS4, remaining));
++function sessionStorageTtl(session) {
++  const remaining = Math.ceil((Number(session.expires_at) - Date.now()) / 1e3);
++  if (!Number.isFinite(remaining) || remaining <= 0) return 0;
++  // Workers KV requires at least 60s even for a 30s read-only overlap.
++  // Keep expires_at and all read-grace fields intact for the actual access checks.
++  return Math.max(MIN_KV_TTL_SECONDS2, Math.min(SESSION_TTL_SECONDS4, remaining));
+ }
+-__name(remainingSessionTtl, "remainingSessionTtl");
++__name(sessionStorageTtl, "sessionStorageTtl");
+ function highestProtected(values2) {
+   const set = new Set(values2);
+   return PROTECTED_PRIORITY.find((value) => set.has(value)) || null;

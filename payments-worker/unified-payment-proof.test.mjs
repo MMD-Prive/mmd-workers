@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canonicalProofLinks, canonicalProofRecordFields, canonicalWebJobContext, enrichUnifiedConfirmVerify, handleUnifiedPaymentIntent, handleUnifiedSlipEvidence, paymentProofStoragePrefix, paymentProofTelegramRoute, stablePaymentRef, telegramDeliveryAuditNote } from "./unified-payment-proof.js";
+import { canonicalProofLinks, canonicalProofRecordFields, canonicalWebJobContext, enrichUnifiedConfirmVerify, handleUnifiedPaymentIntent, handleUnifiedSlipEvidence, paymentProofStoragePrefix, paymentProofTelegramRoute, stablePaymentRef, telegramDeliveryAuditNote, withinDeadline } from "./unified-payment-proof.js";
 import { createConfirmTokenRecord, signConfirmToken } from "./index.js";
 import legacySlipWorker from "./index.with-slip-evidence.js";
 import { membershipTermForPackage } from "./reviewed-proof.js";
@@ -80,6 +80,24 @@ test("web proof job context fails closed when canonical session is missing", () 
   const context = canonicalWebJobContext(null, {});
   assert.equal(context.status, "unresolved");
   assert.equal(context.reason, "canonical_session_context_missing");
+});
+
+test("owner job receipt reads canonical session total separately from the expected deposit", () => {
+  const context = canonicalWebJobContext({ id: "recSession", fields: {
+    fldLTq2kZbyRv22IA: "sess_receipt", fldMvnQ0BzDfHUYjT: "ลูกค้าทดสอบ",
+    flddVz6eoWRHrzIQr: "โมเดลทดสอบ", fldpnqoIsUMfN7y3c: "2026-11-14",
+    fldBeG0FkWwa8kgnp: "2026-11-14T10:00:00Z", fldiDSz0wW9Ct9I3P: "2026-11-14T11:30:00Z",
+    fldIiRpaxoafjTkFt: "สถานที่ทดสอบ", fldhwC79ndbnEXSZz: 15000,
+  } }, { payment_stage: "deposit", amount_thb: 7500 });
+  assert.equal(context.total_amount_thb, 15000);
+  assert.equal(context.deposit_due_thb, 7500);
+  assert.equal(context.model_name, "โมเดลทดสอบ");
+  assert.equal(context.location_name, "สถานที่ทดสอบ");
+  const missing = canonicalWebJobContext({ id: "recSession", fields: { session_id: "sess_receipt" } }, { payment_stage: "deposit", amount_thb: 7500 });
+  assert.equal(missing.total_amount_thb, null, "never copy a planned deposit into total budget");
+  assert.equal(missing.deposit_due_thb, 7500);
+  const final = canonicalWebJobContext({ id: "recSession", fields: { session_id: "sess_receipt", amount_thb: 15000 } }, { payment_stage: "final", amount_thb: 7500 });
+  assert.equal(final.deposit_due_thb, null, "a final payment is not a deposit");
 });
 
 test("Telegram delivery audit note records message id and thread without exposing bot token", () => {
@@ -423,4 +441,14 @@ test("Premium reconciler never adds a third year to an already canonical result"
   assert.equal(data.membership_expire_at, "2028-09-11T00:00:00.000Z");
   assert.equal(data.membership_term, "2_years");
   assert.equal(writes.length, 0);
+});
+
+test("slow or failing proof precheck cannot hold back the slip notice", async () => {
+  const fallback = () => ({ status: "unavailable", official_verification_required: true });
+  const started = Date.now();
+  const hung = await withinDeadline(new Promise(() => {}), 30, fallback);
+  assert.deepEqual(hung, fallback());
+  assert.ok(Date.now() - started < 1000);
+  assert.deepEqual(await withinDeadline(Promise.reject(new Error("airtable_down")), 1000, fallback), fallback());
+  assert.deepEqual(await withinDeadline(Promise.resolve({ status: "exact" }), 1000, fallback), { status: "exact" });
 });

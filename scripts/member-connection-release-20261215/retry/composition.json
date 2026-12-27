@@ -1,0 +1,67 @@
+{
+  "kind": "local_exact_6366_plus_merged_sticky_retry",
+  "base": {
+    "source": "aaa93df2518a82421cd177adedbc865058c24af3",
+    "buildRun": 48835602723,
+    "artifactId": 16550741663,
+    "zipSha256": "8e97848f3579ad9c01219b66c54a5f26591a29117b79b630d2835a79692f8405",
+    "release": "6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb",
+    "artifactLockSha256": "36892c29c0a30aeaa802631c002237ae0d5371a75e6ec7b1af2fec0e81b24e1f",
+    "reproduced": true,
+    "packageFilesIdentical": true
+  },
+  "patch": {
+    "pullRequest": 3529,
+    "mergeCommit": "1f72f13888a4aabe85bfaad58435d8e6cfc7335b",
+    "path": "my-mmd-vfinal-origin/build.mjs",
+    "transform": "applyStickyRetry",
+    "sourceSha256": "69bdfcee37691dc26460a8c786a6c958623bc73007bc0ba524ab235b5ca0ae8a"
+  },
+  "candidate": {
+    "release": "d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45",
+    "worker": "my-mmd-vfinal-preview-d713c0ad56569f30",
+    "base": "/my-mmd/_vfinal/d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45/",
+    "assetCount": 66,
+    "skinCount": 109,
+    "artifactLockSha256": "70d0c21e71197da96ce1f965f3ea3bba52f2b530cddf413dc02c1236d9857058",
+    "sealSource": "1f72f13888a4aabe85bfaad58435d8e6cfc7335b",
+    "sealSourceMeaning": "Provenance of selected merged patch; this is the documented subset composition, not the default full build of that commit."
+  },
+  "preserved": {
+    "skinDigests": true,
+    "cssAndArtwork": true,
+    "workerCode": true,
+    "uiContracts": true,
+    "identityAndEntitlementGuards": true,
+    "allNonRuntimeBehavior": true
+  },
+  "actualChangedAssets": [
+    "boot-diagnostics.js",
+    "hero-slots.js",
+    "index.html",
+    "next-runtime.js",
+    "sigil-lv15-hero.js"
+  ],
+  "releaseMountOnlyChanges": [
+    "boot-diagnostics.js",
+    "hero-slots.js",
+    "index.html",
+    "sigil-lv15-hero.js"
+  ],
+  "functionalChangedAssets": [
+    "next-runtime.js"
+  ],
+  "runtime": {
+    "before": {
+      "sha256": "2585f7eafebdedd9e93954ea384f28d8b9c58bfc8c30a62e09332ef9f13cf3cf",
+      "bytes": 59997
+    },
+    "after": {
+      "sha256": "a904027ce174b218bb9b3d8d91933394b9dfa9838d217fc7f8fd706ff04c198d",
+      "bytes": 60069
+    },
+    "originalMountTwoLineHash": "629a50e9e5138e4f629bb4301a9fbf691879c2dbaef957499cc8e81d9f2c4955"
+  },
+  "remoteMutations": 0,
+  "activated": false
+}

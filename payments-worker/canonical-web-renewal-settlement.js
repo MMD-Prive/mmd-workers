@@ -1,5 +1,10 @@
+import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
+import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { classifyPaymentOpsRoute, inferMembershipPayment } from "../shared/payment-intelligence.mjs";
+import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const PAYMENTS = "tblWGGJJOx5eBvBZJ";
@@ -9,7 +14,7 @@ const MEMBERS = "tblgWc5VRon5o8Mhk";
 const ENTITLEMENTS = "tblNImdF9PKAxhXGi";
 const PACKAGES = "tblg2z8dENx75yHka";
 const AUTHORITY = "my_mmd_entitlement_resolver_v1";
-const OWNER_POLICY = "membership_slip_simple_accept_v1";
+const OWNER_POLICY = "membership_verified_before_entitlement_v2";
 const EXTENDABLE = new Set(["active", "expiring_soon", "pending"]);
 const BLOCKED = new Set(["blocked", "suspended", "revoked"]);
 const POLICY = Object.freeze({
@@ -36,13 +41,16 @@ export async function reconcileCanonicalWebRenewalProof(request, response, env =
     if (paymentRows.length !== 1) return withSettlement(response, payload, reviewReceipt(paymentRows.length ? "canonical_payment_ambiguous" : "canonical_payment_not_found"));
     const payment = paymentRows[0];
     const snapshot = paymentSnapshot(payment);
+    const prices = await paymentPrices(env);
     const inference = inferMembershipPayment({
+      prices,
       amount_thb: snapshot.amount_thb,
       linked_renewal: true,
       package_code: snapshot.package_code,
       source_context: "sigil_pay renewal",
     });
     const route = classifyPaymentOpsRoute({
+      prices,
       payment_stage: snapshot.payment_stage,
       amount_thb: snapshot.amount_thb,
       linked_renewal: true,
@@ -65,23 +73,22 @@ export async function reconcileCanonicalWebRenewalProof(request, response, env =
 
     const proof = await resolveProof(env, payload, paymentRef);
     if (!proof) return withSettlement(response, payload, reviewReceipt("canonical_payment_proof_not_found"));
+    if (text(proof.fields?.payment_ref || proof.fields?.transaction_ref, 180) !== paymentRef) {
+      return withSettlement(response, payload, reviewReceipt("canonical_payment_proof_reference_mismatch"));
+    }
 
-    // Owner policy: a real membership/renewal slip with a positive numeric amount
-    // and no payment-classification conflict is accepted as money truth. Identity
-    // and entitlement materialization remain separate, exact, fail-closed steps.
+    // Upload is evidence only. Only the canonical payment authority may verify money.
+    // Reuse the existing reviewed-proof path for approval; this intake never writes paid.
+    const pf = payment.fields || {};
+    if (code(pf["Payment Status"]) !== "paid" || code(pf["Verification Status"]) !== "verified") {
+      const rejected = code(pf["Payment Status"]) === "rejected" || code(pf["Verification Status"]) === "rejected";
+      return withSettlement(response, {...payload, payment_status: rejected ? "rejected" : "pending_review", verification_status: rejected ? "rejected" : "pending_verification"}, reviewReceipt("canonical_payment_verification_required"));
+    }
+    if (code(proof.fields?.status) !== "verified") {
+      return withSettlement(response, payload, reviewReceipt("canonical_proof_verification_required"));
+    }
     const verifiedAt = new Date().toISOString();
-    await airtableUpdate(env, paymentsTable(env), payment.id, {
-      "Payment Status": "paid",
-      "Verification Status": "verified",
-      "Payment Intent Status (AI)": "owner_membership_policy_verified",
-      "Payment Date": firstValue(payment.fields || {}, ["Payment Date", "paid_at"]) || verifiedAt,
-    });
-    await airtableUpdate(env, proofsTable(env), proof.id, {
-      status: "verified",
-      verified_at: verifiedAt.slice(0, 10),
-      verified_by: "payments-worker-web-renewal",
-      note: appendPolicyNote(proof.fields?.note),
-    });
+    const paidAt = iso(firstValue(pf, ["Payment Date", "paid_at"]));
 
     const moneyReceipt = {
       status: "paid",
@@ -99,6 +106,7 @@ export async function reconcileCanonicalWebRenewalProof(request, response, env =
       snapshot,
       inference,
       verified_at: verifiedAt,
+      paid_at: paidAt,
     });
 
     return withSettlement(response, payload, {
@@ -139,9 +147,7 @@ async function materializeRenewal(env, input) {
   if (!memberId) return entitlementReview("canonical_member_id_required");
 
   const packagePolicy = POLICY[input.snapshot.package_code];
-  const catalog = await loadPackage(env, input.snapshot.package_code);
-  if (!catalog || catalog.active !== true) return entitlementReview("membership_package_unavailable");
-  if (catalog.require_approval === true) return entitlementReview("membership_package_requires_separate_approval");
+  if (isProtectedPrivateMembership(member.fields?.["Membership Tier"] || member.fields?.tier)) return entitlementReview("protected_membership_manual_review_required");
 
   const rows = await airtableList(env, entitlementsTable(env), {
     filterByFormula: `{member_id}='${formulaValue(memberId)}'`,
@@ -152,7 +158,6 @@ async function materializeRenewal(env, input) {
   if (snapshot.member_blocked === true || rows.some(blockedRow)) return entitlementReview("canonical_member_blocked");
 
   const exactRows = snapshot.entitlements.filter((item) => canonicalPackage(item.package_code) === input.snapshot.package_code);
-  if (!exactRows.length) return entitlementReview("renewal_history_not_found");
 
   const existing = await airtableList(env, entitlementsTable(env), {
     filterByFormula: `{payment_ref}='${formulaValue(input.payment_ref)}'`,
@@ -162,17 +167,35 @@ async function materializeRenewal(env, input) {
   if (existing.length > 1) return entitlementReview("payment_entitlement_payment_ref_ambiguous");
   if (existing.length === 1) {
     const ef = existing[0].fields || {};
-    if (text(ef.entitlement_id, 180) !== entitlementId || text(ef.member_id, 120) !== memberId || canonicalPackage(ef.package_code) !== input.snapshot.package_code) {
+    if (text(ef.entitlement_id, 180) !== entitlementId || text(ef.member_id, 120) !== memberId || canonicalPackage(ef.package_code) !== input.snapshot.package_code || !iso(ef.expire_at) || (lineId(ef.line_user_id) && lineId(ef.line_user_id) !== lineUserId)) {
       return entitlementReview("payment_entitlement_conflict");
     }
     await markRenewalMaterialized(env, renewal, input.proof, member, existing[0], input, lineUserId);
+    await notifyProtectedRoomChange(env, "payments", lineUserId);
     return entitlementSuccess(existing[0], input, packagePolicy, true);
   }
 
-  const futureExpiry = latestFutureExpiry(exactRows, input.verified_at);
-  const startAt = futureExpiry || input.verified_at;
-  const expireAt = addCalendarYears(startAt, packagePolicy.years)?.toISOString() || "";
+  if (!input.paid_at) return entitlementReview("canonical_payment_date_required");
+  if (rows.some(row => [row.fields?.entitlement_level, row.fields?.package_code, row.fields?.capability].some(isProtectedPrivateMembership))) return entitlementReview("protected_membership_manual_review_required");
+  if (!exactRows.length) return entitlementReview("renewal_history_not_found");
+  const catalog = await loadPackage(env, input.snapshot.package_code);
+  if (!catalog || catalog.active !== true) return entitlementReview("membership_package_unavailable");
+  if (catalog.require_approval === true) return entitlementReview("membership_package_requires_separate_approval");
+  if (catalog.duration_days !== packagePolicy.years * 365) return entitlementReview("membership_package_term_review_required");
+  const priorExpiry = latestFutureExpiry(exactRows, input.paid_at) || latestHistoricalExpiry(exactRows);
+  const timing = privateRenewalTiming(priorExpiry, input.paid_at);
+  if (!timing.expiry_known) return entitlementReview("canonical_expiry_required");
+  if (!timing.active && !timing.expired_within_90_days) return entitlementReview("renewal_expired_over_90_days_review_required");
+  if (!acceptedPrices(await paymentPrices(env), "renewal", input.snapshot.package_code).has(input.snapshot.amount_thb)) return entitlementReview("renewal_price_policy_review_required");
+  const startAt = timing.start_at;
+  const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
+  if (!renewalYears) return entitlementReview("membership_package_term_review_required");
+  const baseExpireAt = addBangkokCalendarYears(new Date(startAt), renewalYears);
+  const promotion = currentPrivateMembershipPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry});
+  const expireAt = (applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt}) || baseExpireAt)?.toISOString() || "";
   if (!expireAt) return entitlementReview("membership_term_invalid");
+  const baseRule = `${renewalYears}_year${renewalYears === 1 ? "" : "s"}_from_${timing.active ? "current_expiry" : "verified_payment"}`;
+  const membershipTerm = `${renewalYears === 2 ? "2_years" : "1_year"}${promotion ? `_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : promotion.bonus_months ? `${promotion.bonus_months}_months` : `${promotion.bonus_days}_days`}` : ""}`;
   const memberEmail = email(member.fields?.["Contact Email"] || member.fields?.email);
   const fields = compact({
     entitlement_id: entitlementId,
@@ -189,12 +212,11 @@ async function materializeRenewal(env, input) {
     target_package_label: packagePolicy.label,
     start_at: startAt,
     expire_at: expireAt,
-    membership_expiry_rule: futureExpiry
-      ? `${packagePolicy.years}_year${packagePolicy.years === 1 ? "" : "s"}_from_current_expiry`
-      : `${packagePolicy.years}_year${packagePolicy.years === 1 ? "" : "s"}_from_verified_payment`,
+    membership_expiry_rule: promotion ? `${baseRule}_plus_${promotion.code}` : baseRule,
+    membership_term: membershipTerm,
     source_ref: `payment:${input.payment_ref}`,
     payment_ref: input.payment_ref,
-    notes: `Canonical signed web renewal; owner_policy=${OWNER_POLICY}; amount=${input.snapshot.amount_thb}; price_rule=${text(input.inference?.inferred_price_rule, 120)}; authority=${AUTHORITY}`,
+    notes: `Canonical signed web renewal; owner_policy=${OWNER_POLICY}; amount=${input.snapshot.amount_thb}; price_rule=${timing.expired_less_than_one_year ? "expired_less_than_one_year" : "canonical_catalog_renew_price"}${promotion ? `; promotion=${promotion.code}` : ""}; authority=${AUTHORITY}`,
   });
 
   const prospective = resolveMemberEntitlements([...rows, { fields }], { now: input.verified_at });
@@ -220,6 +242,7 @@ async function materializeRenewal(env, input) {
   }
 
   await markRenewalMaterialized(env, renewal, input.proof, member, created, input, lineUserId);
+  await notifyProtectedRoomChange(env, "payments", lineUserId);
   return {
     status: "materialized",
     authority: AUTHORITY,
@@ -230,7 +253,7 @@ async function materializeRenewal(env, input) {
     package_code: input.snapshot.package_code,
     member_id: memberId,
     membership_expire_at: expireAt,
-    membership_term: packagePolicy.years === 2 ? "2_years" : "1_year",
+    membership_term: membershipTerm,
     membership_expiry_rule: fields.membership_expiry_rule,
     manual_membership_review_required: false,
     downstream_access_reconcile_required: true,
@@ -271,7 +294,7 @@ function entitlementSuccess(row, input, policy, duplicate) {
     package_code: input.snapshot.package_code,
     member_id: text(f.member_id, 120) || null,
     membership_expire_at: iso(f.expire_at) || null,
-    membership_term: policy.years === 2 ? "2_years" : "1_year",
+    membership_term: text(f.membership_term,120) || (privateRenewalBaseYears(input.snapshot.package_code) === 2 ? "2_years" : "1_year"),
     membership_expiry_rule: text(f.membership_expiry_rule, 120) || null,
     manual_membership_review_required: false,
     downstream_access_reconcile_required: true,
@@ -359,7 +382,7 @@ async function loadPackage(env, packageCode) {
   });
   if (rows.length !== 1) return null;
   const f = rows[0].fields || {};
-  return { active: f.is_active !== false, require_approval: f.require_approval === true };
+  return { active: f.is_active !== false, require_approval: f.require_approval === true, duration_days: Number(f.duration_days), renew_price: positiveAmount(f.renew_price) };
 }
 
 function latestFutureExpiry(rows, nowIso) {
@@ -371,17 +394,9 @@ function latestFutureExpiry(rows, nowIso) {
   return values.length ? new Date(Math.max(...values)).toISOString() : "";
 }
 
-function addCalendarYears(value, years) {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) || !Number.isInteger(years) || years < 1) return null;
-  const month = date.getUTCMonth();
-  const day = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCFullYear(date.getUTCFullYear() + years);
-  date.setUTCMonth(month);
-  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), month + 1, 0)).getUTCDate();
-  date.setUTCDate(Math.min(day, lastDay));
-  return date;
+function latestHistoricalExpiry(rows) {
+  const values = rows.map(item => Date.parse(item.expire_at || "")).filter(Number.isFinite);
+  return values.length ? new Date(Math.max(...values)).toISOString() : "";
 }
 
 function blockedRow(row) {
@@ -429,9 +444,9 @@ async function airtableGet(env, tableName, recordId) {
 
 async function airtableCreate(env, tableName, fields) {
   const response = await airtableFetch(env, new Request(airtableUrl(env, tableName).toString(), {
-    method: "POST",
+    method: "PATCH",
     headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ records: [{ fields }], typecast: false }),
+    body: JSON.stringify({ performUpsert: { fieldsToMergeOn: ["payment_ref"] }, records: [{ fields }], typecast: false }),
   }));
   const payload = await response.json().catch(() => ({}));
   const row = payload?.records?.[0];
@@ -471,9 +486,8 @@ function recordIdValue(value) { const id = text(value, 100); return /^rec[A-Za-z
 function lineId(value) { const id = text(value, 100); return /^U[A-Za-z0-9_-]{20,80}$/.test(id) ? id : ""; }
 function email(value) { const v = clean(value, 320).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : ""; }
 function iso(value) { const n = Date.parse(String(value || "")); return Number.isFinite(n) ? new Date(n).toISOString() : ""; }
-function formulaValue(value) { return String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 function code(value) { return clean(value, 180).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
 function text(value, max = 240) { return clean(value, max).replace(/[\u0000-\u001F\u007F]/g, " ").slice(0, max); }
 function clean(value, max = 4000) { return String(value == null ? "" : value).trim().slice(0, max); }
 function compact(value) { return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && v !== null && v !== "")); }
-function httpError(status, message) { const error = new Error(message); error.status = status; return error; }
+

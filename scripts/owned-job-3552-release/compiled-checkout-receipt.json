@@ -1,0 +1,44 @@
+{
+  "schema": "mmd.compiled-checkout-independent-review.v1",
+  "artifact": {
+    "path": "artifacts/payments-worker/index.session-paid-projection-wrapper.js",
+    "sha256": "05c5f0de01ab575fee8576767ed1d6e20c2955e8c5e151c0902f960a7040d243",
+    "bytes": 918057
+  },
+  "harness": {
+    "path": "scripts/owned-job-3552-release/compiled-checkout-replay.mjs",
+    "sha256": "150420320a5dbe09ac140f754ecaa11f02222e987201b8a970864684bbda1feb"
+  },
+  "fixtures": [
+    {
+      "path": "payments-worker/cross-channel-proof-flow.test.mjs",
+      "sha256": "db0e3cdbc1e4a1ef7db0c4e0d1cb2f048bcec18c33e07c86839a1b71230fa3b8"
+    },
+    {
+      "path": "payments-worker/verified-balance.integration.test.mjs",
+      "sha256": "3a1ea3ffde0a292c2a5ead02b54795a36cdd6f19abd0b3987339dd74cf5cbf62"
+    }
+  ],
+  "groups": [
+    {
+      "name": "canonical_checkout_and_proof_retention",
+      "status": "pass",
+      "actual_default_fetch": true,
+      "money_writes": 0
+    },
+    {
+      "name": "signed_checkout_authority_and_collection_holds",
+      "status": "pass",
+      "denied_cases": 11,
+      "spoofed_header_bypass": false
+    },
+    {
+      "name": "initial_deposit_proof_read_failures_hold",
+      "status": "pass",
+      "unavailable_malformed_truncated": true
+    }
+  ],
+  "external_requests": 0,
+  "production_mutations": 0,
+  "runtime": "unchanged frozen module default.fetch in isolated VM; only cloudflare:workers DurableObject base stubbed"
+}

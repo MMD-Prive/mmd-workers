@@ -14,7 +14,7 @@ bucket_name = "mmd-public-access-evidence"
 
 [vars]
 AIRTABLE_BASE_ID = "appsV1ILPRfIjkaYg"
-ALLOWED_ORIGINS = "https://mmdbkk.com,https://www.mmdbkk.com,https://mmdprive.webflow.io"
+ALLOWED_ORIGINS = "https://mmdbkk.com,https://www.mmdbkk.com,https://mmdprive.webflow.io,https://sigil.mmdbkk.com"
 AIRTABLE_TABLE_PUBLIC_ACCESS_REQUESTS = "Public Access Requests"
 PUBLIC_ACCESS_ADMIN_URL = "https://sigil.mmdbkk.com/internal/admin/control-room"
 
@@ -28,3 +28,12 @@ PUBLIC_ACCESS_ADMIN_URL = "https://sigil.mmdbkk.com/internal/admin/control-room"
 [[services]]
 binding = "MODEL_AUTH"
 service = "admin-worker"
+
+# Read-only proof of the primary customer's committed Final selection.
+[[services]]
+binding = "PARTNER_SHORTLIST"
+service = "partner-shortlist-worker"
+
+# Store only filtered aggregate runtime metadata in the internal monitor.
+[[tail_consumers]]
+service = "mmd-job-board-runtime-monitor"

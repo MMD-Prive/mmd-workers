@@ -1,5 +1,7 @@
+import { readInboxContexts } from "./kenji-membership-oa-evidence.mjs";
+import { handleMembershipReview, MEMBERSHIP_REVIEW, MEMBERSHIP_SEND } from "./kenji-membership-notice.mjs";
 import { KENJI_CLIENT_INTAKE_PATH, handleKenjiClientIntake } from "./kenji-client-intake.js";
-import { LINE_OFC_CLIENT_IMPORT_PATH, handleLineOfcClientImport } from "./line-ofc-client-import.js";
+import { LINE_OFC_CLIENT_IMPORT_PATH, handleLineOfcClientImport, readLineOfcImportReplay } from "./line-ofc-client-import.js";
 
 const BASE_ID_DEFAULT = "appsV1ILPRfIjkaYg";
 const TABLES = Object.freeze({
@@ -34,6 +36,7 @@ export function isKenjiControlActionRequest(path, method = "POST") {
   return method === "POST" && (
     (path.startsWith(KENJI_CONTROL_ACTION_PATHS.approval) && path.endsWith("/decision")) ||
     (path.startsWith(KENJI_CONTROL_ACTION_PATHS.takeover) && path.endsWith("/takeover")) ||
+    path === MEMBERSHIP_REVIEW ||
     path === KENJI_CONTROL_ACTION_PATHS.draft ||
     (path.startsWith(KENJI_CONTROL_ACTION_PATHS.send) && path.endsWith("/send")) ||
     path === KENJI_CONTROL_ACTION_PATHS.killSwitch ||
@@ -57,6 +60,22 @@ export async function handleKenjiRuntimeStatusRpc(request, env = {}) {
   }
 }
 
+export function membershipReaders(env) {
+  const controls = async () => {
+    const states = await Promise.all(["all_kenji_mutations", "line_oa_auto_reply"].map(async scope => {
+      const rows = await airtableList(env, TABLES.runtime, "scope", scope, 2,
+        ["scope", "version", "enabled_state"], "version");
+      const latest = rows[0]?.fields;
+      return latest?.scope === scope && latest.enabled_state === "disabled" &&
+        Number.isSafeInteger(latest.version) && latest.version > 0 &&
+        (rows.length === 1 || Number.isSafeInteger(rows[1].fields.version) && rows[1].fields.version < latest.version);
+    }));
+    return states.every(Boolean);
+  };
+  const readContexts = (uid, duplicates) => readInboxContexts(airtableConfig(env), uid, duplicates);
+  return { list: airtableList, controls, readContexts };
+}
+
 export async function handleKenjiControlAction(request, env, actor = {}) {
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
@@ -71,6 +90,11 @@ export async function handleKenjiControlAction(request, env, actor = {}) {
   };
   const operation = operationForPath(path);
   if (!operation || identity.role === "unknown" || !can(identity, operation)) return json({ ok: false, error: "insufficient_role" }, 403);
+  // No browser action can reserve, approve or send a membership notice.
+  if (path === MEMBERSHIP_SEND) return json({ error: "membership_send_disabled" }, 403);
+  if (path === MEMBERSHIP_REVIEW) {
+    return handleMembershipReview(request, env, identity, membershipReaders(env));
+  }
 
   let payloadHash;
   try {
@@ -84,6 +108,7 @@ export async function handleKenjiControlAction(request, env, actor = {}) {
     if (duplicate) {
       const duplicateHash = clean(duplicate.fields?.payload_hash);
       if (!duplicateHash || duplicateHash !== payloadHash) return json({ ok: false, error: "idempotency_conflict" }, 409);
+      if (operation === "line_ofc_client_import") return await readLineOfcImportReplay(env, clean(duplicate.fields?.target_id));
       if (operation === "client_intake") {
         const targetId = clean(duplicate.fields?.target_id);
         if (!/^rec[\w]+$/.test(targetId)) return json({ ok: false, error: "idempotency_incomplete" }, 409);
@@ -273,6 +298,13 @@ export async function readKenjiRuntimeControls(env = {}) {
   return readRuntimeControls(env);
 }
 
+// Owner UI readback uses the same version ordering as the existing action.
+// No record IDs, reasons, actors, or credentials leave this projection.
+export async function readKenjiRuntimeControlVersions(env = {}) {
+  return Object.fromEntries(await Promise.all(KENJI_RUNTIME_SCOPES.map(async scope =>
+    [scope, await latestRuntimeScope(env, scope)])));
+}
+
 async function isRuntimeScopeEnabled(env, scope) {
   return Boolean((await latestRuntimeScope(env, scope)).enabled);
 }
@@ -380,6 +412,7 @@ async function bodyJson(request) {
 }
 
 function operationForPath(path) {
+  if (path === MEMBERSHIP_REVIEW) return "membership_review";
   if (path.startsWith(KENJI_CONTROL_ACTION_PATHS.approval) && path.endsWith("/decision")) return "approval_decision";
   if (path.startsWith(KENJI_CONTROL_ACTION_PATHS.takeover) && path.endsWith("/takeover")) return "conversation_takeover";
   if (path === KENJI_CONTROL_ACTION_PATHS.draft) return "message_draft";
@@ -408,6 +441,7 @@ function unsafeCopy(value) {
 
 function can(actor, operation) {
   if (actor.role === "owner") return true;
+  if (operation === "membership_review") return false;
   if (actor.role === "delegate") return operation !== "kill_switch";
   if (actor.role === "reviewer") return ["approval_decision", "message_draft"].includes(operation);
   if (actor.role === "service") return ["approval_decision", "message_draft", "line_ofc_client_import"].includes(operation);

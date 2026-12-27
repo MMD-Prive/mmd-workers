@@ -1,0 +1,11 @@
+{
+  "worker": "model-r5-staging-worker",
+  "source_base": "b9ca3f538997e5f3fbec05584be3481527041cec",
+  "source_archive_sha256": "1e416a53457932b68162f7315261f380017aa679876530cb40dfe721cbfe3f85",
+  "compiler": "esbuild 0.25.4",
+  "bundle_sha256": "ac2a6b98863bdd165052f6457bb7ef2a81ac46b3386729a262205519ee076a91",
+  "bundle_bytes": 698603,
+  "runtime_sha256": "dd5c239b4f3b08a43def9fc7aaf9a6b6c11246075cc4a6e0c143ac725ce42e48",
+  "native_line_verified": false,
+  "production_promoted": false
+}

@@ -1,0 +1,15 @@
+var front_gate_index_default = {
+  async fetch(request, env = {}, ctx) {
+    const path = new URL(request.url).pathname.toLowerCase().replace(/\/{2,}/g, "/");
+    if (new URL(request.url).hostname === "member-dashboard-chat-worker-staging.malemodel-bkk.workers.dev") {
+      const vfinalRead = request.method === "GET" && ["/api/member/app/dashboard", "/api/member/app/membership", "/member/api/liff/profile"].includes(path);
+      if (vfinalRead || (request.method === "POST" && path === "/member/api/liff/start")) {
+        return env.VFINAL_QA_NATIVE.fetch(request);
+      }
+      const vfinal = routeProductionNextLv(request, env);
+      if (vfinal) return vfinal;
+    }
+    if (PUBLIC_CARE_BACK_PATHS.has(path)) return forwardMemberPages(request, env);
+    return index_default.fetch(request, env, ctx);
+  }
+};
