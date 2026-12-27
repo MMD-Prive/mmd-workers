@@ -63,7 +63,7 @@ test("every migrated runtime service auth is provisioned by its production deplo
 test("payments deploy closes the loop with a live configured router probe", async () => {
   const text = await source("../../.github/workflows/deploy-payments-worker.yml");
   assert.match(text, /\/telegram\/internal\/router\/health\?probe=1/);
-  assert.match(text, /registry_version!=="2026-09-21\.2"/);
+  assert.match(text, /registry_version!=="2026-10-01\.1"/);
   assert.match(text, /status!=="configured"/);
   assert.match(text, /legacy_direct_senders\|\|0/);
 });
