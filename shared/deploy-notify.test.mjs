@@ -40,4 +40,3 @@ test('Telegram sender uses injected transport, bounded timeout and environment c
 });
 
 // Temporary Cloudflare Pages CI verification only.
-throw new Error("MMD_CI_EXPECTED_FAILURE");
