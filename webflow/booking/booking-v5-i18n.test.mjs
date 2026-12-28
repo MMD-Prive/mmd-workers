@@ -17,7 +17,7 @@ test("booking v5 keeps the existing booking-v4 runtime and adds one bounded enha
 });
 
 test("booking v5 supports TH EN ZH and query language precedence",()=>{
-  for(const lang of ["th","en","zh"])assert.match(block,new RegExp("\\\\b"+lang+":\\\\{"));
+  for(const lang of ["th","en","zh"])assert.match(block,new RegExp(String.raw`\b${lang}:\{`));
   assert.match(block,/qs\.get\('lang'\)/);
   assert.match(block,/localStorage\.getItem\('mmd_lang'\)/);
   assert.match(block,/document\.documentElement\.lang/);
@@ -38,7 +38,7 @@ test("all role-specific booking heroes are localized",()=>{
     "driver_companion","culinary_companion","everyday_companion","sport_activity",
     "wellness_companion","business_companion","creative_companion","nightlife_companion",
     "social_appearance","bangkok_companion"
-  ])assert.match(block,new RegExp("\\\\b"+role+":\\\\{"));
+  ])assert.match(block,new RegExp(String.raw`\b${role}:\{`));
 });
 
 test("all package keys have localized visible detail without changing price truth",()=>{
@@ -49,7 +49,7 @@ test("all package keys have localized visible detail without changing price trut
     "slow_reset","business_lunch","smart_presence","context_day","gallery_with_me","creative_city",
     "creative_day","night_out","dinner_to_midnight","own_the_night","dinner_guest","event_partner",
     "formal_evening","bangkok_with_me","local_bangkok","your_bangkok_day"
-  ])assert.match(block,new RegExp("\\\\b"+key+":\\\\{"));
+  ])assert.match(block,new RegExp(String.raw`\b${key}:\{`));
   assert.doesNotMatch(block,/price\s*:/);
 });
 
