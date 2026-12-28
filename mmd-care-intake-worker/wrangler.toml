@@ -19,15 +19,18 @@ head_sampling_rate = 1
 WORKER_NAME = "mmd-care-intake-worker"
 ALLOWED_ORIGINS = "https://mmdbkk.com,https://www.mmdbkk.com,https://sigil.mmdbkk.com,https://mmdprive.webflow.io"
 AIRTABLE_BASE_ID = "appsV1ILPRfIjkaYg"
-AIRTABLE_PRIVATE_CARE_CASES_TABLE = "private_care_cases"
+# private_care_cases (a table ID, so alerts can link to the case)
+AIRTABLE_PRIVATE_CARE_CASES_TABLE = "tbltWzMBhWev4JR13"
 AIRTABLE_RECOVERY_COUPONS_TABLE = "tblRbIaXXSFCDyb08"
 
 # Required secret for Airtable server-side reads/writes:
 # npx wrangler secret put AIRTABLE_API_TOKEN --config ./mmd-care-intake-worker/wrangler.toml
 #
+# Required secret for Telegram alerts. Use the same value on telegram-worker:
+# AUTH_SERVICE_CARE_TO_TELEGRAM
+#
 # Optional secrets:
 # COMPLAINT_GOOGLE_DRIVE_WEBHOOK_URL
-# COMPLAINT_TELEGRAM_WEBHOOK_URL
 # Optional dedicated KV:
 # SIGIL_COMPLAINT_KV
 
@@ -35,6 +38,10 @@ AIRTABLE_RECOVERY_COUPONS_TABLE = "tblRbIaXXSFCDyb08"
 binding = "SIGIL_BOARD_KV"
 id = "7922350083a644db8a48c16c7e48fca7"
 preview_id = "f673c4ab6e4f456baefeab032564db72"
+
+[[services]]
+binding = "TELEGRAM_WORKER"
+service = "telegram-worker"
 
 [[r2_buckets]]
 binding = "COMPLAINT_EVIDENCE_R2"

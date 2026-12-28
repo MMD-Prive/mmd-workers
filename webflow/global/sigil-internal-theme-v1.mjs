@@ -96,14 +96,17 @@ html[data-sigil-internal-theme="silver-orange-v1"] .model-line-link-page :is(but
 
 ${DASHBOARD_POLISH_CSS}
 ${WHITE_ORANGE_WORKSPACE_CSS}
-/* Keep CEO navigation surfaces and glyphs on the same light palette. */
+/* CEO directory uses paired light surfaces and text, including nested groups. */
 html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory,
 html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory :is(nav,section){background:#fff!important;color:#272b30!important;border-color:#c7ccd2!important}
-html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory :is(summary,a,h3,input){color:#272b30!important;-webkit-text-fill-color:#272b30!important;opacity:1!important}
+html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory :is(summary,h3,a,input){color:#272b30!important;-webkit-text-fill-color:#272b30!important;opacity:1!important}
 html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory a{background:transparent!important}
-html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory a:hover{background:#fff7ed!important}
+html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory a:hover,
+html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory a:active,
 html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory a[aria-current="page"]{background:#fed7aa!important;color:#272b30!important;-webkit-text-fill-color:#272b30!important}
-html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory :is(a,summary,input):focus-visible{outline:3px solid #9a4a0b!important;outline-offset:2px}
+html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory :is(a,summary,input):focus-visible{outline:3px solid #9a3412!important;outline-offset:2px}
+html[data-sigil-ceo-theme="blue-v1"] #sigil-workspace-directory#sigil-workspace-directory input{background:#fff!important;border-color:#aeb6c0!important}
+
 html[data-sigil-ceo-theme="blue-v1"] #ceo28 .ceo28-list,
 html[data-sigil-ceo-theme="blue-v1"] #ceo28 .ceo28-list :is(div,p,small){color:#545c66!important;-webkit-text-fill-color:#545c66!important;opacity:1!important}
 /* Preserve every shortcut while removing the fixed dock's content overlap. */
@@ -115,6 +118,7 @@ ${STUDIO_READABLE_CSS}
 /* Compact everyday controls; touch targets remain generous on phones. */
 html[data-sigil-internal-theme="silver-orange-v1"] body :is(.cr4__btn,.aud27-btn,.c360 .btn,.model-line-link-page button,.mmdop__ghost){min-height:36px!important;padding:7px 12px!important;font-size:14px!important;line-height:1.4!important;border-radius:9px!important}
 @media(pointer:coarse),(max-width:760px){html[data-sigil-internal-theme="silver-orange-v1"] body :is(.cr4__btn,.aud27-btn,.c360 .btn,.model-line-link-page button,.mmdop__ghost){min-height:44px!important}}
+
 `;
 
 export function silverWorkspaceLoader() {

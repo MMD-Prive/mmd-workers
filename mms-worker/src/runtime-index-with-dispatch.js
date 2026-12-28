@@ -5,6 +5,7 @@ export { MmsDirectChat } from './mms-chat-object.mjs';
 import { authorityRuntimeHealth } from "../../shared/posthog-authority-events.mjs";
 import { maybeHandleMyMmsDispatch } from "./my-mms-dispatch-runtime.mjs";
 import { maybeHandleWorkspaceAdmin } from "./workspace-admin-runtime.mjs";
+import { maybeHandleMmsQuote } from "./my-mms-quote.mjs";
 import { maybeHandleRelaxSpaLedger } from "./relax-spa-ledger.mjs";
 export { RelaxSpaLedger } from "./relax-spa-ledger.mjs";
 import { maybeHandleMmsServiceZones } from "./service-zones-runtime.mjs";
@@ -100,6 +101,8 @@ export default {
     if (chatResponse) return chatResponse;
     const spaResponse = await maybeHandleRelaxSpaLedger(request, env);
     if (spaResponse) return spaResponse;
+    const quoteResponse = await maybeHandleMmsQuote(request, env);
+    if (quoteResponse) return quoteResponse;
     const workspaceAdminResponse = await maybeHandleWorkspaceAdmin(request, env);
     if (workspaceAdminResponse) return workspaceAdminResponse;
     const serviceZoneResponse = await maybeHandleMmsServiceZones(request, env);

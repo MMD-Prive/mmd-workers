@@ -1,6 +1,5 @@
 import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
-import { awaitsBill, liffMembershipBills } from "./liff-membership-bill.js";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -48,11 +47,10 @@ function boundJobDisplay(blocked, proof, sessions) {
   };
 }
 
-export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable, liffTable, collectCustomerEvidence }) {
-  let payments, sessions, memberships;
+export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable, collectCustomerEvidence }) {
+  let payments, sessions;
   try {
     payments = await exactRows(list, paymentsTable, "Payment Reference", items.map(item => item.payment_ref));
-    memberships = await liffMembershipBills(proofs.filter(row => items.some(item => item.proof_record_id === row.id)), { list, paymentsTable, liffTable });
     sessions = await exactRows(list, sessionsTable, "session_id", [
       ...payments.map(row => text(row.fields?.session_id)),
       ...items.filter(item => item.session_binding?.bound).map(item => item.session_id),
@@ -65,10 +63,7 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     });
   }
   return items.map(item => {
-    const membership = memberships.get(item.proof_record_id);
-    let matches = payments.filter(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref) === item.payment_ref);
-    const billFromLogin = !matches.length && membership && awaitsBill(proofs.find(row => row.id === item.proof_record_id)?.fields);
-    if (billFromLogin) matches = [membership.bill];
+    const matches = payments.filter(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref) === item.payment_ref);
     if (matches.length !== 1) {
       const proof = proofs.find(row => row.id === item.proof_record_id)?.fields || {};
       const blocked = matches.length ? block(item, "canonical_payment_ambiguous")
@@ -158,13 +153,11 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       review_flags: reviewFlags,
       payment_status: status,
       settlement_recovery: settlementRecovery,
-      package_code: text(p.package_code || p["Package Code"]),
-      ...(billFromLogin ? { settles_payment_ref: text(p["Payment Reference"] || p.payment_ref) } : {}),
+      package_code: text(p.package_code),
       context_loaded: true,
     };
     const reviewed = issues.reduce((row, issue) => block(row, issue), result);
-    // The login counts only for the bill it opened.
-    collectCustomerEvidence?.(reviewed, proof, p, membership?.bill.id === payment.id ? membership : null);
+    collectCustomerEvidence?.(reviewed, proof, p);
     return reviewed;
   });
 }

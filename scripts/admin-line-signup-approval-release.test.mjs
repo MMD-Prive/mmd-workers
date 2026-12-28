@@ -1,3 +1,4 @@
+import { ENTRIES, buildLineUrgent, editLineUrgent, overlayLineUrgent } from './admin-line-urgent-overlay.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { build } from 'esbuild';
 import { digest, functionRange, overlay, overlayElite, overlayMmdMember } from './admin-line-signup-approval-overlay.mjs';
 import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overlay.mjs';
 import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
-import { ENTRIES, buildLineUrgent, editLineUrgent, overlayLineUrgent } from './admin-line-urgent-overlay.mjs';
+import { editLineNotice, overlayLineNotice } from './admin-line-notice-overlay.mjs';
 import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
 import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
@@ -79,6 +80,21 @@ test('the owner offers overlay adds the two pages and keeps every approval', asy
   await assert.rejects(checkOwnerOffersCandidate(before));
   assert.throws(() => overlayOwnerOffers(candidate), /already present/);
   assert.throws(() => overlayOwnerOffers(before.replace('/payment|refund|shop/', '/payment/')), /menu group/);
+});
+
+test('the LINE notice overlay sends one message per approval and keeps the earlier pages', async () => {
+  const before = overlayOwnerOffers(overlayElite(overlayMmdMember(overlay(live))));
+  const candidate = overlayLineNotice(before), edited = editLineNotice(before);
+  const at = candidate.indexOf('// line notices: begin'), end = '// line notices: end\n';
+  assert.equal(candidate.slice(0, at) + candidate.slice(candidate.indexOf(end) + end.length), edited, 'only the marked block is added');
+  const kept = new Set(edited.split('\n'));
+  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 4, 'four lines change, the rest are additions');
+  await checkCandidate(candidate);
+  await checkOwnerOffersCandidate(candidate);
+  await checkLineNoticeCandidate(candidate);
+  await assert.rejects(checkLineNoticeCandidate(before));
+  assert.throws(() => overlayLineNotice(candidate), /already present/);
+  assert.throws(() => overlayLineNotice(before.replace('[approved, alerts]', '[alerts, approved]')), /schedule/);
 });
 
 test('the urgent LINE overlay only redirects its entry points and keeps every earlier check', async () => {

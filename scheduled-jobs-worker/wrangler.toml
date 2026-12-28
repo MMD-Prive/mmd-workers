@@ -1,0 +1,21 @@
+name = "mmd-scheduled-jobs-offline"
+main = "src/index.js"
+compatibility_date = "2026-06-04"
+compatibility_flags = ["nodejs_compat"]
+
+# Offline acceptance only. No registered schedules or public address.
+workers_dev = false
+preview_urls = false
+
+[build]
+command = "node prepare-email.mjs"
+
+[limits]
+cpu_ms = 300000
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[vars]
+JOBS_MODE = "dry_run"

@@ -141,3 +141,19 @@ test("Partner job cards use customer-confirmed canonical location and Partner bu
   assert.match(uiSource, /pending_change/);
   assert.match(uiSource, /รายละเอียดงานมีการเปลี่ยนแปลง/);
 });
+
+test("Partners production requires manual approval for the exact main commit", () => {
+  const triggers = deployWorkflowSource.split("permissions:")[0];
+  assert.match(triggers, /^  workflow_dispatch:$/m);
+  assert.deepEqual(triggers.match(/^  [a-z_]+:/gm), ["  workflow_dispatch:"]);
+  assert.match(triggers, /production_approved:[\s\S]*?default: false/);
+  assert.match(deployWorkflowSource, /uses: \.\/\.github\/workflows\/admin-production-approval\.yml/);
+  const deploy = deployWorkflowSource.split("\n  deploy:\n")[1];
+  assert.match(deploy, /needs: \[production-approval\]/);
+  assert.match(deploy, /environment: mmd-production-mutation/);
+  const guard = deploy.split("\n").find(line => line.trim().startsWith("if:"));
+  for (const check of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'",
+    "inputs.production_approved == true", "inputs.approval_ref != ''", "inputs.approved_sha == github.sha"]) {
+    assert.ok(guard.includes(check), check);
+  }
+});

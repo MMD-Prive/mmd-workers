@@ -105,6 +105,7 @@ export function modelLiffDigitalBootstrapHtml({
   jobBoard = null,
   environment = "published",
   mode = "primary",
+  photos = false,
   foldAfterVerify = false,
 } = {}) {
   const safeId = JSON.stringify(String(liffId || ""));
@@ -113,6 +114,7 @@ export function modelLiffDigitalBootstrapHtml({
   const safeReturnTo = JSON.stringify(String(returnTo || ""));
   const selectedSessionRaw = String(selectedSessionId || "").trim();
   const selectedSession = /^sess_[A-Za-z0-9._-]{8,180}$/.test(selectedSessionRaw) ? selectedSessionRaw : "";
+  const preserveJob = !!selectedSession && /^\/sigil\/confirm\/job-model\?t=[A-Za-z0-9._~-]+$/.test(returnTo);
   const safeSelectedSession = JSON.stringify(selectedSession);
   const safeEnvironment = JSON.stringify(String(environment || "published"));
   const safeJobBoard = jobBoard && typeof jobBoard === "object"
@@ -140,7 +142,7 @@ export function modelLiffDigitalBootstrapHtml({
     }
     var exchange=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment},intent:"job_board",job_id:${JSON.stringify(safeJobBoard.job_id || "")}})});
     var exchangeBody=await exchange.json().catch(function(){return null});
-    if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true){
+    if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true){
       if(${JSON.stringify(publicJobApplicant)}&&exchange.status===202&&exchangeBody&&exchangeBody.state==="identity_review_required"){
         // Browsing the board establishes the anonymous Public-job session.
         // Private access still requires the canonical Model gate.
@@ -172,7 +174,7 @@ export function modelLiffDigitalBootstrapHtml({
     if(!idToken)throw new Error("id_token_missing");
     status.textContent="กำลังเปิดงานนี้…";
     for(var selectedAttempt=0;selectedAttempt<60;selectedAttempt+=1){
-      var selected=await boundedFetch("/v1/model/selected-job/handoff",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({session_id:${safeSelectedSession},idToken:idToken,environment:${safeEnvironment}})},15000);
+      var selected=await boundedFetch("/v1/model/selected-job/handoff",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({session_id:${safeSelectedSession},${preserveJob ? "preserve_job_link:true," : ""}idToken:idToken,environment:${safeEnvironment}})},15000);
       var selectedBody=await selected.json().catch(function(){return null});
       if(selected.status===202&&selectedBody&&selectedBody.state==="owner_confirmation_required"){
         pill.textContent="รอพี่เปอร์";
@@ -184,6 +186,10 @@ export function modelLiffDigitalBootstrapHtml({
       if(!selected.ok||!selectedBody||selectedBody.ok!==true||!selectedBody.redirect_url)throw new Error(selectedBody&&selectedBody.error||"selected_job_handoff_failed");
       var destination=new URL(String(selectedBody.redirect_url),"https://mmdbkk.com");
       if(destination.origin!=="https://mmdbkk.com"||destination.pathname!=="/sigil/confirm/job-model"||!destination.searchParams.get("t"))throw new Error("selected_job_redirect_invalid");
+      ${preserveJob ? `
+      if(selectedBody.session_id!==${safeSelectedSession}||destination.pathname+destination.search!==${safeReturnTo})throw new Error("original_job_mismatch");
+      var gate=await boundedFetch("https://mmdbkk.com/v1/model/direct-job-gate/status",{method:"POST",credentials:"include",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify({t:destination.searchParams.get("t")})},15000);
+      if(!gate.ok||(await gate.json()).ok!==true)throw new Error("job_session_not_ready");` : ""}
       window.location.replace(destination.pathname+destination.search);return;
     }
     throw new Error("selected_job_owner_confirmation_timeout");` : "";
@@ -326,8 +332,8 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
       if(!idToken)throw new Error("id_token_missing");
       var exchange=await ${foldAfterVerify === true ? "boundedFetch" : "fetch"}("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}})}${foldAfterVerify === true ? ",15000" : ""});
       var exchangeBody=await exchange.json().catch(function(){return null});
-      ${foldAfterVerify === true ? 'if(exchangeBody&&(exchangeBody.state==="identity_review_required"||exchangeBody.error==="identity_review_required"))throw new Error("identity_review_required");\n      if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : 'if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)'}throw new Error("model_session_exchange_failed");
-      var dashboard=new URL(${JSON.stringify(foldAfterVerify === true ? "/sigil/model/console/fold" : "/sigil/model/dashboard")},window.location.origin);
+      ${foldAfterVerify === true ? 'if(exchangeBody&&(exchangeBody.state==="identity_review_required"||exchangeBody.error==="identity_review_required"))throw new Error("identity_review_required");\n      if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : photos ? 'if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : 'if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)'}throw new Error("model_session_exchange_failed");
+      var dashboard=new URL(${JSON.stringify(photos ? "/sigil/model/dashboard/photos" : foldAfterVerify === true ? "/sigil/model/console/fold" : "/sigil/model/dashboard")},window.location.origin);
       if(${safeEnvironment}!=="published")dashboard.searchParams.set("liff_env",${safeEnvironment});
       window.location.replace(dashboard.pathname+dashboard.search);return;` : ""}
     }catch(error){
@@ -335,6 +341,12 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
       var code=String(error&&error.message||"");
       var safeCode=code==="identity_review_required"?code:/^line_(sdk_timeout|sdk_unavailable|init_timeout)$/.test(code)?code:code==="model_job_request_timeout"?code:code==="selected_job_owner_confirmation_timeout"?code:"line_connection_failed";
       showFailure(safeCode);
+      if(${JSON.stringify(preserveJob)}){
+        status.textContent="ยังเปิดงานนี้ไม่ได้ครับ";
+        detail.textContent="กรุณาเปิดลิงก์เดิมใน LINE ด้วยบัญชีที่รับงาน หากยังเข้าไม่ได้ให้ติดต่อ MMD ครับ";
+        fallback.href="https://lin.ee/xRqsALs";
+        fallback.textContent="ติดต่อ MMD";
+      }
       if(${JSON.stringify(selectedJobMode)}&&safeCode==="model_job_request_timeout"){
         status.textContent="เปิดรายละเอียดงานไม่สำเร็จในเวลาที่กำหนด ลองอีกครั้งได้ครับ";
         detail.textContent="ระบบเชื่อม LINE ช้า หรือเปิดงานไม่สำเร็จ หากยังติดอยู่ กรุณาทัก MMD พร้อมแจ้งชื่อโมเดล ไม่ต้องสมัครใหม่";

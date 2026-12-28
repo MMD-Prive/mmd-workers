@@ -444,14 +444,14 @@
   {
    "name": "member-pages-worker/src/renewal-offer.js",
    "source": "../member-pages-worker/src/renewal-offer.js",
-   "bytes": 7532,
-   "sha256": "dee90c566ba860ec46d976f095e7df0527746dbf7965c0ad3cff28f6f15e0b11"
+   "bytes": 7158,
+   "sha256": "399c6bfceb8a9b3e5cb3f91c00904333334ae51898a5bb75c11e492357553c96"
   },
   {
    "name": "member-pages-worker/src/membership-promotions-client.js",
    "source": "../member-pages-worker/src/membership-promotions-client.js",
-   "bytes": 6336,
-   "sha256": "e2da02de1a21fa971dc219cd5b7694932eb86087cd8e30c5043f65fbb15c1cb0"
+   "bytes": 4283,
+   "sha256": "64c719ce83517cc6eabfdaabcc94f93eae0fc3ac1d030864c8322fd2d661539a"
   },
   {
    "name": "member-pages-worker/src/member-history-preload.js",
@@ -468,20 +468,14 @@
   {
    "name": "shared/membership-promotions.mjs",
    "source": "../shared/membership-promotions.mjs",
-   "bytes": 15976,
-   "sha256": "f3f3fc6fecf299caecba082c42305d1f32ba12bef1078c97c6d980002c0c7983"
-  },
-  {
-   "name": "shared/care-back-one-plus-one.mjs",
-   "source": "../shared/care-back-one-plus-one.mjs",
-   "bytes": 3600,
-   "sha256": "f03cc5242198d63a95a0c4bd1984386da296547762eafc29b5724b003eaabf17"
+   "bytes": 13324,
+   "sha256": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649"
   },
   {
    "name": "shared/renewal-final-call.mjs",
    "source": "../shared/renewal-final-call.mjs",
-   "bytes": 3899,
-   "sha256": "66dbe3e5fd59ad404991f9bbb187acfaeff079b772433dc7ac19f6cf4a185acd"
+   "bytes": 3453,
+   "sha256": "5545c4748b1c345ab4b4fabc973e87ca3d29b3242d43149ab1a1bcd5923fab4b"
   },
   {
    "name": "scripts/care-back-phase2-premium-preview.mjs",

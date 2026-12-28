@@ -11555,17 +11555,13 @@ const PROMOTIONS_SCHEMA = "mmd_membership_promotions_v1";
 const PROMOTION_LANES = Object.freeze({ audience: ["signup", "renewal"], package_code: ["standard", "premium"] });
 // Prices in force before the owner changed anything, and which of them the owner may change.
 const BUILT_IN_PRICES = Object.freeze({
-  signup: Object.freeze({ mmd_member: 690, standard: 1199, premium: 2999, elite: 4990, red_card: 11499 }),
-  renewal: Object.freeze({ standard: 1000, premium: 2500, mmd_member: 590, elite: 4490, red_card: 10499 }),
-  // Public renewal after enough service spend; also in public-renewal.mjs.
-  renewal_special: Object.freeze({ mmd_member: 490, elite: 3990, red_card: 9499 }),
+  signup: Object.freeze({ mmd_member: 690, standard: 1199, premium: 2999 }),
+  renewal: Object.freeze({ standard: 1000, premium: 2500 }),
 });
-const PRICE_AUDIENCES = Object.freeze(Object.keys(BUILT_IN_PRICES));
-// Verified service spend in the last 365 days that earns the renewal price (Private) or the special
-// renewal price (Public).
-const BUILT_IN_SPEND = Object.freeze({ standard: 10000, premium: 20000, mmd_member: 5000, elite: 20000, red_card: 50000 });
 // Slips are matched to a package by amount, so one amount may only ever mean one thing.
-const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium" });
+const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium", 4990: "elite", 11499: "red_card",
+  // public-renewal.mjs, written out because the member page carries this file without its imports.
+  590: "renewal:mmd_member", 490: "renewal:mmd_member", 4490: "renewal:elite", 3990: "renewal:elite", 10499: "renewal:red_card", 9499: "renewal:red_card" });
 const LIMITS = Object.freeze({ none: 0, days: 365, months: 12, years: 1 });
 const MAX_ITEMS = 200, MAX_LOG = 300, DAY = 86400000, BANGKOK = 7 * 3600000;
 
@@ -11587,12 +11583,10 @@ function validBonus(bonus) {
 const builtInPrice = (audience, code) => Object.hasOwn(BUILT_IN_PRICES, audience) && Object.hasOwn(BUILT_IN_PRICES[audience], code) ? BUILT_IN_PRICES[audience][code] : undefined;
 const validPrice = row => Boolean(row) && builtInPrice(row.audience, row.package_code) !== undefined
   && Number.isInteger(row.amount_thb) && row.amount_thb >= 100 && row.amount_thb <= 50000 && Number.isFinite(time(row.set_at));
-const validSpend = row => Boolean(row) && Object.hasOwn(BUILT_IN_SPEND, row.package_code)
-  && Number.isInteger(row.min_spend_thb) && row.min_spend_thb >= 0 && row.min_spend_thb <= 1000000 && Number.isFinite(time(row.set_at));
 const overlap = (a, b) => a.audience === b.audience && a.package_code === b.package_code
   && time(a.starts_at) < time(b.ends_at) && time(b.starts_at) < time(a.ends_at);
 
-const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], spend_rules: [], renewal_approvals: [], log: [] });
+const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], renewal_approvals: [], log: [] });
 
 function parsePromotions(text) {
   let doc;
@@ -11601,11 +11595,10 @@ function parsePromotions(text) {
   refuse(doc?.schema === PROMOTIONS_SCHEMA && Number.isSafeInteger(doc.revision) && Array.isArray(items) && Array.isArray(doc.log)
     && items.every(validItem) && !items.some((item, i) => items.slice(i + 1).some(other => overlap(item, other))), "promotions_unreadable", 503);
   refuse(doc.prices === undefined || Array.isArray(doc.prices) && doc.prices.every(validPrice), "promotions_unreadable", 503);
-  refuse(doc.spend_rules === undefined || isSpendList(doc.spend_rules), "promotions_unreadable", 503);
   // Owner renewal links; approval reads check each row with owner-renewal-approval.mjs.
   refuse(doc.renewal_approvals === undefined || Array.isArray(doc.renewal_approvals)
     && doc.renewal_approvals.every(row => row && typeof row === "object" && !Array.isArray(row)), "promotions_unreadable", 503);
-  return { ...doc, prices: doc.prices || [], spend_rules: doc.spend_rules || [], renewal_approvals: doc.renewal_approvals || [] };
+  return { ...doc, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [] };
 }
 
 // A missing document means nothing was ever scheduled. A failed or damaged read is an
@@ -11680,7 +11673,7 @@ function changePromotions(doc, command, { now = Date.now(), actor, id } = {}) {
     } else refuse(false, "action_invalid");
   }
   const log = [...doc.log, { at: new Date(now).toISOString(), actor: String(actor).slice(0, 120), action, promotion: { ...subject } }];
-  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], spend_rules: doc.spend_rules || [], renewal_approvals: doc.renewal_approvals || [], log: log.slice(-MAX_LOG) }));
+  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [], log: log.slice(-MAX_LOG) }));
 }
 
 function currentPrice(prices, audience, code) {
@@ -11692,7 +11685,7 @@ function acceptedPrices(prices, audience, code) {
   return new Set(first === undefined ? [] : [first, ...(prices || []).filter(row => row.audience === audience && row.package_code === code).map(row => row.amount_thb)]);
 }
 // An unpaid order is only for sale at the price in force now: a saved link must not keep selling a price
-// that ended. False for amounts the price list never knew (older renewal prices).
+// that ended. False for amounts the price list never knew (Elite, Red Card, older renewal prices).
 function priceHasEnded(prices, audience, code, amount) {
   return acceptedPrices(prices, audience, code).has(amount) && currentPrice(prices, audience, code) !== amount;
 }
@@ -11700,7 +11693,7 @@ function priceHasEnded(prices, audience, code, amount) {
 // only the date, so the whole day counts. Paying more than the price in force is never held.
 function paidAtEndedPrice(prices, code, amount, paidAt) {
   const paid = Date.parse(String(paidAt || ""));
-  const audience = PRICE_AUDIENCES.find(lane => acceptedPrices(prices, lane, code).has(amount));
+  const audience = PROMOTION_LANES.audience.find(lane => acceptedPrices(prices, lane, code).has(amount));
   if (!audience || !Number.isFinite(paid)) return false;
   const from = dayStart(bangkokDay(paid)), rows = (prices || []).filter(row => row.audience === audience && row.package_code === code);
   const inForce = [currentPrice(rows.filter(row => time(row.set_at) <= from), audience, code),
@@ -11710,26 +11703,6 @@ function paidAtEndedPrice(prices, code, amount, paidAt) {
 // What an amount means when only the owner's price list knows it.
 function priceMeaning(prices, amount) {
   return (prices || []).find(row => row.amount_thb === amount);
-}
-
-// The package an amount belongs to, whether built in, kept from the past or set by the owner.
-function packageForAmount(prices, amount) {
-  const built = PRICE_AUDIENCES.flatMap(audience => Object.entries(BUILT_IN_PRICES[audience])).find(([, price]) => price === amount);
-  return built?.[0] || TAKEN_AMOUNTS[amount]?.split(":")[1] || priceMeaning(prices, amount)?.package_code || "";
-}
-
-const currentSpend = (rules, code) => (rules || []).findLast(row => row.package_code === code)?.min_spend_thb
-  ?? (Object.hasOwn(BUILT_IN_SPEND, code) ? BUILT_IN_SPEND[code] : undefined);
-// Pure, and in force at once. Approval never asks for the spend again, so an order already made keeps its price.
-function changeSpend(doc, command, { now = Date.now(), actor } = {}) {
-  refuse(actor, "actor_required", 403);
-  const { package_code, min_spend_thb } = command || {}, rules = doc.spend_rules || [];
-  const row = { package_code, min_spend_thb, set_at: new Date(now).toISOString() };
-  refuse(typeof package_code === "string" && Object.hasOwn(BUILT_IN_SPEND, package_code), "package_invalid");
-  refuse(validSpend(row), "spend_invalid");
-  refuse(currentSpend(rules, package_code) !== min_spend_thb, "spend_unchanged", 409);
-  const log = [...doc.log, { at: row.set_at, actor: String(actor).slice(0, 120), action: "set_spend", spend: { ...row, from_thb: currentSpend(rules, package_code) } }];
-  return parsePromotions(JSON.stringify({ ...doc, schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, spend_rules: [...rules, row], log: log.slice(-MAX_LOG) }));
 }
 
 // Pure, and in force at once.
@@ -11744,9 +11717,6 @@ function changePrice(doc, command, { now = Date.now(), actor } = {}) {
     || prices.some(item => item.amount_thb === amount_thb && item.audience + ":" + item.package_code !== lane);
   refuse(!other, "price_means_another_package", 409);
   refuse(currentPrice(prices, audience, package_code) !== amount_thb, "price_unchanged", 409);
-  // Spending more must never cost more.
-  if (audience === "renewal_special") refuse(amount_thb <= currentPrice(prices, "renewal", package_code), "special_above_regular", 409);
-  if (audience === "renewal") refuse(!(currentPrice(prices, "renewal_special", package_code) > amount_thb), "special_above_regular", 409);
   const log = [...doc.log, { at: row.set_at, actor: String(actor).slice(0, 120), action: "set_price", price: { ...row, from_thb: currentPrice(prices, audience, package_code) } }];
   return parsePromotions(JSON.stringify({ ...doc, schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, prices: [...prices, row], log: log.slice(-MAX_LOG) }));
 }
@@ -11773,7 +11743,6 @@ function currentPromotions(items, now = Date.now()) {
     .map(({ id, name, audience, package_code, bonus, starts_at, ends_at }) => ({ id, name, audience, package_code, bonus, starts_at, ends_at }));
 }
 const isPriceList = prices => Array.isArray(prices) && prices.every(validPrice);
-const isSpendList = rules => Array.isArray(rules) && rules.every(validSpend);
 const isPromotionList = items => Array.isArray(items) && items.every(validItem);
 
 const CARE_BACK_START_AT = "2026-08-01T00:00:00+07:00";
@@ -11975,22 +11944,20 @@ async function readCurrentPromotions(env = {}) {
   return (await readCurrentOffers(env))?.items ?? null;
 }
 async function readCurrentOffers(env = {}) {
-  if (typeof env.PAYMENTS_WORKER?.fetch !== "function") return { items: [], prices: [], spend_rules: [] };
+  if (typeof env.PAYMENTS_WORKER?.fetch !== "function") return { items: [], prices: [] };
   try {
     const response = await env.PAYMENTS_WORKER.fetch(new Request("https://payments-worker.internal/v1/membership/promotions/current", {
       headers: { accept: "application/json", "x-mmd-source": "member-pages-worker" } }));
     // An earlier payments-worker has no such path, and so no schedule either.
-    if (response.status === 404) return { items: [], prices: [], spend_rules: [] };
+    if (response.status === 404) return { items: [], prices: [] };
     const body = await response.json();
-    return response.ok && body?.ok === true && isPromotionList(body.items) && isPriceList(body.prices ?? []) && isSpendList(body.spend_rules ?? [])
-      ? { items: body.items, prices: body.prices ?? [], spend_rules: body.spend_rules ?? [] } : null;
+    return response.ok && body?.ok === true && isPromotionList(body.items) && isPriceList(body.prices ?? []) ? { items: body.items, prices: body.prices ?? [] } : null;
   } catch { return null; }
 }
 
 // Prices are the same for every customer, so the last list read may be shared by requests.
 // The bundled page code reads them through membershipPrice() where it had a fixed number.
-let knownPrices = [], knownSpend = [];
-const membershipMinSpend = (code, fallback) => currentSpend(knownSpend, code) ?? fallback;
+let knownPrices = [];
 const membershipPrice = (audience, code, fallback) => currentPrice(knownPrices, audience, code) ?? fallback;
 // An unpaid order keeps its own amount; a new price needs a new order.
 function orderPriceKey(audience, code) {
@@ -12014,11 +11981,11 @@ const PAYMENT_LIST = /^\/v1\/member\/payments\/?$/;
 const READS_PRICES = /^\/(?:member\/api\/liff\/|api\/member\/|__internal\/kenji\/|my-mmd|v1\/member\/payments\/?$)/;
 
 // My MMD keeps the last unpaid bill. Once its price has ended it has no pay button, only the reason.
-const BILL_PACKAGES = { "MMD Member": "mmd_member", Elite: "elite", "Red Card": "red_card", "Standard Membership": "standard", "Premium Membership": "premium" };
+const BILL_PACKAGES = { "MMD Member": "mmd_member", "Standard Membership": "standard", "Premium Membership": "premium" };
 function withoutEndedBills(records, prices) {
   return records.map(record => {
     const code = Object.hasOwn(BILL_PACKAGES, record?.title) ? BILL_PACKAGES[record.title] : "";
-    if (!code || !record.customer_payment_url || !PRICE_AUDIENCES.some(audience => priceHasEnded(prices, audience, code, record.amount_thb))) return record;
+    if (!code || !record.customer_payment_url || !["signup", "renewal"].some(audience => priceHasEnded(prices, audience, code, record.amount_thb))) return record;
     const { customer_payment_url, ...bill } = record;
     return { ...bill, customer_safe_reason: "ราคาของบิลนี้หมดเขตแล้ว กรุณาเปิดบิลใหม่เพื่อรับราคาปัจจุบันครับ หากโอนแล้วไม่ต้องโอนซ้ำ ให้ส่งสลิปทาง LINE ครับ" };
   });
@@ -12030,7 +11997,7 @@ async function withMembershipOffers(request, env, next, now = Date.now()) {
   const path = new URL(request.url).pathname;
   if (!READS_PRICES.test(path)) return next();
   const offers = await readCurrentOffers(env);
-  if (offers) [knownPrices, knownSpend] = [offers.prices, offers.spend_rules];
+  if (offers) knownPrices = offers.prices;
   else if (PRICED.test(path)) return Response.json({ ok: false, error: { code: "MEMBERSHIP_PRICES_UNAVAILABLE" } }, { status: 503, headers: { "cache-control": "no-store" } });
   const response = await next();
   if (request.method === "GET" && offers && response.ok && PAYMENT_LIST.test(path)) {
@@ -12045,163 +12012,10 @@ async function withMembershipOffers(request, env, next, now = Date.now()) {
   if (body?.ok !== true) return response;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
-  return new Response(JSON.stringify({ ...body, signup_prices: ["mmd_member", "elite", "red_card", "standard", "premium"].map(package_code => ({ package_code, amount_thb: membershipPrice("signup", package_code) })),
-    signup_promotions: signupPromotions(offers.items, now), renewal_promotions: renewalPromotions(offers.items),
+  return new Response(JSON.stringify({ ...body, signup_promotions: signupPromotions(offers.items, now), renewal_promotions: renewalPromotions(offers.items),
     renewal_price_changed: ["standard", "premium"].filter(code => orderPriceKey("renewal", code)) }), { status: response.status, headers });
 }
-const { withCareBackQuote } = (() => {
-const guardOnePlusOne = (() => {
-// Premium 1+1 conditions announced by the owner: the member joined before 30 Sep 2026 and has
-// not had 1+1 before. The bonus is withheld only when the records prove a condition is not met;
-// missing records change nothing. Announced for Phase 2, so earlier payments keep their terms.
-
-const CODES = /(?:care_back_private|october_prepaid)_premium_2026/;
-const ONE_PLUS_ONE_FROM_MS = Date.parse("2026-12-03T00:00:00+07:00");
-const JOINED_BEFORE = "2026-09-30";
-const JOINED_BEFORE_MS = Date.parse(JOINED_BEFORE + "T00:00:00+07:00");
-const BUILT_IN = /^(?:reconfirmed_care_back_private|october_prepaid)_premium_2026$/;
-
-const text = value => String(value ?? "").trim();
-const time = value => value ? Date.parse(value) : NaN;
-const undone = f => [f.access_status, f.member_status, f.member_lifecycle_status].some(value => text(value).toLowerCase() === "revoked") || Boolean(f.benefit_reversed_at);
-const hadOnePlusOne = f => text(f.membership_term) === "1_year_plus_1_year"
-  || CODES.test(text(f.membership_expiry_rule)) || CODES.test(text(f.notes))
-  || f.campaign_code === "6-years-care-back" && Number(f.extension_months) === 12 && Boolean(f.benefit_applied_at);
-const isRenewal = f => text(f.source) === "renewal" || /from_current_expiry/.test(text(f.membership_expiry_rule))
-  || /action=renewal|web renewal/i.test(text(f.notes));
-const isSignup = f => /action=signup/.test(text(f.notes));
-
-// "" = allowed. `rows` are the member's other entitlement records, of any package.
-function onePlusOneBlock(rows = [], dateJoined = "") {
-  const terms = (Array.isArray(rows) ? rows : []).map(row => row?.fields || {}).filter(f => !undone(f));
-  if (terms.some(hadOnePlusOne)) return "already_received";
-  const started = terms.map(f => time(f.start_at || f.start_date));
-  // An older, undated or renewed term means the membership may be older than its records say.
-  if (!terms.length || terms.some(isRenewal) || !started.every(at => at >= JOINED_BEFORE_MS)) return "";
-  const joined = text(dateJoined).slice(0, 10);
-  const joinedLate = /^\d{4}-\d{2}-\d{2}$/.test(joined) ? joined >= JOINED_BEFORE : terms.every(isSignup);
-  return joinedLate ? "joined_from_30_sep_2026" : "";
-}
-
-const isBuiltInOnePlusOne = (promotion, paidAt) => BUILT_IN.test(text(promotion?.code)) && time(paidAt) >= ONE_PLUS_ONE_FROM_MS;
-
-// A promotion the owner scheduled has its own code and is never touched.
-function guardOnePlusOne(promotion, { paid_at = "", rows = [], date_joined = "" } = {}) {
-  const withheld = isBuiltInOnePlusOne(promotion, paid_at) ? onePlusOneBlock(rows, date_joined) : "";
-  return withheld ? { promotion: null, withheld } : { promotion, withheld: "" };
-}
-
-// Kept in the saved term rule, so a one-year Premium renewal is not mistaken for an old one-year signup.
-const withheldRule = withheld => withheld ? `_without_1plus1_${withheld}` : "";
-return guardOnePlusOne;
-})();
-// CARE BACK Premium +90 days, as announced at /promotion/6-years-care-back: a Premium signup or
-// renewal paid from 27 Nov through 31 Dec 2026 (Bangkok), once per account. It is written with the
-// paid term itself, so approving the same payment again can never add it twice.
-//
-// Not decided by the owner yet: whether these 90 days also go to a new X'MAS Premium signup, which
-// gets +180, or to an existing member renewing at the signup price, for whom the owner allowed no
-// signup bonus. Until then both keep their present term.
-
-const CODE = "care_back_premium_90_2026", DAYS = 90;
-const FROM_MS = Date.parse("2026-11-27T00:00:00+07:00"), BEFORE_MS = Date.parse("2027-01-01T00:00:00+07:00");
-const HAD = /premium_?90|\+\s?90\s?(?:days|วัน)/i;
-
-const text = value => String(value ?? "").trim();
-const undone = f => [f.access_status, f.member_status, f.member_lifecycle_status].some(value => text(value).toLowerCase() === "revoked") || Boolean(f.benefit_reversed_at);
-
-const inPremium90Window = (packageCode, paidAt) => {
-  const paid = Date.parse(text(paidAt));
-  return packageCode === "premium" && paid >= FROM_MS && paid < BEFORE_MS;
-};
-
-const hadPremium90 = (rows = []) => rows.map(row => row?.fields || {})
-  .some(f => !undone(f) && [f.membership_expiry_rule, f.notes].some(value => HAD.test(text(value))));
-
-// `promotion` is what the payment already earns. Adds the 90 days to it, or returns it unchanged.
-function addPremium90(promotion, { package_code = "", paid_at = "", rows = [], owner_scheduled = false } = {}) {
-  if (owner_scheduled || !inPremium90Window(package_code, paid_at) || hadPremium90(rows)) return promotion;
-  if (!promotion) return { code: CODE, bonus_days: DAYS, bonus_years: 0, label: "CARE BACK +90 days" };
-  if (promotion.bonus_days) return promotion;
-  // A signup's two years are the purchased term, so the 90 days are simply added to it.
-  const { total_years, ...rest } = promotion;
-  return { ...rest, bonus_days: DAYS, code: total_years ? CODE : `${promotion.code}_plus_${CODE}`, label: `${promotion.label} +90 days` };
-}
-
-// The whole CARE BACK decision for one Private payment: owner schedule or built-in rule, then the
-// 1+1 conditions, then the 90 days. `payment` is the input of currentPrivateMembershipPromotion.
-function careBackPromotion(payment, { rows = [], date_joined = "", signup_terms = false } = {}) {
-  if (signup_terms) return { promotion: null, withheld: "" };
-  const guarded = guardOnePlusOne(currentPrivateMembershipPromotion(payment), { paid_at: payment.paid_at, rows, date_joined });
-  const owner_scheduled = managedPromotion(payment.promotions, payment) !== undefined;
-  return { ...guarded, promotion: addPremium90(guarded.promotion, { package_code: payment.package_code, paid_at: payment.paid_at, rows, owner_scheduled }) };
-}
-// The Premium renewal quote, on the page and in chat, shows Premium 1+1 and the +90 days only to
-// members who may still have them, by the same rule payments-worker applies at approval. It runs
-// around the whole worker because the page is served by the bundled baseline. Read only. If the
-// member's records cannot be read, neither bonus is shown; approval checks again.
-
-const OFFER = /^\/member\/api\/liff\/renewal\/offer\/?$/, CHAT = "/__internal/kenji/member-truth";
-const FROM = Date.parse("2026-11-27T00:00:00+07:00"), BEFORE = Date.parse("2027-01-01T00:00:00+07:00");
-const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi";
-
-async function withCareBackQuote(request, env, next, now = Date.now()) {
-  const path = new URL(request.url).pathname, page = request.method === "GET" && OFFER.test(path), chat = request.method === "POST" && path === CHAT;
-  // Outside these dates neither rule applies and the quote is already right.
-  if (!page && !chat || now < FROM || now >= BEFORE) return next();
-  const asked = chat ? request.clone() : request, response = await next();
-  if (!response.ok) return response;
-  const body = await response.clone().json().catch(() => null), offer = page ? body : body?.renewal;
-  if (offer?.status !== "ready" || offer.package_code !== "premium" || /^signup_terms/.test(offer.price_rule || "")) return response;
-  const paid_at = new Date(now).toISOString(), prior_expire_at = page ? offer.current_expires_at : body.membership?.expire_at;
-  let promotion = null;
-  try {
-    const who = page ? await readMemberAppSession(request, env) : null;
-    const line = page ? who?.lineUserId : (await asked.json()).line_user_id;
-    const [promotions, member] = await Promise.all([readCurrentPromotions(env), memberRecords(env, line, page ? who.memberId : "")]);
-    if (promotions) ({ promotion } = careBackPromotion({ promotions, package_code: "premium", paid_at, action: "renewal", existing_member: true, prior_expire_at }, member));
-  } catch { /* unknown records: no bonus is promised */ }
-  const quote = page ? { ...body, ...shown(offer, promotion, now) } : { ...body, renewal: { ...offer, promotion } };
-  const headers = new Headers(response.headers);
-  headers.delete("content-length"); headers.delete("etag");
-  return new Response(JSON.stringify(quote), { status: response.status, headers });
-}
-
-function shown(offer, promotion, now) {
-  const bonus = { bonus_years: promotion?.bonus_years || 0, bonus_months: promotion?.bonus_months || 0, bonus_days: promotion?.bonus_days || 0 };
-  const parts = [[bonus.bonus_years, "ปี"], [bonus.bonus_months, "เดือน"], [bonus.bonus_days, "วัน"]].filter(([amount]) => amount).map(part => part.join(" "));
-  const base = addBangkokCalendarYears(new Date(offer.renewal_starts_at), Number(offer.membership_years));
-  return { ...bonus, promotion_label: parts.length ? "โปรต่ออายุ: เพิ่ม " + parts.join(" + ") : "",
-    promotion_ends_before: Date.parse(promotion?.ends_before) > now ? promotion.ends_before : null,
-    new_expires_at: (applyMembershipPromotion(new Date(base), promotion, { start_at: offer.renewal_starts_at }) || base).toISOString() };
-}
-
-async function memberRecords(env, lineUserId, memberId) {
-  if (!/^U[0-9a-f]{32}$/i.test(lineUserId || "") || memberId && !/^[A-Za-z0-9_-]{1,128}$/.test(memberId)) throw new Error("member_identity_required");
-  const members = await read(env, env.AIRTABLE_TABLE_MEMBERS_ID || MEMBERS, `{line_id}="${lineUserId}"`);
-  const member = members.find(row => !memberId || row.fields?.member_id === memberId);
-  const id = memberId || String(member?.fields?.member_id || "").trim();
-  const byMember = /^[A-Za-z0-9_-]{1,128}$/.test(id) ? `{member_id}="${id}"` : "";
-  const rows = await read(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || ENTITLEMENTS,
-    byMember ? `OR(${byMember},{line_user_id}="${lineUserId}")` : `{line_user_id}="${lineUserId}"`);
-  return { rows, date_joined: member?.fields?.["Date Joined"] };
-}
-
-async function read(env, table, formula) {
-  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) throw new Error("airtable_unavailable");
-  const params = new URLSearchParams({ filterByFormula: formula, pageSize: "100" });
-  const response = await (env.AIRTABLE_HTTP?.fetch?.bind(env.AIRTABLE_HTTP) || fetch)(new Request(
-    `https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}?${params}`,
-    { headers: { authorization: `Bearer ${env.AIRTABLE_API_KEY}` }, signal: AbortSignal.timeout(5000) }));
-  if (!response.ok) throw new Error("airtable_unavailable");
-  const body = await response.json();
-  if (!Array.isArray(body?.records) || body.offset) throw new Error("airtable_unavailable");
-  return body.records;
-}
-return { withCareBackQuote };
-})();
-return { managedPromotion, readCurrentPromotions, membershipPrice, membershipMinSpend, orderPriceKey,
-  withMembershipOffers: (request, env, next, now) => withCareBackQuote(request, env, () => withMembershipOffers(request, env, next, now), now) };
+return { managedPromotion, readCurrentPromotions, membershipPrice, orderPriceKey, withMembershipOffers };
 })();
 // scheduled promotions: end
 function currentPrivateMembershipPromotion({ package_code = "", paid_at = "", action = "", existing_member = false, prior_expire_at = "", promotions = [] } = {}) {
@@ -12357,14 +12171,12 @@ __name(resolveCanonicalRenewalOffer, "resolveCanonicalRenewalOffer");
 //   LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT = "below_threshold"
 //       spend reached: renewal price. Spend proven short: signup price and term.
 //                                      = "below_threshold_and_no_history"
-//       same rule; the old name is kept so a deployed setting still works.
-// To be confirmed by the owner: history fully checked and empty is proven zero spend,
-// so it is below the threshold and pays the signup price.
+//       also: history fully checked and empty: renewal price.
 // With the switch on, history that is missing, stale or under review is not
 // payable online: unknown is never zero.
 var RENEWAL_SPEND_RULES = Object.freeze({
-  standard: Object.freeze({ get min_spend_thb() { return scheduledPromotions.membershipMinSpend("standard", 10000); }, get signup_amount_thb() { return scheduledPromotions.membershipPrice("signup", "standard", 1199); }, signup_years: 1 }),
-  premium: Object.freeze({ get min_spend_thb() { return scheduledPromotions.membershipMinSpend("premium", 20000); }, get signup_amount_thb() { return scheduledPromotions.membershipPrice("signup", "premium", 2999); }, signup_years: 2 })
+  standard: Object.freeze({ min_spend_thb: 1e4, get signup_amount_thb() { return scheduledPromotions.membershipPrice("signup", "standard", 1199); }, signup_years: 1 }),
+  premium: Object.freeze({ min_spend_thb: 2e4, get signup_amount_thb() { return scheduledPromotions.membershipPrice("signup", "premium", 2999); }, signup_years: 2 })
 });
 function renewalSpendMode(env) {
   const mode = String(env?.LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT || "").trim().toLowerCase();
@@ -12388,7 +12200,11 @@ async function applyRenewalSpendTerms(env, session, offer, now = new Date()) {
     && ["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
       "amount_anomaly_count", "missing_or_unverified_amount_count"].every((key) => p[key] === 0);
   if (!complete || !Number.isSafeInteger(p.completed_service_count) || p.completed_service_count < 0) return pending;
-  if (p.completed_service_count === 0 && spend !== 0) return pending;
+  if (p.completed_service_count === 0) {
+    if (spend !== 0 || mode !== "below_threshold_and_no_history") return pending;
+    return { ...offer, eligibility: "no_history", service_spend_365_thb: 0, history_status: "verified", discount_verified: false,
+      price_rule: `no_history_${offer.package_code}` };
+  }
   // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
   return { ...offer, eligibility: "below_threshold", signup_terms: true, service_spend_365_thb: spend, history_status: "verified",
     discount_verified: false, amount_thb: rule.signup_amount_thb, membership_years: rule.signup_years, promotion: null,
@@ -20020,14 +19836,14 @@ var PUBLIC_MEMBERSHIP_CATALOG = Object.freeze({
   elite: Object.freeze({
     package_code: "elite",
     label: "Elite",
-    get amount_thb() { return scheduledPromotions.membershipPrice("signup", "elite", 4990); },
+    amount_thb: 4990,
     duration_days: 730,
     entitlement_level: "elite"
   }),
   red_card: Object.freeze({
     package_code: "red_card",
     label: "Red Card",
-    get amount_thb() { return scheduledPromotions.membershipPrice("signup", "red_card", 11499); },
+    amount_thb: 11499,
     duration_days: 365,
     entitlement_level: "red_card"
   })
@@ -20258,7 +20074,6 @@ __name(sameRenewalIdentity, "sameRenewalIdentity");
 
 // public renewal: begin (scripts/member-pages-public-renewal-patch.mjs)
 var publicRenewal = (() => {
-const { membershipMinSpend, membershipPrice } = scheduledPromotions;
 // Public renewal prices (owner, 23 Dec 2026). The special price needs this much verified
 // service spend in the last 365 days; otherwise the regular renewal price applies.
 // Public has no CARE BACK bonus, and signup prices are never used for a renewal.
@@ -20267,10 +20082,8 @@ const PUBLIC_RENEWALS = Object.freeze({
   elite: Object.freeze({ label: "Elite", regular_thb: 4490, special_thb: 3990, min_spend_thb: 20000, years: 2 }),
   red_card: Object.freeze({ label: "Red Card", regular_thb: 10499, special_thb: 9499, min_spend_thb: 50000, years: 1, days: 365 }),
 });
-// True for the two prices above and for every price the owner has set for either of them since.
-const isPublicRenewalPrice = (code, amount, prices = []) => Object.hasOwn(PUBLIC_RENEWALS, code)
-  && ([PUBLIC_RENEWALS[code].regular_thb, PUBLIC_RENEWALS[code].special_thb].includes(amount)
-    || prices.some(row => row.package_code === code && ["renewal", "renewal_special"].includes(row.audience) && row.amount_thb === amount));
+const isPublicRenewalPrice = (code, amount) => Object.hasOwn(PUBLIC_RENEWALS, code)
+  && [PUBLIC_RENEWALS[code].regular_thb, PUBLIC_RENEWALS[code].special_thb].includes(amount);
 
 // Server-made payment session ids of the LINE renewal card, Private and Public.
 const LIFF_RENEWAL_SESSION = /^liffrenew_(standard|premium|mmd_member|elite|red_card)_[a-f0-9]{24}$/;
@@ -20313,9 +20126,8 @@ async function resolvePublicRenewalOffer(env, session, now = new Date(), { readE
   const preload = await readMemberHistoryPreload(env, session.line_user_id, { now }).catch(() => null);
   const spend = verifiedPublicSpend(preload, session.member_id);
   if (spend === null) return { ...offer, status: "pending_verification", reason: "renewal_service_spend_unverified", eligibility: "unverified", service_spend_365_thb: null };
-  const special = spend >= membershipMinSpend(current.package_code, rule.min_spend_thb);
-  return { ...offer, status: "ready", public_renewal: true, 
-    amount_thb: special ? membershipPrice("renewal_special", current.package_code, rule.special_thb) : membershipPrice("renewal", current.package_code, rule.regular_thb),
+  const special = spend >= rule.min_spend_thb;
+  return { ...offer, status: "ready", public_renewal: true, amount_thb: special ? rule.special_thb : rule.regular_thb,
     price_rule: `public_${current.package_code}_renewal_${special ? "special" : "regular"}`,
     eligibility: special ? "eligible" : "regular_price", service_spend_365_thb: spend,
     membership_years: rule.years, membership_days: rule.days, membership_start_at: timing.start_at, promotion: null };
@@ -26021,8 +25833,8 @@ var RENEWAL_COPY = Object.freeze({
   unknown: "\u0E01\u0E33\u0E25\u0E31\u0E07\u0E15\u0E23\u0E27\u0E08\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34\u0E40\u0E14\u0E34\u0E21 \u0E44\u0E21\u0E48\u0E44\u0E14\u0E49\u0E19\u0E31\u0E1A\u0E40\u0E1B\u0E47\u0E19\u0E22\u0E2D\u0E14\u0E28\u0E39\u0E19\u0E22\u0E4C",
   contact: "\u0E43\u0E2B\u0E49\u0E40\u0E1B\u0E2D\u0E23\u0E4C\u0E0A\u0E48\u0E27\u0E22\u0E15\u0E23\u0E27\u0E08",
   pending: "\u0E43\u0E2B\u0E49\u0E40\u0E1B\u0E2D\u0E23\u0E4C\u0E15\u0E23\u0E27\u0E08\u0E23\u0E32\u0E04\u0E32\u0E15\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38\u0E01\u0E48\u0E2D\u0E19",
-  get signupPremium() { return "\u0E2A\u0E21\u0E31\u0E04\u0E23\u0E43\u0E2B\u0E21\u0E48 " + scheduledPromotions.membershipPrice("signup", "premium", 2999).toLocaleString("en-US") + " \u0E1A\u0E32\u0E17 / 2 \u0E1B\u0E35 \xB7 \u0E23\u0E30\u0E22\u0E30\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01\u0E1B\u0E01\u0E15\u0E34"; },
-  get signupStandard() { return "\u0E2A\u0E21\u0E31\u0E04\u0E23\u0E43\u0E2B\u0E21\u0E48 " + scheduledPromotions.membershipPrice("signup", "standard", 1199).toLocaleString("en-US") + " \u0E1A\u0E32\u0E17 / 1 \u0E1B\u0E35"; },
+  signupPremium: "\u0E2A\u0E21\u0E31\u0E04\u0E23\u0E43\u0E2B\u0E21\u0E48 2,999 \u0E1A\u0E32\u0E17 / 2 \u0E1B\u0E35 \xB7 \u0E23\u0E30\u0E22\u0E30\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01\u0E1B\u0E01\u0E15\u0E34",
+  signupStandard: "\u0E2A\u0E21\u0E31\u0E04\u0E23\u0E43\u0E2B\u0E21\u0E48 1,199 \u0E1A\u0E32\u0E17 / 1 \u0E1B\u0E35",
   campaignTitle: "\u0E15\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38 1 \u0E1B\u0E35 \u0E23\u0E31\u0E1A\u0E40\u0E1E\u0E34\u0E48\u0E21\u0E2A\u0E39\u0E07\u0E2A\u0E38\u0E14\u0E2D\u0E35\u0E01 1 \u0E1B\u0E35",
   campaignTerms: "Standard \u0E40\u0E1E\u0E34\u0E48\u0E21 180 \u0E27\u0E31\u0E19 \xB7 Premium \u0E40\u0E1E\u0E34\u0E48\u0E21 1 \u0E1B\u0E35 \u0E40\u0E21\u0E37\u0E48\u0E2D\u0E1C\u0E48\u0E32\u0E19\u0E40\u0E07\u0E37\u0E48\u0E2D\u0E19\u0E44\u0E02",
   campaignAnnouncement: "\u0E23\u0E2D\u0E1A\u0E1B\u0E23\u0E30\u0E0A\u0E32\u0E2A\u0E31\u0E21\u0E1E\u0E31\u0E19\u0E18\u0E4C\u0E16\u0E36\u0E07 31 \u0E15.\u0E04. 2569",
