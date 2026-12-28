@@ -2,19 +2,19 @@ name: MMS Therapist Application v4 Live Smoke
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "mms-worker/**"
-      - "webflow/mms/apply-therapist/**"
-      - ".github/workflows/mms-therapist-v4-live-smoke.yml"
+    inputs:
+      confirm_live_application:
+        description: "Submit a synthetic Production application to Airtable and Telegram"
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   live-smoke:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_live_application == true
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
