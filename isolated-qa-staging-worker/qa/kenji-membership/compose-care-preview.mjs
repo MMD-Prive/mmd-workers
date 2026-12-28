@@ -36,7 +36,7 @@ async function showExample(previous){
     if(!token)throw Error();
     const r=await fetch('/qa/renewal/current',{method:'POST',redirect:'error',
       credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json',
-      'X-Kenji-View':'rc22-care-preview'},body:JSON.stringify({id_token:token})});
+      'X-Kenji-View':'rc22-care-preview','X-Kenji-Step':previous?'checkout':'quote'},body:JSON.stringify({id_token:token})});
     if(!r.ok)throw Error();
     const x=await r.json();
     const standard=x.tier==='Standard';
@@ -60,6 +60,37 @@ async function showExample(previous){
     page(21,'ตรวจสอบบัญชี QA หรือช่วงโปรอีกครั้ง · ไม่ได้สร้างรายการชำระเงิน','private');
     action('ตรวจสอบอีกครั้ง',()=>showExample(null));
   }finally{busy=false}
+}
+
+// Server observation of a simulated quote or checkout response only.
+// Never allow the simulated response to satisfy the ordinary renewal-read check.
+function careEvidence(e,m,step){
+  const standard=e.account==='primary';
+  const bound=standard||e.account==='secondary';
+  const row={...e,check:bound?'care-'+(standard?'standard':'premium'):'renewal-sample'};
+  if(e.httpStatus!==200)return {...row,outcome:e.httpStatus>=400?e.outcome:'fail'};
+  if(!bound||e.login!=='session_verified')return {...row,outcome:'blocked',reason:'authorization'};
+  const expected={ok:true,simulation:true,payment_available:false,production_write:false,
+    scenario:'eligible_unused',tier:standard?'Standard':'Premium',amount:standard?1000:2500,
+    threshold:standard?10000:20000,extraYears:standard?0:1,days:standard?180:90};
+  if(!['quote','checkout'].includes(step)||!m||Object.keys(m).length!==Object.keys(expected).length||
+    !Object.entries(expected).every(([key,value])=>m[key]===value))
+    return {...row,outcome:'fail',reason:'invalid_contract'};
+  return step==='checkout'?{...row,outcome:'pass',reason:'care_mock_checkout'}:
+    {...row,outcome:'observed',reason:'care_mock_quote'};
+}
+function composeEvidence(src){
+  if(digest(src)!=='b47b3921c495c4da2e863d8c1c5f5aaea1d809df84b5570d2c647e7fb1386b53')
+    throw Error('Unexpected evidence baseline');
+  let s=replace(src,'["renewal-sample","ตัวอย่างต่ออายุ"],',
+    '["renewal-sample","ตัวอย่างต่ออายุ"],["care-standard","CARE BACK Standard · จำลอง"],["care-premium","CARE BACK Premium · จำลอง"],');
+  s=replace(s,'"unexpected_error"]);','"unexpected_error","care_mock_quote","care_mock_checkout"]);');
+  s=replace(s,'function resultFor(check,status,data,account,hasSigilCookie){',
+    careEvidence+'\nfunction resultFor(check,status,data,account,hasSigilCookie,step){');
+  s=replace(s,' if(!good){if(status===401',` if(check==='renewal-read'&&step!==undefined)return careEvidence(e,data,step);
+ if(!good){if(status===401`);
+  return replace(s,'resultFor(check,response.status,data,account,hasSigilCookie)',
+    "resultFor(check,response.status,data,account,hasSigilCookie,request.headers.get('X-Kenji-View')==='rc22-care-preview'?request.headers.get('X-Kenji-Step'):undefined)");
 }
 
 export function composeCarePreview(modules){
@@ -87,6 +118,7 @@ export function composeCarePreview(modules){
   shell=replace(shell,'p.chosen ? QA3871_CLIENT : CLIENT',"p.intent==='renew' ? CARE_CLIENT : p.chosen ? QA3871_CLIENT : CLIENT");
   shell=replace(shell,'choice : {intent,view};','choice : {intent,view,care:intent==="renew" && read("qa_care")==="1"};');
   shell=replace(shell,'qa: { quote:', 'qa: { ...(p.care ? {care:true} : {}), quote:');
-  return {...modules,[api]:server,[ui]:shell};
+  return {...modules,[api]:server,[ui]:shell,
+    'payment-evidence.mjs':composeEvidence(modules['payment-evidence.mjs'])};
 }
 
