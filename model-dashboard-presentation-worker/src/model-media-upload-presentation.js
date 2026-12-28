@@ -61,7 +61,7 @@ export const MODEL_MEDIA_UPLOAD_JS = `(async () => {
       picker.accept=types.join(',');
       const urls=[];
       let selected=[];
-      if(label==='Public')picker.insertAdjacentHTML('beforebegin','<p>เลือกรูปก่อน แล้วเพิ่มคลิปได้ เลือกใหม่จะแทนที่เฉพาะรูปหรือคลิปที่เลือก</p>');
+      picker.insertAdjacentHTML('beforebegin','<p>เลือกรูปก่อน แล้วเพิ่มคลิป'+(label==='Private'?' MP4 ':'')+'ได้ เลือกใหม่จะแทนที่เฉพาะรูปหรือคลิปที่เลือก</p>');
       function reset(){
         selected=[];
         gallery.replaceChildren();
@@ -75,18 +75,15 @@ export const MODEL_MEDIA_UPLOAD_JS = `(async () => {
         let items;
         try{
           items=check(files);
-          if(label==='Public'){
-            const incoming=new Set(items.map(item=>item.type));
-            items=selected.filter(item=>!incoming.has(item.type)).concat(items);
-            items.sort((a,b)=>Number(a.type==='clip')-Number(b.type==='clip'));
-          }
+          const incoming=new Set(items.map(item=>item.type));
+          items=selected.filter(item=>!incoming.has(item.type)).concat(items);
+          items.sort((a,b)=>Number(a.type==='clip')-Number(b.type==='clip'));
         }catch(e){
-          if(label!=='Public')reset();
           status.textContent=e.message;
           return;
         }
         reset();
-        if(label==='Public')selected=items;
+        selected=items;
         try{
           for(const item of items){
             const el=document.createElement(item.type==='clip'?'video':'img');
@@ -98,7 +95,7 @@ export const MODEL_MEDIA_UPLOAD_JS = `(async () => {
           }
           clear.hidden=!urls.length;
           const clips=items.filter(item=>item.type==='clip').length;
-          const detail=label==='Public'?(items.length-clips)+' รูป · '+clips+' คลิป · ':'';
+          const detail=(items.length-clips)+' รูป · '+clips+' คลิป · ';
           if(urls.length)status.textContent='ตัวอย่าง '+urls.length+' ไฟล์ · '+detail+'ยังไม่ได้อัปโหลด';
         }catch(e){reset();status.textContent=e.message}
       };
