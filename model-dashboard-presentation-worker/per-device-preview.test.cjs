@@ -39,7 +39,7 @@ test('preview selects files locally, enforces lane limits and discards previews'
 });
 
 
-test('Public adds video without losing photos or changing Private',async t=>{
+test('each preview adds video without losing photos or changing the other preview',async t=>{
   const {MODEL_MEDIA_UPLOAD_JS}=await import('./src/model-media-upload-presentation.js');
   const dom=new JSDOM('<main id="screen-photos"></main>',{url:'https://example.invalid/sigil/model/dashboard/photos',runScripts:'outside-only'});
   t.after(()=>dom.window.close());
@@ -93,6 +93,33 @@ test('Public adds video without losing photos or changing Private',async t=>{
   select(pub,[]);
   select(pub,[clip]);
   verify();
+  const publicNodes=[...pub.querySelectorAll('img,video')];
+  const mp4=new w.File(['video'],'private.mp4',{type:'video/mp4'});
+  select(priv,[mp4]);
+  function verifyPrivate(){
+    assert.deepEqual([...priv.querySelectorAll('img,video')].map(el=>el.src),
+      ['blob:0.jpg','blob:1.jpg','blob:private.mp4']);
+    assert.equal(pub.querySelectorAll('img,video').length,9);
+    publicNodes.forEach((el,i)=>assert.equal(pub.querySelectorAll('img,video')[i],el));
+    assert.match(pub.textContent,/ตัวอย่าง 9 ไฟล์ · 8 รูป · 1 คลิป/);
+  }
+  verifyPrivate();
+  assert.match(priv.textContent,/ตัวอย่าง 3 ไฟล์ · 2 รูป · 1 คลิป/);
+  select(priv,[clip]);
+  assert.match(priv.textContent,/Private รองรับ.*MP4/);
+  verifyPrivate();
+  select(priv,photos.slice(0,3));
+  assert.match(priv.textContent,/สูงสุด 2 รูป/);
+  verifyPrivate();
+  select(priv,[mp4,new w.File(['v'],'extra.mp4',{type:'video/mp4'})]);
+  assert.match(priv.textContent,/สูงสุด 1 คลิป/);
+  verifyPrivate();
+  priv.querySelector('button').click();
+  select(priv,[mp4]);
+  assert.equal(priv.querySelectorAll('img').length,0);
+  select(priv,photos.slice(0,2));
+  verifyPrivate();
+  assert.match(priv.textContent,/ตัวอย่าง 3 ไฟล์ · 2 รูป · 1 คลิป/);
   w.dispatchEvent(new w.Event('pagehide'));
   assert.equal(w.document.querySelectorAll('img,video').length,0);
   assert.deepEqual(requests,['/v1/model/media']);
