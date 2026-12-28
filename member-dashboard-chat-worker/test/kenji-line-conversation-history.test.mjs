@@ -1,3 +1,5 @@
+// Keep the archive compatibility cases in the existing CI history target.
+import "../../shared/test/kenji-history-archive.test.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
