@@ -44,6 +44,12 @@ function ownedJobCheckoutEnabled(env, client, job, sid, stage, ref) {
   return allowed;
 }
 
+// Normally created jobs are listed only for customers who can also pay from the list.
+export function ownedJobCheckoutOpen(env, client) {
+  return env.OWNED_JOB_CHECKOUT_ENABLED === 'true' ||
+    (typeof env.OWNED_JOB_CHECKOUT_TEST_SCOPE === 'string' && env.OWNED_JOB_CHECKOUT_TEST_SCOPE.includes('"'+client+'"'));
+}
+
 async function customerDestination(env, fields, sid, ref) {
   // Canonical Create Job stores the customer confirmation, using the same customer
   // authorization as /sigil/pay. Never navigate to the stored origin or model path.
@@ -78,7 +84,7 @@ export async function jobAction(env, session, summary, item, selection) {
   if (bill.status !== 'pending' || bill.verification !== 'pending_review' ||
       bill.intent !== 'pending_confirmation' || bill.transaction || bill.verified ||
       bill.record.fields.fld42LJQsJZgnbNnL ||
-      !['pending','unpaid','partially_paid'].includes(String(fields[sessionMoney]).toLowerCase()))
+      !['pending','unpaid','partial','partially_paid'].includes(String(fields[sessionMoney]).toLowerCase()))
     return review;
   if (!ownedJobCheckoutEnabled(env,client,job,sid,stage,bill.ref)) return review;
   const amount = stage==='deposit' ? item.deposit : item.left;

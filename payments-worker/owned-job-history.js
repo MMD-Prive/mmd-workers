@@ -1,5 +1,5 @@
 import {oldTerms,legacyView} from './legacy-job-receipts.js';
-import {jobAction,linkField,sessionMoney} from './owned-job-continue.js';
+import {jobAction,linkField,ownedJobCheckoutOpen,sessionMoney} from './owned-job-continue.js';
 import { doubleMomentAdapters as db } from './double-moment-purchase-v1.js';
 import { sessionCreditIdentity, sessionNeedsCreditRead } from './double-moment-balance.js';
 import { readVerifiedSessionBalance, BALANCE_FIELDS as F } from './verified-session-balance.js';
@@ -11,6 +11,10 @@ const assert = ok => { if(!ok) throw Error('review_required'); };
 const record = v => typeof v==='string' && /^rec[A-Za-z0-9]{14}$/.test(v);
 const safe = v => typeof v==='string' && /^[-\w]{1,220}$/.test(v);
 const owned = (v,id) => Array.isArray(v) && v.length===1 && v[0]===id;
+const blank = s => s==null||s==='';
+const today = () => new Date(Date.now()+7*3600000).toISOString().slice(0,10); // Bangkok
+// Only a problem in one job's own data may be set aside; a failed read still stops the whole list.
+const ownProblem = e => e?.status===undefined ? ['review_required','job_payment_review','legacy_review_required','invalid_amount'].includes(e?.message) : e.status===409;
 const okState = s => ['Confirmed','Completed'].includes(s);
 const json=(status,data)=>Response.json(data,{status,headers:{'cache-control':'private, no-store'}});
 export const jobReaderUrl='https://payments.internal/v1/internal/payments/owned-jobs';
@@ -24,6 +28,19 @@ async function rows(env,table,formula,fields) {
   const result=await db.airtableFetch(env,u,{method:'GET',redirect:'manual'});
   assert(Array.isArray(result.records)&&!result.offset);
   return result.records;
+}
+
+// Written by Create Job. Older imports and held bookings are not.
+function newTerms(fields) {
+  try { return oldTerms(fields)===null; } catch { return false; }
+}
+const recordKeys=summary=>summary.records.flatMap(p=>['record:'+p.id,'reference:'+p.ref,
+  ...(p.transaction?['txn:'+JSON.stringify([p.provider,p.transaction])]:[])]);
+function claim(seen,keys) {
+  for(const key of keys) {
+    if(seen.has(key))throw Error('shared_receipt');
+    seen.add(key);
+  }
 }
 
 async function owner(env,subject) {
@@ -45,15 +62,17 @@ async function documents(env,subject) {
     ['fldlPdR0pmynCY6fW','fldwreJwlz8sWd6GM','fldTR8yO6xv40HjOX','fld3pY2uK4JsHUeYe',
      'fldeZyprPfsxDO68t','fldXr5dLdOsUk7aSc','fldHKEaM4TuXKUhVq','fldgjajJ8hYV6Ddmh']);
   assert(docs.length===jobs.length && new Set(docs.map(j=>j.id)).size===jobs.length);
-  const selected=[];
+  const selected=[],open=ownedJobCheckoutOpen(env,client);
   for(const {id,fields:f} of docs) {
     assert(jobs.includes(id) && owned(f.fldlPdR0pmynCY6fW,client));
     const state=f.fld3pY2uK4JsHUeYe;
-    // A missing state allows only a historical receipt lookup, never a booking confirmation.
-    if(!okState(state)&&(state!=null||!f.fldeZyprPfsxDO68t?.length||!(f.fldXr5dLdOsUk7aSc>0)))continue;
+    // Create Job leaves this status empty, so an empty one follows the session. Older
+    // imported jobs with an empty status are only looked up for their receipts.
+    const receipts=f.fldeZyprPfsxDO68t?.length>0&&f.fldXr5dLdOsUk7aSc>0;
+    if(!okState(state)&&(!blank(state)||(!receipts&&!open)))continue;
     const sid=f.fldTR8yO6xv40HjOX,jid=f.fldwreJwlz8sWd6GM;
     assert(safe(sid)&&safe(jid)&&!selected.some(j=>j.sid===sid||j.jid===jid));
-    selected.push({id,sid,jid,job:f});
+    selected.push({id,sid,jid,job:f,receipts,follows:blank(state)&&open});
   }
   if(!selected.length)return [];
   const filter=selected.flatMap(j=>["{session_id}='"+j.sid+"'","{job_id}='"+j.jid+"'"]);
@@ -62,15 +81,17 @@ async function documents(env,subject) {
      'fldpnqoIsUMfN7y3c','fldEcDkF7CH9VixWM','fldwl9Gs5tYlXG5ls','fld5tzCzdTTh8AJyI',
      'fldzYGziqLqTQaoaK','fldxo2T68yebcpGkw','fldr4t9Cz58oCU96A','fldjK3U9bghnj7xUe',
      'fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO',F.paidSum,F.customerDue]);
-  assert(matches.length===selected.length);
-  return selected.map(({id,sid,jid,job})=>{
-    const s=matches.find(r=>r.fields[F.sessionId]===sid);
-    assert(s && sessions.includes(s.id));
+  return selected.map(({id,sid,jid,job,receipts,follows})=>{
+    const own=matches.filter(r=>r.fields[F.sessionId]===sid||r.fields.fldHw5HdDDdkHXMhG===jid);
+    if(follows&&(!own.length||(!receipts&&!newTerms(own[0].fields))))return null;
+    assert(own.length===1);
+    const s=own[0];
+    assert(s.fields[F.sessionId]===sid && sessions.includes(s.id));
     const identity=sessionCreditIdentity(s);
     assert(identity.client_record_id===client&&identity.job_id===jid&&identity.session_id===sid);
     assert(!s.fields.fld5tzCzdTTh8AJyI||s.fields.fld5tzCzdTTh8AJyI===subject);
-    return {id,s,job};
-  }).sort((a,b)=>a.id.localeCompare(b.id));
+    return {id,s,job,follows};
+  }).filter(Boolean).sort((a,b)=>a.id.localeCompare(b.id));
 }
 
 // A credit issued FROM this session is not payment FOR this session.
@@ -116,36 +137,50 @@ async function history(env,subject,selection) {
   await checkOtherCredits(env,docs);
   for(const doc of docs) {
     const {id,s,job}=doc;
-    const terms=oldTerms(s.fields);
     const state=s.fields[F.sessionStatus];
-    const jobState=job.fld3pY2uK4JsHUeYe;
-    // A pending session can represent an agreed deposit on a confirmed job.
-    // A pending or missing job approval can never authorize a checkout.
-    const pendingSession=state==='Pending' && (terms!==null||jobState==='Confirmed');
-    if((!terms&&!okState(jobState)) || (!okState(state)&&!pendingSession)){result.push(null);continue;}
-    assert(sessionNeedsCreditRead(env,s));
-    const summary=await readVerifiedSessionBalance(env,s);
-    if(terms){
-      const {keys,...item}=await legacyView(rows,env,doc,summary,terms);
-      for(const key of keys){assert(!seen.has(key));seen.add(key);}
-      result.push(item);
-      continue;
+    let terms,summary;
+    try {
+      terms=oldTerms(s.fields);
+      // An empty job status follows the session; it never overrides a cancelled one.
+      const follows=doc.follows&&terms===null;
+      const jobState=follows?(okState(state)?state:'Confirmed'):job.fld3pY2uK4JsHUeYe;
+      // A pending session can represent an agreed deposit on a confirmed job.
+      // A pending job approval can never authorize a checkout.
+      const pendingSession=state==='Pending' && (terms!==null||jobState==='Confirmed');
+      if((!terms&&!okState(jobState)) || (!okState(state)&&!pendingSession)){if(!follows)result.push(null);continue;}
+      assert(sessionNeedsCreditRead(env,s));
+      summary=await readVerifiedSessionBalance(env,s);
+      if(terms){
+        const {keys,...item}=await legacyView(rows,env,doc,summary,terms);
+        claim(seen,keys);
+        result.push(item);
+        continue;
+      }
+      const {keys,history:ignored,...item}=projectJob(s,summary);
+      for(const p of summary.records){
+        const linked=p.record.fields.fldVR9a8setA4lBFZ;
+        assert(!linked||owned(linked,id));
+        // Slip approval records no bank reference; where there is one it must be complete.
+        if(p.verified)assert(p.status==='paid'&&(!p.transaction||p.provider));
+        const other=p.record.fields.fld0aatroI5poWOSo;
+        assert(!other||other===p.verification);
+      }
+      assert(item.credit ? /^dm(?:2)?_[a-f0-9]{24}$/.test(summary.credit_claim_id) : !summary.credit_claim_id);
+      claim(seen,keys);
+      // Nobody closed it and nothing was paid: a past booking is not a bill.
+      if(follows&&!item.received&&item.date<today())continue;
+      const jobId=sessionCreditIdentity(s).job_id;
+      const inconsistent=(jobState==='Completed'&&!item.received)||(state==='Pending'&&item.received>0&&!follows);
+      const action=inconsistent ? {state:'review'} :
+        await jobAction(env,s,summary,item,selection);
+      result.push({...item,job:jobId,receiptOnly:false,action});
+    } catch(error) {
+      if(!ownProblem(error))throw error;
+      // One unreadable job must not hide the others, but the bills in it still
+      // count, so the same transfer can never be shown on two jobs.
+      if(summary)claim(seen,recordKeys(summary));
+      if(!doc.follows)result.push(null);
     }
-    const {keys,history:ignored,...item}=projectJob(s,summary);
-    for(const p of summary.records){
-      const linked=p.record.fields.fldVR9a8setA4lBFZ;
-      assert(!linked||owned(linked,id));
-      if(p.verified)assert(p.provider&&p.transaction&&p.status==='paid');
-      const other=p.record.fields.fld0aatroI5poWOSo;
-      assert(!other||other===p.verification);
-    }
-    assert(item.credit ? /^dm(?:2)?_[a-f0-9]{24}$/.test(summary.credit_claim_id) : !summary.credit_claim_id);
-    for(const key of keys){assert(!seen.has(key));seen.add(key);}
-    const jobId=sessionCreditIdentity(s).job_id;
-    const inconsistent=(jobState==='Completed'&&!item.received)||(state==='Pending'&&item.received>0);
-    const action=inconsistent ? {state:'review'} :
-      await jobAction(env,s,summary,item,selection);
-    result.push({...item,job:jobId,receiptOnly:false,action});
   }
   if(docs.length)assert(JSON.stringify(await documents(env,subject))===JSON.stringify(docs));
   if(selection){

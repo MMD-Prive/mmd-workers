@@ -92,3 +92,10 @@ test('invalid legacy Session paths do not become exact-case links', () => {
   });
   assert.equal(out.jobs[0].href, '/internal/admin/jobs/all?date=2026-09-16');
 });
+
+test("the closing queue lists the oldest appointment first and closed jobs last", async () => {
+  const { byAppointment } = await import("./src/job-orchestrator-owner-ops-runtime.js");
+  const row = (id, date, time, state = "separated") => ({ id, fields: { fldpnqoIsUMfN7y3c: date, fldBeG0FkWwa8kgnp: time, fld57fhdWqIcOy4Jp: state } });
+  const rows = [row("closed", "2026-12-01", "10:00", "closed"), row("undated"), row("c", "2026-12-23", "19:00"), row("b", "2026-12-23", "9:00"), row("a", "2026-12-20", "22:00")];
+  assert.deepEqual(rows.sort(byAppointment).map(r => r.id), ["a", "b", "c", "undated", "closed"]);
+});

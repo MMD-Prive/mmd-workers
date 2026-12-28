@@ -330,3 +330,10 @@ test("projectFinance exposes customer/model acknowledgement times only", async (
   assert.equal(f.customer_ack_at, "2026-10-09T01:00:00.000Z");
   assert.equal(f.model_ack_at, null);
 });
+
+test("today's queue follows the appointment, with jobs that are over below it", () => {
+  const job = (id, date, time, state = "confirmed") => ({ id, fields: { session_id: id, job_date: date, start_time: time, session_state: state } });
+  const rows = [job("late", "2026-12-24", "20:00"), job("off", "2026-12-24", "08:00", "cancelled"), job("next", "2026-12-25", "09:00", "cancelled"),
+    job("early", "2026-12-24", "9:00"), job("next2", "2026-12-25", "19:00"), job("none", "", "")];
+  assert.deepEqual(projectJobs(rows, new Date("2026-12-24T05:00:00Z")).map((j) => j.session_id), ["early", "late", "off", "next", "next2", "none"]);
+});

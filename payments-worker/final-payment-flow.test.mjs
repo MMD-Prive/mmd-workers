@@ -440,3 +440,23 @@ test("a balance approved before the model arrives is a success and does not skip
   h.sessionByName.fields.status = "cancelled";
   assert.equal((await approve()).status, 502, "a cancelled job still needs a person");
 });
+
+for (const [state, opens, change] of [
+  ["met_customer", true], ["final_payment_pending", true],
+  ["arrived", false], ["work_started", false], ["work_finished", false],
+  ["met_customer", false, h => { h.deposit.fields[PAYMENT_IDS.amount] = 9000; }],
+  ["met_customer", false, h => { h.deposit.fields[PAYMENT_IDS.verification] = "pending_review"; }],
+  ["met_customer", false, h => { h.sessionById.fields[SESSION_IDS.note] = h.sessionById.fields[SESSION_IDS.note].replace("before_start", "after_work"); }],
+  ["met_customer", false, h => { h.sessionById.fields[SESSION_IDS.note] = ""; }],
+]) test(`approving the only bill at ${state} ${opens ? "opens" : "does not open"} start work${change ? " (" + change.toString().slice(7, 90) + ")" : ""}`, async () => {
+  const h = harness();
+  noDepositBeforeStart(h, { verified: true });
+  h.sessionByName.fields.status = state;
+  change?.(h);
+  const review = new Request("https://sigil.mmdbkk.com/v1/internal/payments/reviewed-proof", {
+    method: "POST", body: JSON.stringify({ decision: "approve", payment_stage: "full", session_id: "sess_final_flow" }),
+  });
+  const response = await reconcileReviewedFinalPayment(review, Response.json({ ok: true }), h.env);
+  assert.equal(response.status, 200);
+  assert.equal(h.sessionByName.fields.status, opens ? "final_payment_confirmed" : state);
+});

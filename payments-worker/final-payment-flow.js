@@ -261,10 +261,12 @@ export async function reconcileReviewedFinalPayment(request, response, env = {})
   const decision = code(body?.decision);
   const stage = code(body?.payment_stage || body?.stage || body?.payment_type);
   const sessionId = clean(body?.session_id, 220);
-  if (!new Set(["approve", "approved"]).has(decision) || stage !== "final" || !sessionId) return response;
+  if (!new Set(["approve", "approved"]).has(decision) || !["final", "full"].includes(stage) || !sessionId) return response;
 
   const payload = await response.clone().json().catch(() => null);
   if (!payload?.ok) return response;
+  // A job paid in one bill before the work has no final bill whose approval would open "start work".
+  if (stage === "full" && !(await fullPaymentOpensWork(env, sessionId).catch(() => false))) return response;
   try {
     const lifecycle = await promoteFinalPaymentLifecycle(env, sessionId);
     return rebuildJson(response, { ...payload, final_payment_lifecycle: lifecycle });
@@ -278,6 +280,16 @@ export async function reconcileReviewedFinalPayment(request, response, env = {})
       session_id: sessionId,
     }, 502);
   }
+}
+
+async function fullPaymentOpensWork(env, sessionId) {
+  const session = await findSession(env, sessionId, true);
+  if (!session?.id || customerChoiceTerms(session.fields, env)?.balance_due_when !== "before_start") return false;
+  // Earlier, meeting the customer opens it; later, the money is recorded and the job keeps its place.
+  const current = await findSession(env, sessionId, false);
+  const state = code(current?.fields?.[resolveLifecycleField(current?.fields || {})]);
+  if (!["met_customer", "final_payment_pending"].includes(state)) return false;
+  return (await finalPaymentSnapshot(env, sessionId)).final_payment_confirmed === true;
 }
 
 export async function promoteFinalPaymentLifecycle(env, sessionId) {
