@@ -375,6 +375,37 @@ test("selected Session survives LINE OAuth and resolves through the Model-only b
   assert.doesNotMatch(resumed, /MODEL ONBOARDING/);
 });
 
+test("already authenticated LINE Model with explicit selected job still opens the selected-job bootstrap", async () => {
+  const worker = (await import("./src/index.js")).default;
+  const sessionId = "sess_fixture_model_123456";
+  const token = Buffer.from(JSON.stringify({ kind:"model_confirm", role:"model", session_id:sessionId })).toString("base64url") + ".fixture";
+  const returnTo = "/sigil/confirm/job-model?t=" + token;
+
+  for (const query of [
+    "?handoff=job-confirmed&return_to=" + encodeURIComponent(returnTo),
+    "?handoff=job-confirmed&session_id=" + sessionId,
+    "?liff.state=" + encodeURIComponent("?handoff=job-confirmed&return_to=" + encodeURIComponent(returnTo)),
+  ]) {
+    const response = await worker.fetch(new Request("https://mmdbkk.com/sigil/model/dashboard" + query, {
+      headers: { cookie: "mmd_liff_boot=1; mmd_model_session_v1=opaque-fixture" },
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+    const html = await response.text();
+    assert.match(html, /\/v1\/model\/selected-job\/handoff/);
+    assert.match(html, /sess_fixture_model_123456/);
+    assert.doesNotMatch(html, /MODEL ONBOARDING/);
+  }
+});
+
+test("ordinary authenticated Home does not resume remembered selected-job intent", async () => {
+  const { shouldResumeSelectedJobAfterBootstrap } = await import("./src/index.js");
+  const request = new Request("https://mmdbkk.com/sigil/model/dashboard", {
+    headers: { cookie: "mmd_liff_boot=1; mmd_model_session_v1=opaque-fixture; mmd_model_selected_job_session=sess_fixture_model_123456" },
+  });
+  assert.equal(shouldResumeSelectedJobAfterBootstrap(request), false);
+});
+ 
 test("selected-job browser entry keeps the signed token off access.line.me", async () => {
   const worker = (await import("./src/index.js")).default;
   const target = "/sigil/confirm/job-model?t=abc.DEF_123";
