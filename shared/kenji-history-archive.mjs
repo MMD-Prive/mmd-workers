@@ -3,7 +3,10 @@
 import { archiveQaContext } from "./airtable-archive-qa.mjs";
 
 export const KENJI_HISTORY_ARCHIVE_SCHEMA = "mmd.kenji_history_archive.v1";
+export const KENJI_HISTORY_ARCHIVE_MANIFEST_SCHEMA = "mmd.kenji_history_archive_manifest.v2";
 const MAX_ROWS = 200;
+const MAX_PARTS = 8;
+const MAX_TOTAL_BYTES = 4_000_000;
 const MAX_BYTES = 2_000_000;
 const TIMEOUT_MS = 1200;
 export const historyArchiveRequested = env => env.KENJI_HISTORY_ARCHIVE_READ_MODE === "qa";
@@ -63,21 +66,56 @@ export async function readKenjiHistoryArchive(env, lineUserId) {
   try {
     const result = (async () => {
       const key = await historyArchiveKey(lineUserId);
-      let object;
-      try { object = await context.bucket.get(context.prefix + "/" + key); } catch (_) { return empty("unavailable"); }
-      if (!object) return empty("missing");
-      if (typeof object.size === "number" && object.size > MAX_BYTES) return empty("invalid");
-      let raw;
-      try { raw = await object.text(); } catch (_) { return empty("unavailable"); }
-      if (new TextEncoder().encode(raw).length > MAX_BYTES) return empty("invalid");
-      const data = JSON.parse(raw);
-      if (data?.schema !== KENJI_HISTORY_ARCHIVE_SCHEMA || data.base_id !== context.baseId ||
-          data.line_user_id !== lineUserId) return empty("invalid");
-      return {
-        status: "ready",
-        inbox: validateRows(data.inbox, lineUserId, "inbox"),
-        ai: validateRows(data.ai, lineUserId, "ai"),
+      const read = async (path, maxBytes) => {
+        let object, raw;
+        try { object = await context.bucket.get(context.prefix + "/" + path); } catch (_) { return {status:"unavailable"}; }
+        if (!object) return {status:"missing"};
+        if (typeof object.size === "number" && object.size > maxBytes) return {status:"invalid"};
+        try { raw = await object.text(); } catch (_) { return {status:"unavailable"}; }
+        const bytes = new TextEncoder().encode(raw);
+        if (bytes.length > maxBytes) return {status:"invalid"};
+        try { return {status:"ready", data:JSON.parse(raw), bytes}; } catch (_) { return {status:"invalid"}; }
       };
+      const root = await read(key, MAX_BYTES);
+      if (root.status !== "ready") return empty(root.status);
+      const sameAccount = d => d?.base_id === context.baseId && d.line_user_id === lineUserId;
+      const data = root.data;
+      if (!sameAccount(data)) return empty("invalid");
+      if (data.schema === KENJI_HISTORY_ARCHIVE_SCHEMA) return {
+        status:"ready", inbox:validateRows(data.inbox,lineUserId,"inbox"), ai:validateRows(data.ai,lineUserId,"ai")
+      };
+      if (data.schema !== KENJI_HISTORY_ARCHIVE_MANIFEST_SCHEMA || !Array.isArray(data.parts) ||
+          data.parts.length < 1 || data.parts.length > MAX_PARTS) return empty("invalid");
+      const parts = data.parts;
+      const countOk = n => Number.isInteger(n) && n >= 0 && n <= MAX_ROWS;
+      if (!parts.every(p => /^[0-9a-f]{64}$/.test(p?.sha256 || "") &&
+          Number.isInteger(p.bytes) && p.bytes > 0 && p.bytes <= MAX_BYTES &&
+          countOk(p.inbox_count) && countOk(p.ai_count)) ||
+          new Set(parts.map(p=>p.sha256)).size !== parts.length ||
+          parts.reduce((sum,p)=>sum+p.bytes,0) > MAX_TOTAL_BYTES) return empty("invalid");
+      // No pointer to a foreign account/bucket is accepted. Every shard key
+      // is derived from the same identity hash and its immutable SHA-256.
+      const loaded = await Promise.all(parts.map(p=>read(key.slice(0,-5)+"/parts/"+p.sha256+".json",p.bytes)));
+      if (loaded.some(p=>p.status === "unavailable")) return empty("unavailable");
+      if (loaded.some(p=>p.status !== "ready")) return empty("invalid");
+      const ids = {inbox:new Set(), ai:new Set()};
+      const all = {inbox:[], ai:[]};
+      for (let i=0;i<parts.length;i++) {
+        const p=parts[i], part=loaded[i];
+        const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",part.bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+        if (part.bytes.length!==p.bytes || hash!==p.sha256 || !sameAccount(part.data) ||
+            part.data.schema!==KENJI_HISTORY_ARCHIVE_SCHEMA ||
+            part.data.inbox?.length!==p.inbox_count || part.data.ai?.length!==p.ai_count) return empty("invalid");
+        for (const kind of ["inbox","ai"]) {
+          const validated=validateRows(part.data[kind],lineUserId,kind);
+          for (const row of part.data[kind]) {
+            if (ids[kind].has(row.id)) return empty("invalid");
+            ids[kind].add(row.id);
+          }
+          all[kind].push(...validated);
+        }
+      }
+      return {status:"ready",...all,shards:parts.length};
     })();
     return await Promise.race([result, new Promise(resolve => { timer = setTimeout(() => resolve(empty("unavailable")), TIMEOUT_MS); })]);
   } catch (_) {
