@@ -1,3 +1,5 @@
+import { archiveQaContext } from "../../shared/airtable-archive-qa.mjs";
+import { historyArchiveRequested, readKenjiHistoryArchive, mergeKenjiHistoryRows, historyRowBelongsTo } from "../../shared/kenji-history-archive.mjs";
 const CONSOLE_INBOX_TABLE_FALLBACK = "tblFHmfpB2TTrzO2e";
 const AI_MESSAGE_EVENTS_TABLE_FALLBACK = "tbljCYfYqfm8gBTPq";
 const HISTORY_LIMIT = 50;
@@ -166,7 +168,7 @@ async function listAirtableHistory(env = {}, lineUserId = "", fetchImpl = fetch)
     const url = new URL(`https://api.airtable.com/v0/${baseId}/${encodeURIComponent(table)}`);
     url.searchParams.set("pageSize", String(HISTORY_LIMIT));
     url.searchParams.set("filterByFormula", `{line_user_id}=\"${escapeFormula(lineUserId)}\"`);
-    ["inbox_id", "line_id", "created_at", "source", "admin_note", "payload_json", "status"].forEach((field) => {
+    ["inbox_id", "line_id", "created_at", "source", "admin_note", "payload_json", "status", ...(historyArchiveRequested(env) ? ["line_user_id"] : [])].forEach((field) => {
       url.searchParams.append("fields[]", field);
     });
     const response = await fetchImpl(url.toString(), {
@@ -450,14 +452,41 @@ export async function buildKenjiLineConversationHistory({ env = {}, event = {}, 
     };
   }
 
-  const stored = await listAirtableHistory(env, lineUserId, fetchImpl);
-  const lineage = sourceEventIds(stored.records, eventId(event));
-  const delivered = await listAirtableDeliveredReplies(env, lineUserId, lineage, fetchImpl);
-  const turns = dedupeTurns([
-    ...stored.records.map(turnFromRecord).filter(Boolean),
-    ...delivered.records.map(turnFromAiMessageEvent).filter(Boolean),
-    currentInboundTurn(event),
-  ].filter(Boolean))
+  const archiveRequested = historyArchiveRequested(env);
+  if (archiveRequested && (!archiveQaContext(env) || event?.source?.type !== "user")) {
+    return { enabled: true, available: false, schema: KENJI_LINE_CONVERSATION_HISTORY_SCHEMA,
+      turns: [], coverage: { customer_messages: 0, confirmed_assistant_messages: 0, reply_history_complete: false, archive_status: "isolation_required" },
+      reason: "archive_qa_isolation_required" };
+  }
+  // The QA candidate cannot fall through to external Airtable even with a
+  // caller-provided fetch implementation. Existing production defaults stay.
+  const historyFetch = archiveRequested
+    ? (url, init) => env.AIRTABLE_HTTP.fetch(new Request(url, init))
+    : fetchImpl;
+  const [stored, archived] = await Promise.all([
+    listAirtableHistory(env, lineUserId, historyFetch),
+    readKenjiHistoryArchive(env, lineUserId),
+  ]);
+  const hotInbox = archiveRequested
+    ? stored.records.filter(row => historyRowBelongsTo(row, lineUserId))
+    : stored.records;
+  const inbox = archiveRequested ? mergeKenjiHistoryRows(hotInbox, archived.inbox, "inbox_id") : hotInbox;
+  const lineageRows = archiveRequested ? [...inbox].sort((a,b) =>
+    Date.parse(a?.fields?.created_at || a?.createdTime || "") - Date.parse(b?.fields?.created_at || b?.createdTime || "")) : inbox;
+  const lineage = sourceEventIds(lineageRows, eventId(event));
+  const delivered = await listAirtableDeliveredReplies(env, lineUserId, lineage, historyFetch);
+  const hotAI = archiveRequested ? delivered.records.filter(row => {
+    const f = row?.fields || {};
+    return historyRowBelongsTo(row, lineUserId) ||
+      (!f.line_user_id && /^kai_line_/.test(text(f.event_id)) && lineage.includes(text(f.event_id).replace(/^kai_line_/, "")) && historyRowBelongsTo(row, lineUserId, true));
+  }) : delivered.records;
+  const ai = archiveRequested ? mergeKenjiHistoryRows(hotAI, archived.ai, "event_id") : hotAI;
+  const projected = archiveRequested ? [
+    ...hotInbox.map(turnFromRecord), ...hotAI.map(turnFromAiMessageEvent),
+    ...inbox.filter(row => !hotInbox.includes(row)).map(turnFromRecord),
+    ...ai.filter(row => !hotAI.includes(row)).map(turnFromAiMessageEvent),
+  ] : [...inbox.map(turnFromRecord), ...ai.map(turnFromAiMessageEvent)];
+  const turns = dedupeTurns([...projected, currentInboundTurn(event)].filter(Boolean))
     .sort((left, right) => String(left.occurred_at).localeCompare(String(right.occurred_at)))
     .slice(-CONTEXT_TURN_LIMIT);
   const customerMessages = turns.filter((turn) => turn.role === "customer").length;
@@ -469,7 +498,7 @@ export async function buildKenjiLineConversationHistory({ env = {}, event = {}, 
 
   return {
     enabled: true,
-    available: stored.ok || delivered.ok,
+    available: stored.ok || delivered.ok || archived.status === "ready",
     schema: KENJI_LINE_CONVERSATION_HISTORY_SCHEMA,
     turns,
     memory,
@@ -479,9 +508,12 @@ export async function buildKenjiLineConversationHistory({ env = {}, event = {}, 
       // Kenji must never invent an earlier promise when no actual outbound
       // message has been captured. This stays false until the operator/LINE
       // delivery record exists, even if customer history is present.
-      reply_history_complete: confirmedAssistantMessages > 0,
+      reply_history_complete: confirmedAssistantMessages > 0 && (!archiveRequested || (archived.status === "ready" && stored.ok && delivered.ok)),
+      ...(archiveRequested ? { archive_status: archived.status, archive_inbox_rows: archived.inbox.length, archive_ai_rows: archived.ai.length,
+        hot_history_available: stored.ok && delivered.ok } : {}),
     },
-    reason: stored.ok || delivered.ok ? "ready" : (stored.reason || delivered.reason || "history_storage_unavailable"),
+    reason: archiveRequested && archived.status !== "ready" ? "archive_history_" + archived.status
+      : stored.ok || delivered.ok || archived.status === "ready" ? "ready" : (stored.reason || delivered.reason || "history_storage_unavailable"),
   };
 }
 
