@@ -6,11 +6,10 @@ on:
     branches:
       - main
     paths:
-      - ".github/workflows/posthog-phase0-health-smoke.yml"
+      # MMS and changes to this live probe are checked via manual dispatch.
       - "shared/posthog-authority-events.mjs"
       - "payments-worker/**"
       - "member-pages-worker/**"
-      - "mms-worker/**"
       - "himai-chat-worker/**"
       - "partners-worker/**"
       - "sigil-booking-worker/**"
