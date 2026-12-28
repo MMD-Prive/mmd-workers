@@ -295,11 +295,12 @@ async function readConversationHistory(params, env) {
     return { ok: true, data_status: "empty", count: 0, turns: [], memory: { display_name: safeValue(clientFields, ["Client Name", "mmd_client_name", "nickname", "username"]) }, context_only: true, live_truth_wins: true, privacy: "internal_admin_projection" };
   }
 
+  const archiveRead = readKenjiHistoryArchive(env, lineUserId);
   const [consoleRows, aiRows, matrixProjection, archived] = await Promise.all([
     listRecords(env, tableName(env, "consoleInbox"), [{ field: "line_user_id", value: lineUserId }], 25, HISTORY_CONSOLE_FIELDS, "created_at"),
     listRecords(env, tableName(env, "aiMessageEvents"), [{ field: "line_user_id", value: lineUserId }], 25, HISTORY_AI_FIELDS, "created_at"),
-    readMatrix(archiveRequested ? new URLSearchParams({client_id:client.id, line_user_id:lineUserId}) : params, env),
-    readKenjiHistoryArchive(env, lineUserId),
+    readMatrix(archiveRequested ? new URLSearchParams({client_id:client.id, line_user_id:lineUserId}) : params, env, archiveRead),
+    archiveRead,
   ]);
   const hotInbox = archiveRequested ? consoleRows.filter(row => historyRowBelongsTo(row, lineUserId)) : consoleRows;
   const hotAI = archiveRequested ? aiRows.filter(row => historyRowBelongsTo(row, lineUserId)) : aiRows;
@@ -347,13 +348,19 @@ async function readConversationHistory(params, env) {
   };
 }
 
-async function readMatrix(params, env) {
+async function readMatrix(params, env, archiveRead) {
   requireIdentity(params);
+  const archiveRequested = historyArchiveRequested(env);
+  if (archiveRequested && !archiveQaContext(env)) throw new Error("archive_qa_isolation_required");
+  if (archiveRequested && !isRecordId(params.get("client_id")) && !/^U[0-9a-f]{32}$/i.test(clean(params.get("line_user_id")))) throw new Error("archive_identity_required");
   const client = await resolveClient(params, env);
   if (!client) return emptyMatrixProjection();
 
   const clientFields = client.fields || {};
-  const lineUserId = firstNonEmpty(params.get("line_user_id"), clientFields.line_user_id);
+  const lineUserId = archiveRequested ? clean(clientFields.line_user_id) : firstNonEmpty(params.get("line_user_id"), clientFields.line_user_id);
+  if (archiveRequested && (!/^U[0-9a-f]{32}$/i.test(lineUserId) ||
+     (params.get("line_user_id") && params.get("line_user_id") !== lineUserId) ||
+     (isRecordId(params.get("client_id")) && params.get("client_id") !== client.id))) throw new Error("archive_identity_mismatch");
   let matrixRecord = null;
 
   if (lineUserId) {
@@ -363,10 +370,12 @@ async function readMatrix(params, env) {
       tableName(env, "conversationMatrix"),
       [{ field: "conversation_id_hash", value: conversationHash }],
       1,
-      MATRIX_FIELDS,
+      archiveRequested ? [...MATRIX_FIELDS, "conversation_id_hash"] : MATRIX_FIELDS,
       "state_updated_at"
     );
     matrixRecord = records[0] || null;
+    if (archiveRequested && matrixRecord && (matrixRecord.fields?.conversation_id_hash !== conversationHash ||
+       (matrixRecord.fields?.Client?.length && !linkedRecordIncludes(matrixRecord.fields.Client, client.id)))) throw new Error("archive_identity_mismatch");
   } else {
     const recent = await listRecords(
       env,
@@ -383,6 +392,7 @@ async function readMatrix(params, env) {
 
   const matrix = projectMatrix(matrixRecord);
   let lastEvent = null;
+  let lastEventSource = "none";
   if (matrix.last_event_id) {
     const events = await listRecords(
       env,
@@ -392,7 +402,22 @@ async function readMatrix(params, env) {
       CONVERSATION_FIELDS,
       "created_at"
     );
-    if (events[0]) lastEvent = projectMatrixEvent(events[0]);
+    if (!archiveRequested) {
+      if (events[0]) lastEvent = projectMatrixEvent(events[0]);
+    } else {
+      const event = events.find(row => row.fields?.event_id === matrix.last_event_id && historyRowBelongsTo(row,lineUserId));
+      if (event) { lastEvent = projectMatrixEvent(event); lastEventSource = "live"; }
+      else if (events.length) { lastEventSource = "identity_mismatch"; }
+      else {
+        const archived = await (archiveRead || readKenjiHistoryArchive(env,lineUserId));
+        const matches = archived.ai.filter(row=>row.fields?.event_id === matrix.last_event_id);
+        if (archived.status==="ready" && matches.length===1) {
+          lastEvent=projectMatrixEvent(matches[0]); lastEventSource="archive";
+        } else {
+          lastEventSource=archived.status==="ready" ? (matches.length>1?"ambiguous":"not_found") : archived.status;
+        }
+      }
+    }
   }
 
   return {
@@ -400,6 +425,7 @@ async function readMatrix(params, env) {
     data_status: "live",
     matrix,
     last_event: lastEvent,
+    ...(archiveRequested ? { last_event_source: lastEventSource } : {}),
     context_only: true,
     live_truth_wins: true,
     privacy: "internal_admin_projection",
