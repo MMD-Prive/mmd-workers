@@ -221,7 +221,7 @@ export default {
 // Local isolated service double for the same Kenji QA fixture. The deployed
 // default member fixture remains GET-only. No external HTTP or credentials.
 export function createKenjiReceiptRestoreFixtureSession({hotEvents=[],hotFailure=false,dispatchOutcome={sent:true},badReadback=false}={}) {
-  const tables=new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh"]);
+  const tables=new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh","tblBKz15qVNQPhbAf"]);
   const clientTable="tblVv58TCbwh5j1fS", clientId="rec00000000000088";
   const rows=new Map([...tables].map(t=>[t,new Map()]));
   let next=7000000;
