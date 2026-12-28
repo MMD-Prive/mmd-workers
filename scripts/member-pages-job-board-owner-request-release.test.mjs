@@ -204,7 +204,8 @@ test('workflow uses the existing native environment and production concurrency w
   assert.match(workflow, /- job-board-owner-request\n/);
   assert.match(workflow, /production-approval:[\s\S]*inputs.execution_mode == 'job-board-owner-request'/);
   assert.match(workflow, /'deploy-member-pages-worker-production'/);
-  const job = workflow.slice(workflow.indexOf('  job-board-owner-request-release:'));
+  const job = workflow.match(/^  job-board-owner-request-release:\s*\n[\s\S]*?(?=^  [\w-]+:|(?![\s\S]))/m)?.[0];
+  assert.ok(job, 'missing job-board owner request release job');
   for (const value of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", 'github.run_attempt == 1',
     'inputs.production_approved == true', "inputs.approval_ref != ''", 'inputs.approved_sha == github.sha',
     'needs: [production-approval]', 'environment: member-pages-code-only-owner', 'contents: read', 'actions: read',
