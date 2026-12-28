@@ -1,9 +1,12 @@
+import { archiveQaContext, archiveReadJson, verifiedArchivePut } from "../../shared/airtable-archive-qa.mjs";
+
 const LINE_API = "https://api.line.me/v2/bot";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const BASE_ID_DEFAULT = "appsV1ILPRfIjkaYg";
 const CLIENTS_TABLE_DEFAULT = "tblVv58TCbwh5j1fS";
 const SYNC_RUNS_TABLE_DEFAULT = "tbl2yGlf8XyswZ0Yw";
 const SOURCE = "line_ofc_follower_sync_v1";
+const UNSUPPORTED = "followers_endpoint_requires_verified_or_premium_oa";
 const REAL_LINE_USER_ID = /^U[0-9a-f]{32}$/i;
 const MAX_FOLLOWERS = 100000;
 const PROFILE_CONCURRENCY = 12;
@@ -197,7 +200,7 @@ export async function listLineFollowerIds(env = {}) {
     if (response.status === 403) {
       return {
         supported: false,
-        reason: "followers_endpoint_requires_verified_or_premium_oa",
+        reason: UNSUPPORTED,
         follower_ids: [],
         pages,
       };
@@ -337,6 +340,23 @@ export async function syncLineOfcFollowers(env = {}, options = {}) {
     });
   }
 
+  // Keep the first real unsupported receipt each UTC day. Subsequent
+  // scheduled retries with the same known limitation do not call LINE or
+  // Airtable. Explicit diagnostic probes bypass the cache.
+  const archive = archiveQaContext(env);
+  const markerKey = `line-sync/unsupported/${startedAt.slice(0, 10)}.json`;
+  if (archive && options.force_probe !== true && options.dry_run !== true) {
+    try {
+      const marker = await archiveReadJson(archive, markerKey);
+      if (marker?.reason === UNSUPPORTED && marker?.receipt_written === true &&
+          marker?.day === startedAt.slice(0, 10)) {
+        return { ok: true, skipped: true, supported: false, reason: UNSUPPORTED,
+          cached_unsupported: true, receipt_written: false, started_at: startedAt,
+          completed_at: new Date().toISOString() };
+      }
+    } catch (_) { /* cache errors must not stop the normal job */ }
+  }
+
   let followerSnapshot;
   try {
     followerSnapshot = await listLineFollowerIds(env);
@@ -349,15 +369,33 @@ export async function syncLineOfcFollowers(env = {}, options = {}) {
   }
 
   if (!followerSnapshot.supported) {
-    return finalizeResult(env, runId, startedAt, {
+    const result = await finalizeResult(env, runId, startedAt, {
       ok: true,
       skipped: true,
       supported: false,
       reason: followerSnapshot.reason,
       pages: followerSnapshot.pages,
     });
+    if (archive && result.reason === UNSUPPORTED && result.receipt_written &&
+        options.dry_run !== true) {
+      try {
+        await verifiedArchivePut(archive, markerKey, {
+          day: startedAt.slice(0, 10), reason: UNSUPPORTED, receipt_written: true,
+          receipt: buildReceiptFields(runId, startedAt, result),
+        });
+      } catch (_) { /* preserve existing receipt and retry path */ }
+    }
+    return result;
   }
 
+  if (archive && options.dry_run !== true) {
+    try {
+      const marker = await archiveReadJson(archive, markerKey);
+      if (marker?.reason === UNSUPPORTED) {
+        await verifiedArchivePut(archive, markerKey, { day: startedAt.slice(0, 10), supported: true });
+      }
+    } catch (_) { /* existing successful sync continues */ }
+  }
   try {
     const clients = await airtableListClients(env);
     const byLine = indexClientsByLine(clients);
