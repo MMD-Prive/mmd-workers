@@ -1,7 +1,7 @@
 // Two-pass fixture-only restore. Raw original backup remains immutable.
 // No production Airtable, delete, raw LINE, or attachment upload is permitted.
 import {archiveQaContext,recoverKenjiOriginalsQa} from "./airtable-archive-qa.mjs";
-const TABLES=new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh"]);
+const TABLES=new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh","tblBKz15qVNQPhbAf"]);
 const EXTERNAL=new Set(["tblVv58TCbwh5j1fS"]);
 const SCALARS=new Set(["singleLineText","multilineText","number","checkbox","date","dateTime","email","url","phoneNumber","currency","percent","rating"]);
 const rid=id=>typeof id==="string"&&/^rec[A-Za-z0-9]{14}$/.test(id);
@@ -50,6 +50,12 @@ export async function restoreKenjiOriginalsQa(env,receipts,externalMappings=[]) 
         const target=f.options?.linkedTableId;
         if((!TABLES.has(target)&&!EXTERNAL.has(target))||!Array.isArray(value)||!value.every(rid)||new Set(value).size!==value.length)throw Error("restore_link_invalid");
         row.links.push({id,target,oldIds:value});continue;
+      }
+      // Airtable returns a choice object, but writes take the choice name.
+      // Keep the original object intact in the archive, never enable typecast.
+      if(row.table==="tblBKz15qVNQPhbAf" && id==="fld2C5aVkRQmGNiNN" && f.type==="singleSelect"){
+        if(value?.id!=="selUd7JdX6Igs6Ajc" || value.name!=="success")throw Error("restore_access_result_invalid");
+        row.scalars[id]=value.name;continue;
       }
       if(!SCALARS.has(f.type)||!(value===null||["string","number","boolean"].includes(typeof value))||
          (typeof value==="number"&&!Number.isFinite(value)))throw Error("restore_field_type_not_supported");
