@@ -114,3 +114,49 @@ test("audit writer fails visibly when access log write fails", async () => {
   };
   await assert.rejects(() => writeReconciliationAudit(env, { member_email: "member@example.com", ok: true }), /reconciliation_audit_airtable_503/);
 });
+
+function qaBucket({ corrupt = false } = {}) {
+  const objects = new Map();
+  return { objects, async put(key, body) { objects.set(key, body); }, async get(key) {
+    if (!objects.has(key)) return null;
+    return { async text() { return corrupt ? "wrong" : objects.get(key); } };
+  } };
+}
+function qaAuditEnv(bucket, onAirtable, baseId = "app00000000000000") {
+  return { AIRTABLE_API_KEY: "test-only", AIRTABLE_BASE_ID: baseId,
+    MMD_AIRTABLE_ARCHIVE_MODE: "qa", MMD_AIRTABLE_ARCHIVE_QA_BASE_ID: baseId,
+    MMD_AIRTABLE_ARCHIVE: bucket, AIRTABLE_HTTP: { async fetch(req) {
+      onAirtable(req); return Response.json({ records: [{ id: "rec00000000000000" }] });
+    } } };
+}
+const noopPlan = { reason: "resolver_authoritative", drive: { grant: [], revoke: [] },
+  telegram: { grant: [], revoke: [] } };
+const noopAudit = { member_email: "member@example.invalid", ok: true, actor: "lifecycle_cron",
+  reason: "resolver_authoritative", plan: noopPlan, snapshot: SNAPSHOT };
+
+test("QA scheduled no-op archives verified bounded evidence without Airtable POST", async () => {
+  const bucket = qaBucket(); let calls = 0;
+  const result = await writeReconciliationAudit(qaAuditEnv(bucket, () => calls++), noopAudit);
+  assert.equal(calls, 0); assert.equal(result.archived, true); assert.equal(result.record_id, null);
+  assert.match(result.archive_key, /^qa\/app00000000000000\/access-noop\//);
+  assert.equal(JSON.parse(bucket.objects.get(result.archive_key)).fields.Result, "success");
+});
+test("archive failure falls back to the existing Airtable audit", async () => {
+  let calls = 0;
+  const result = await writeReconciliationAudit(qaAuditEnv(qaBucket({ corrupt: true }), () => calls++), noopAudit);
+  assert.equal(calls, 1); assert.equal(result.record_id, "rec00000000000000");
+});
+test("QA never archives actual grants, revokes, failures, or manual actions", async () => {
+  const bucket = qaBucket(); let calls = 0; const env = qaAuditEnv(bucket, () => calls++);
+  for (const change of [{ plan: PLAN }, { ok: false }, { actor: "trusted_internal_request" },
+    { applied: { drive: { ok: false, error: "failed" } } }]) {
+    await writeReconciliationAudit(env, { ...noopAudit, ...change });
+  }
+  assert.equal(calls, 4); assert.equal(bucket.objects.size, 0);
+});
+test("misconfigured QA mode cannot archive production base", async () => {
+  const bucket = qaBucket(); let calls = 0;
+  const env = qaAuditEnv(bucket, () => calls++, "appsV1ILPRfIjkaYg");
+  await writeReconciliationAudit(env, noopAudit);
+  assert.equal(calls, 1); assert.equal(bucket.objects.size, 0);
+});
