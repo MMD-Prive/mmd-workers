@@ -35,6 +35,7 @@ export async function writeReconciliationAudit(env = {}, input = {}) {
   });
 
   const archive = archiveQaContext(env);
+  if (env.MMD_AIRTABLE_ARCHIVE_MODE === "qa" && !archive) throw new Error("archive_qa_isolation_required");
   // Never move failures, manual/operator actions, or access changes off the
   // existing audit ledger. The scheduled no-op retains its full bounded
   // evidence in private R2 with byte-for-byte verification.
