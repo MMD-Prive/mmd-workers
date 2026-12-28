@@ -16,7 +16,7 @@ export default {
         catch{cases.push({scenario,pass:false});}
       }
       return {ok:cases.every(c=>c.pass),environment:'isolated-qa-version-preview',simulation:true,
-        live_bindings:0,production_writes:0,real_email:0,canonical_fixture_injected_by_owner_simulation:true,
+        live_bindings:0,production_writes:0,real_email:0,synthetic_owner_decision:true,canonical_rows_injected:false,
         total:cases.length,passed:cases.filter(c=>c.pass).length,cases};
     })();
     const evidence=await result;

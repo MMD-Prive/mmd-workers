@@ -8,9 +8,147 @@ import {handleOwnerMyMmdRecoveryDiagnosticRpc} from '../../../member-pages-worke
 import authRuntime from '../../../auth-worker/src/my-mmd-runtime-index.js';
 import {commitCanonicalIdentity, CLIENTS_TABLE, STAGING_TABLE} from '../../../scripts/line-official-legacy/canonical-identity-commit-adapter.js';
 
+import {handleKenjiClientIntake, KENJI_CLIENT_INTAKE_PATH} from '../../../admin-worker/src/kenji-client-intake.js';
+import {handleMembershipCorrection, MEMBERSHIP_CORRECTION_PATH} from '../../../admin-worker/src/owner-membership-correction.js';
+import {normalizeDecision} from '../../../scripts/line-official-legacy/patch-review-decisions.js';
+
 const line='U'+'a'.repeat(32);
 const secret='fixture'.repeat(6);
 const digest=s=>createHmac('sha256',secret).update(s).digest('hex');
+
+// The operator, LINE verification and storage transports are synthetic. Only
+// the existing intake and correction handlers may construct canonical rows.
+const owner={id:'synthetic-owner-final',role:'owner'};
+function operatorRequest(path,body){
+  const origin='https://owner.example.invalid';
+  return new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+}
+async function reviewedIntake(tables,stage,receipt){
+  const proof=JSON.parse(receipt.fields.payload_json).legacy_email_proof;
+  assert.equal(proof.stage_record_id,stage.id);
+  assert.equal(receipt.fields.line_user_id,line);
+  assert.equal(receipt.fields.identity_email,stage.fields.email_candidate);
+  assert.equal(receipt.fields.verification_method,'email_otp');
+  assert.equal(receipt.fields.status,'approved');
+  assert.equal(stage.fields.decision,'create_new_client');
+  assert.equal(stage.fields.reviewed_by,'synthetic-owner');
+  assert.equal(stage.fields.matched_client_id,'');
+  assert.equal(receipt.fields.reviewed_by,owner.id);
+  const clients=tables.get('Clients'), audits=[];
+  assert.equal(clients.length,0);
+  const blockedFetch=globalThis.fetch;
+  // Intake uses global fetch. Intercept only the synthetic base, never proxy.
+  globalThis.fetch=async(url,init)=>{
+    const request=new Request(url,init), target=new URL(request.url);
+    assert.equal(target.origin,'https://api.airtable.com');
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic');
+    const isClient=target.pathname==='/v0/fixture-base/Clients';
+    if(request.method==='GET'&&isClient){
+      assert.equal(clients.length,0);
+      return Response.json({records:[]});
+    }
+    assert.equal(request.method,'POST');
+    const {fields}=await request.json();
+    if(isClient){
+      assert.equal(clients.length,0);
+      assert.equal(fields.email,stage.fields.email_candidate);
+      assert.ok(!fields.line_user_id);
+      clients.push({id:'rec'+'N'.repeat(14),fields});
+      return Response.json(clients[0]);
+    }
+    assert.equal(target.pathname,'/v0/fixture-base/tblUzZ8ImRZOkks4c');
+    assert.equal(fields.target_id,clients[0].id);
+    assert.equal(fields.actor_id,owner.id);
+    audits.push(fields);
+    return Response.json({id:'rec'+'A'.repeat(14),fields});
+  };
+  try{
+    const input={display_name:'Synthetic archived client',email:receipt.fields.identity_email,reason:'Independently reviewed synthetic archive'};
+    const result=await handleKenjiClientIntake(operatorRequest(KENJI_CLIENT_INTAKE_PATH,input),
+      {AIRTABLE_BASE_ID:'fixture-base',AIRTABLE_API_KEY:'synthetic',AIRTABLE_TABLE_CLIENTS_ID:'Clients'},owner,
+      {idempotencyKey:stage.fields.import_id,payloadHash:digest(JSON.stringify(input))});
+    const data=await result.json();
+    assert.equal(data.action,'created');
+    assert.equal(data.client_id,clients[0].id);
+    assert.equal(data.membership_mutation,false);
+    assert.equal(data.entitlement_mutation,false);
+    assert.equal(audits.length,1);
+    return data.client_id;
+  }finally{globalThis.fetch=blockedFetch;}
+}
+
+async function restoreReviewedMembership(tables,clientId){
+  const members='Members',rights='MMD — Member Entitlements',clients='Clients';
+  const changes=[],history=new Map();
+  const env={AIRTABLE_BASE_ID:'fixture-base',AIRTABLE_API_KEY:'synthetic',
+    AIRTABLE_TABLE_MEMBERS_ID:members,AIRTABLE_TABLE_MEMBER_ENTITLEMENTS_ID:rights,AIRTABLE_TABLE_CLIENTS_ID:clients,
+    LINE_SLIP_EVIDENCE:{
+      put:async(key,body)=>{const row=JSON.parse(body);history.set(key,row);changes.push(row.done?'complete':'before');},
+      get:async key=>({json:async()=>history.get(key)}),
+      list:async({prefix})=>({objects:[...history.keys()].filter(key=>key.startsWith(prefix)).map(key=>({key}))})
+    },
+    AIRTABLE_HTTP:{fetch:async request=>{
+      const url=new URL(request.url),[,,base,table,id]=url.pathname.split('/').map(decodeURIComponent);
+      assert.equal(base,'fixture-base');
+      assert.ok([members,rights,clients].includes(table));
+      const rows=tables.get(table);
+      if(request.method==='GET'){
+        if(id)return Response.json(rows.find(row=>row.id===id)??null);
+        const formula=url.searchParams.get('filterByFormula');
+        const terms=[...formula.matchAll(/\{([^}]+)\}="([^"]+)"/g)];
+        if(rows.length)assert.ok(terms.length);
+        return Response.json({records:rows.filter(row=>terms.some(([,field,value])=>row.fields[field]===value))});
+      }
+      assert.equal(request.method,'PATCH');
+      assert.notEqual(table,clients);
+      const body=await request.json();
+      changes.push(table);
+      if(id){
+        assert.equal(table,members);
+        const row=rows.find(row=>row.id===id);
+        Object.assign(row.fields,body.fields);
+        return Response.json(row);
+      }
+      assert.deepEqual(body.performUpsert.fieldsToMergeOn,[table===members?'line_id':'entitlement_id']);
+      assert.equal(rows.length,0);
+      assert.equal(body.records.length,1);
+      rows.push({id:'rec'+(table===members?'M':'E').repeat(14),fields:body.records[0].fields});
+      return Response.json({records:rows});
+    }}};
+  const invoke=async(body,actor=owner)=>handleMembershipCorrection(operatorRequest(MEMBERSHIP_CORRECTION_PATH,body),env,actor);
+  const search=await (await invoke({action:'search',query:line})).json();
+  assert.equal(search.items.length,1);
+  const target=search.items[0];
+  assert.equal(target.kind,'client');
+  assert.equal(target.id,clientId);
+  // Explicit independent, synthetic membership evidence. Never derive these
+  // values from the mailbox, alias, tag or OTP.
+  const today=Date.now();
+  const day=offset=>new Date(today+offset*86400000+7*3600000).toISOString().slice(0,10);
+  const command={action:'save',kind:target.kind,id:target.id,seen:target.seen,reason:'Reviewed fixture membership archive',
+    joined:day(-365),last_day:day(365),level:'premium'};
+  assert.equal((await invoke(command,{id:'qa-operator',role:'admin'})).status,403);
+  assert.equal((await (await invoke({...command,joined:''})).json()).error,'joined_invalid');
+  assert.equal((await (await invoke({...command,seen:'stale'})).json()).error,'member_changed_reload');
+  assert.equal((await (await invoke({...command,level:''})).json()).error,'level_invalid');
+  assert.equal((await (await invoke({...command,last_day:''})).json()).error,'last_day_invalid');
+  assert.deepEqual(changes,[]);
+  const saved=await (await invoke(command)).json();
+  assert.equal(saved.ok,true,saved.error);
+  assert.equal(saved.item.matches,true);
+  assert.equal(saved.item.right_last_day,command.last_day);
+  assert.equal(saved.item.right_level,command.level);
+  assert.equal((await invoke(command)).status,409);
+  assert.deepEqual(changes,['before',members,rights,members,'complete']);
+  const audit=await (await invoke({action:'history',member_id:saved.item.member_id})).json();
+  assert.equal(audit.rows.length,1);
+  assert.equal(audit.rows[0].done,true);
+  assert.equal(audit.rows[0].by,owner.id);
+  assert.deepEqual(tables.get(members)[0].fields.Clients,[clientId]);
+  assert.deepEqual(tables.get(rights)[0].fields.member,[saved.item.id]);
+  assert.deepEqual(tables.get(rights)[0].fields.client,[clientId]);
+  return command.last_day;
+}
 
 export const legacyRecoveryScenarios = ['legacy-only','legacy-reviewed','legacy-old-receipt','legacy-duplicate','legacy-foreign-line',
   'legacy-no-tag','legacy-no-owner','legacy-future-review','legacy-disabled','legacy-nonsynthetic','legacy-real-mail','legacy-paginated',
@@ -126,8 +264,8 @@ export async function runLegacyRecoveryFixture(scenario){
       assert.equal(sent.length,0);
       if(scenario!=='legacy-only'){
         // Existing Staging review fields, not a caller-supplied claim.
-        Object.assign(stage.fields,{decision:'create_new_client',decision_source:'manual_review',
-          reviewed_by:'synthetic-owner',reviewed_at:new Date().toISOString(),review_note:'Archived mailbox evidence inspected'});
+        Object.assign(stage.fields,normalizeDecision({import_id:stage.fields.import_id,decision:'create_new_client',
+          reviewed_by:'synthetic-owner',reviewed_at:new Date().toISOString(),review_note:'Archived mailbox evidence inspected'}).fields);
       }
       if(scenario==='legacy-duplicate')tables.get('LINE OFC Client Import Staging').push({...stage,id:'rec'+'D'.repeat(14)});
       if(scenario==='legacy-foreign-line')stage.fields.line_user_id='U'+'d'.repeat(32);
@@ -219,8 +357,10 @@ export async function runLegacyRecoveryFixture(scenario){
     // Exercise the existing canonical adapter only after a separately simulated review.
     // Staging-only still has no canonical target; a Client-only link cannot grant Member rights.
     if(scenario!=='other-line-owner'){
-      Object.assign(stage.fields,{line_user_id:line,decision:'link_existing_client',decision_source:'manual_review',
-        reviewed_by:'synthetic-owner',reviewed_at:new Date().toISOString(),matched_client_id:client.id});
+      // Isolate the missing-target probe from the real review state.
+      const originalReview={...stage.fields};
+      Object.assign(stage.fields,{line_user_id:line},normalizeDecision({import_id:stage.fields.import_id,
+        decision:'link_existing_client',reviewed_by:'synthetic-owner',matched_client_id:client.id}).fields);
       const mockWrites=[];
       const mockAirtable={
         findOne:async table=>{assert.equal(table,STAGING_TABLE);return stage;},
@@ -247,23 +387,23 @@ export async function runLegacyRecoveryFixture(scenario){
         await assert.rejects(()=>commitCanonicalIdentity({...options,apply:false}),/CANONICAL_CLIENT_NOT_FOUND/);
         assert.equal(mockWrites.length,0);
         if(fullStatus){
-          // Independent simulated Owner decision & verified historical
-          // canonical snapshot. Recovery itself did NOT create these rows.
-          Object.assign(receipt.fields,{status:'approved',reviewed_by:'synthetic-owner-final',reviewed_at:new Date().toISOString()});
-          tables.get('Clients').push(client);
+          stage.fields=originalReview;
+          // The independent Owner decision is an input, never a consequence of OTP.
+          Object.assign(receipt.fields,{status:'approved',reviewed_by:owner.id,reviewed_at:new Date().toISOString()});
+          const clientId=await reviewedIntake(tables,stage,receipt);
+          Object.assign(stage.fields,{line_user_id:receipt.fields.line_user_id},normalizeDecision({import_id:stage.fields.import_id,decision:'link_existing_client',
+            reviewed_by:owner.id,review_note:'Reviewed verified LINE and canonical client',matched_client_id:clientId}).fields);
           const plan=await commitCanonicalIdentity({...options,apply:false});
           assert.equal(plan.mutations.membership_or_entitlement_write,false);
           const committed=await commitCanonicalIdentity({...options,apply:true});
           assert.equal(committed.verified_contract,true);
+          assert.equal(committed.canonical_client_id,clientId);
+          assert.deepEqual(stage.fields.matched_client,[clientId]);
+          assert.equal(tables.get('Clients')[0].fields.line_user_id,line);
           assert.deepEqual(mockWrites,[CLIENTS_TABLE,STAGING_TABLE]);
-          Object.assign(member.fields,{line_id:line,member_id:'MMD-QA-RECOVERY-FIXTURE',name:'Synthetic QA Member'});
-          tables.get('Members').push(member);
-          const start=new Date(Date.now()-86_400_000).toISOString();
-          const expiry=new Date(Date.now()+365*86_400_000).toISOString();
-          tables.get('MMD — Member Entitlements').push({id:'rec'+'E'.repeat(14),fields:{
-            entitlement_id:'synthetic-recovered-premium',client:[client.id],member:[member.id],member_email:email,line_user_id:line,
-            package_code:'private_premium',access_status:'active',member_status:'active',start_at:start,expire_at:expiry}});
-          receipt.fields.status='applied';
+          assert.equal(tables.get('Members').length,0);
+          assert.equal(tables.get('MMD — Member Entitlements').length,0);
+          const expectedExpiry=await restoreReviewedMembership(tables,clientId);
           const status=await handleStatus(readRoute('/member/api/liff/status'),env);
           assert.equal(status.status,200);
           assert.equal((await status.json()).data.member_resolved,true);
@@ -273,7 +413,7 @@ export async function runLegacyRecoveryFixture(scenario){
           const data=(await profile.json()).data;
           assert.equal(data.tier,'Premium');
           assert.equal(data.membership_status,'active');
-          assert.equal(data.membership_expires_at,new Date(Date.parse(expiry)+7*3600_000).toISOString().slice(0,10));
+          assert.equal(data.membership_expires_at,expectedExpiry);
           assert.equal(tables.get('Clients').length,1);
           assert.equal(tables.get('Members').length,1);
           assert.equal(tables.get('MMD — Member Entitlements').length,1);
