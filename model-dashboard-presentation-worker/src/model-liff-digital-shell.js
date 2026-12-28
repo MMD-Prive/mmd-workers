@@ -1,3 +1,4 @@
+import { testPath, testEndpoint } from "./test-job.js";
 import { MODEL_JSON_DEADLINE_RUNTIME } from "./model-json-deadline-runtime.js";
 
 export const MMD_APP_DIGITAL_CSS = `
@@ -161,7 +162,14 @@ export function modelLiffDigitalBootstrapHtml({
     var destination=new URL(String(handoffBody.redirect_url));
     if(destination.origin!=="https://sigil.mmdbkk.com"||!destination.pathname.startsWith("/public/api/jobs"))throw new Error("job_board_redirect_invalid");
     window.location.replace(destination.toString());return;` : "";
-  const returnScript = returnTo ? `
+  const returnScript = returnTo === testPath ? `
+    var idToken=window.liff.getIDToken();
+    if(!idToken)throw new Error("id_token_missing");
+    var form=document.createElement("form");
+    form.method="post";form.action=${JSON.stringify(testEndpoint)};
+    var field=document.createElement("input");
+    field.type="hidden";field.name="idToken";field.value=idToken;
+    form.appendChild(field);document.body.appendChild(form);form.submit();return;` : returnTo ? `
     var idToken=typeof window.liff.getIDToken==="function"?window.liff.getIDToken():"";
     if(!idToken)throw new Error("id_token_missing");
     status.textContent="กำลังเปิดรายละเอียดงาน…";

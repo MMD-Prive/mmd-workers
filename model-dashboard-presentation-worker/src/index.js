@@ -1,3 +1,4 @@
+import { testJob, testPath, testEndpoint } from "./test-job.js";
 import { tartReviewAssetResponse } from './tart-review-asset.js';
 import { MODEL_HISTORY_JS, MODEL_HISTORY_CSS } from "./model-history-presentation.js";
 import { modelOnboardingPhaseAHtml } from "./model-onboarding-phase-a-page.js";
@@ -758,7 +759,7 @@ function liffPrimaryBootstrapResponse(request, env) {
     "x-robots-tag": "noindex, nofollow",
   });
   const selectedJob = safeModelConfirmationReturnTo(request);
-  if (selectedJob) {
+  if (selectedJob && selectedJob !== testPath) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_INTENT_COOKIE}=${encodeURIComponent(selectedJob)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
   const selectedSession = photosCallback(request) ? "" : selectedJobSessionId(request);
@@ -1547,6 +1548,10 @@ function unavailable() {
 
 export default {
   async fetch(request, env) {
+    const target = new URL(request.url);
+    if (target.pathname === testEndpoint) {
+      return testJob(request, MODEL_LIFF_IDS.published);
+    }
     const tart = await tartReviewAssetResponse(request, env);
     if (tart) return tart;
     const docsVerification = modelDocsVerificationResponse(request);
