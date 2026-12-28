@@ -101,3 +101,18 @@ test("readback mismatch leaves restore claim reserved, no automatic recreation o
   const a=await restoreKenjiOriginalsQa(f.env,[r]);assert.equal(a.status,"partial_review_required");assert.equal(a.reason,"restore_readback_mismatch");
   assert.equal((await restoreKenjiOriginalsQa(f.env,[r])).status,"blocked");assert.equal(f.fixture.counts.creates,1);assert.equal(f.fixture.counts.deletes,0);
 });
+
+test("Access Log QA round-trips 51 distinct events, verifies IDs and rejects replay",async()=>{
+  const f=setup(),table="tblBKz15qVNQPhbAf",result="fld2C5aVkRQmGNiNN";
+  const fields=[{id:F1,name:"Event ID",type:"singleLineText"},{id:result,name:"Result",type:"singleSelect"}];
+  const rows=Array.from({length:51},(_,i)=>original(i+100,{[F1]:"qa-event-"+i,[result]:{id:"selUd7JdX6Igs6Ajc",name:"success",color:"blueLight2"}}));
+  const receipt=await backupKenjiOriginalsQa(f.env,table,fields,rows);
+  const restored=await restoreKenjiOriginalsQa(f.env,[receipt]);
+  assert.equal(restored.status,"verified");assert.equal(restored.verified,51);
+  assert.deepEqual(restored.record_id_mapping.map(m=>m.old_id),rows.map(r=>r.id));
+  assert.equal(new Set(restored.record_id_mapping.map(m=>m.new_id)).size,51);
+  assert.equal((await restoreKenjiOriginalsQa(f.env,[receipt])).status,"blocked");
+  const bad=await backupKenjiOriginalsQa(f.env,table,fields,[original(900,{[result]:{name:"success",id:"wrong"}})]);
+  await assert.rejects(restoreKenjiOriginalsQa(f.env,[bad]),/restore_access_result_invalid/);
+  assert.equal(f.fixture.counts.creates,51);assert.equal(f.fixture.counts.deletes,0);
+});
