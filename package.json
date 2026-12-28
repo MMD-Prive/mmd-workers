@@ -74,7 +74,7 @@
     "test:member-intelligence-observation": "node --test scripts/member-intelligence-authenticated-observation.test.mjs",
     "test:model-media-upload": "node --experimental-global-webcrypto --test admin-worker/model-media-upload.test.mjs model-dashboard-presentation-worker/model-upload-mobile-mime.test.mjs",
     "test:create-job-runtime": "node --experimental-global-webcrypto --test admin-worker/test/create-job-worker-page.test.mjs admin-worker/test/create-job-form-runtime.test.mjs admin-worker/job-create-flow.test.mjs admin-worker/create-job-preflight.test.mjs admin-worker/create-job-fast-trust-access.test.mjs admin-worker/create-session-canonical-link.test.mjs admin-worker/create-session-my-mmd-integration.test.mjs payments-worker/canonical-confirm-link.test.mjs payments-worker/model-work-lane.test.mjs",
-    "test:create-job-webflow": "node --test webflow/internal/admin/jobs/create-job/lv10-public-care-controls.test.mjs webflow/internal/admin/jobs/create-job/lv10-draft-kenji-patch.test.mjs webflow/internal/admin/jobs/create-job/lv10-profile-gallery.test.mjs",
+    "test:create-job-webflow": "node --test immigrate-worker/test/job-board-publish-interaction.test.mjs webflow/internal/admin/jobs/create-job/lv10-public-care-controls.test.mjs webflow/internal/admin/jobs/create-job/lv10-draft-kenji-patch.test.mjs webflow/internal/admin/jobs/create-job/lv10-profile-gallery.test.mjs",
     "test:app-sigil-release-gate": "node scripts/check-app-sigil-always-on-gate.mjs",
     "test:deploy-notify": "node --test shared/deploy-notify.test.mjs scripts/deploy-worker.test.mjs",
     "deploy:chat": "bash scripts/deploy-worker.sh chat-worker",
