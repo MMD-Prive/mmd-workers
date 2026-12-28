@@ -208,7 +208,7 @@ test('LV Max reorders linked models through the real API and keeps ranking separ
 });
 
 test('job detail reads ETA without model impersonation, wrong-place request retains current state',async t=>{
- const {q,f,errors}=await ui(t,{seed:f=>{f.db.Sessions[0].fields[apiModule.SESSION_FIELDS.lifecycle]='en_route';f.db.Jobs=[{id:'recJOB00000000001',fields:{session_id:'session_fixture',events_json:JSON.stringify([{event:'eta_update',ts:new Date().toISOString(),eta_minutes:25}])}}];}});
+ const {q,f,errors}=await ui(t,{seed:f=>{f.db.Sessions[0].fields[apiModule.SESSION_FIELDS.lifecycle]='en_route';Object.assign(f.db.Sessions[0].fields,{[apiModule.SESSION_FIELDS.modelEtaMinutes]:25,[apiModule.SESSION_FIELDS.modelEtaUpdatedAt]:new Date().toISOString()});}});
  q('[data-load-job-detail]').click();await settle(()=>q('[data-live-job]').textContent.includes('กำลังเดินทาง'));
  assert.match(q('[data-live-job]').textContent,/คาดว่าจะถึงอีกประมาณ/);assert.match(q('[data-live-job]').textContent,/ประวัติการติดต่อยังไม่ครบ/);
  q('[data-coordinate="wrong_place"]').click();assert.equal(q('[data-view-panel="console"]').hidden,false);assert.match(q('[data-console-form]').elements.message.value,/ตรวจหมุดล่าสุด/);assert.equal(q('[data-console-form]').elements.share_with_mmd.checked,false);

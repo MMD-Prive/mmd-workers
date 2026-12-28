@@ -1,4 +1,16 @@
 import {sessionBalanceView} from '../../shared/session-balance-view.mjs';
+import {sessionCreditIdentity} from '../../payments-worker/double-moment-balance.js';
+
+// Customer credit lives in Payments' Durable Object, which this Worker is not bound to.
+// Jobs with a job_id need a positive credit read, so ask Payments for it; no answer still fails closed.
+export function withPaymentsCredit(env) {
+  if (env.DOUBLE_MOMENT_COORDINATOR || env.DOUBLE_MOMENT_CREDIT_READER) return env;
+  return {...env, DOUBLE_MOMENT_CREDIT_READER: async session => {
+    const identity = sessionCreditIdentity(session);
+    const {paid_credit_thb, bonus_credit_thb} = await readVerifiedPaymentBalance(env, identity.session_id);
+    return {ok: true, ...identity, paid_credit_thb, bonus_credit_thb};
+  }};
+}
 
 export async function readVerifiedPaymentBalance(env, sessionId) {
   const requestId = crypto.randomUUID();

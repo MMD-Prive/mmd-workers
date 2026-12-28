@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handlePaymentReviewRequest } from "../admin-worker/src/payment-review-runtime.js";
 import payments from "./index.review-wrapper.js";
+import { emptyPromotions, PROMOTIONS_KEY } from "../shared/membership-promotions.mjs";
 import { memberIdForLine } from "./membership-line-binding.js";
 import { resolveWriteThroughPlan } from "./reviewed-membership-write-through.js";
 
@@ -15,7 +16,7 @@ const PAID = "2026-12-22T05:00:00.000Z";
 const PUBLIC_SESSION = "publicmem_mmd_member_" + "b".repeat(24);
 const mmdMember = (extra = {}) => ({ pkg: "mmd_member", amount: 690, requested: "", paySession: PUBLIC_SESSION, ...extra });
 
-function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = "liff-1", intent = "signup", on = true, members = [], clients = [], ents = [], renames = [], evidence = [], refuseMembers = false, terms = false } = {}) {
+function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = "liff-1", intent = "signup", on = true, prices = null, members = [], clients = [], ents = [], renames = [], evidence = [], refuseMembers = false, terms = false } = {}) {
   const db = Object.fromEntries(Object.values(T).map(name => [name, []]));
   db["Payout Evidence"] = [];
   db[T.proofs].push({ id: "recProof000000001", fields: { proof_id: "proof-1", payment_ref: "pay-1", amount_thb: amount, status: "pending",
@@ -60,7 +61,8 @@ function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = 
   } };
   const flags = { ...(on ? { MEMBERSHIP_LINE_BINDING_ENABLED: "true" } : {}), ...(terms ? { RENEWAL_SIGNUP_TERMS_ENABLED: "true" } : {}) };
   const base = { AIRTABLE_BASE_ID: "app-test", AIRTABLE_TABLE_PAYOUT_EVIDENCE: "Payout Evidence", AIRTABLE_API_KEY: "test", AIRTABLE_HTTP: http, AIRTABLE_TABLE_PAYMENTS: T.payments,
-    AUTH_SERVICE_ADMIN_TO_PAYMENTS: "svc", INTERNAL_TOKEN: "internal", ...flags };
+    AUTH_SERVICE_ADMIN_TO_PAYMENTS: "svc", INTERNAL_TOKEN: "internal", ...flags,
+    ...(prices ? { PAYMENT_SLIP_EVIDENCE: { async get(key) { return key === PROMOTIONS_KEY ? { etag: "1", text: async () => JSON.stringify({ ...emptyPromotions(), prices }) } : null; } } } : {}) };
   const awarded = [];
   const paymentsEnv = { ...base, POINTS_PHASE1_COORDINATOR: { idFromName: x => x, get: () => ({ async fetch(_, init) {
     awarded.push(JSON.parse(init.body)); return Response.json({ ok: true, awarded: true });
@@ -329,3 +331,16 @@ for (const [state, prior, start] of [["active", "2027-01-10T00:00:00.000Z", "202
       assert.equal(grant.start_at.slice(0, 10), start);
       assert.equal(grant.expire_at.slice(0, 10), String(Number(start.slice(0, 4)) + years) + start.slice(4));
     });
+
+test("a slip transferred after its price ended waits for the reviewer's decision", async () => {
+  const price = (amount_thb, set_at) => ({ audience: "signup", package_code: "standard", amount_thb, set_at });
+  const back = at => [price(899, "2026-12-15T00:00:00.000Z"), price(1199, at)];
+  const late = world({ amount: 899, prices: back("2026-12-21T05:00:00.000Z") }), stopped = await late.approve();
+  assert.deepEqual([stopped.status, stopped.body.error], [409, "membership_price_ended_review_required"]); late.untouched();
+  assert.equal((await late.approve("approve-key-00000002", { ended_price_checked: "true" })).status, 409); late.untouched();
+  const accepted = await late.approve("approve-key-00000001", { ended_price_checked: true });
+  assert.equal(accepted.body.entitlement_materialized, true, JSON.stringify(accepted.body));
+  assert.match(JSON.stringify(late.db[T.log]), /ended_price_checked/, "the choice is in the audit log");
+  const inTime = world({ amount: 899, prices: back("2026-12-23T05:00:00.000Z") });
+  assert.equal((await inTime.approve()).body.entitlement_materialized, true, "paid during the promo, approved after it");
+});

@@ -119,3 +119,20 @@ test('owner adds a customer-only expense to a discounted job without touching pa
  data.session.fields[S.note]=plan.sessionPatch[S.note];
  assert.throws(()=>buildCustomerExpense(data,req,actor),/expense_review_required/);
 });
+test('a model change is recorded and a new model link is requested; a price edit does neither',async()=>{
+ for(const [change,answer,expected] of [[true,()=>Response.json({ok:true,session_id:sid}),'renewed'],[true,()=>Response.json({ok:false},{status:503}),'unavailable'],[false,null,undefined]]){
+  const h=setup(),asked=[],ledger=h.env.PAYMENTS_WORKER.fetch;
+  h.env.PAYMENTS_WORKER={fetch:async req=>{const path=new URL(req.url).pathname;
+   if(path==='/v1/internal/confirm/reissue-model'){asked.push(await req.json());return answer();}
+   if(path.endsWith('/report'))return Response.json({ok:false},{status:503});
+   return ledger(req);}};
+  model.id=change?newId:oldId;
+  try{
+   const b={...body(),model_id:model.id,revision:await revision(h.data)};
+   const r=await handleOwnerJobEdit(await authReq(h.env,{method:'POST',path:'/v1/admin/jobs/edit',body:b}),h.env),d=await r.json();
+   assert.equal(r.status,200,JSON.stringify(d));assert.equal(d.model_link,expected);assert.equal(d.notification_sent,false);
+   assert.deepEqual(asked,change?[{session_id:sid}]:[]);
+   assert.equal(marker(h.data.session.fields[S.note],'MMD JOB EDIT v1').model_changed,change);
+  }finally{model.id=newId;}
+ }
+});

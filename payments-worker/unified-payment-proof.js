@@ -1,4 +1,5 @@
 import { receiptPurpose } from "../shared/payment-proof-ops-summary.mjs";
+import { LIFF_RENEWAL_SESSION } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { resolvePersistedShopBrand, SHOP_BRANDS, shopPaymentThreads } from "../shared/shop-brand-context.mjs";
@@ -10,7 +11,11 @@ import { dispatchPaymentNotification, drainPaymentNotifications } from "../share
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { priceHasEnded } from "../shared/membership-promotions.mjs";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 import { readOriginalCheckoutFinalPayment, readOriginalCheckoutFullPayment } from "./confirmation-details.js";
+import { ensureFinalPaymentIntent } from "./final-payment-flow.js";
 import { withCanonicalProofRequest } from "./index.with-slip-evidence.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -205,7 +210,7 @@ export async function handleUnifiedPaymentIntent(request, env, downstream) {
       payment_ref: canonicalRef,
       payment_type: canonicalStage,
     });
-    const liffRenewal = canonicalStage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(canonicalSession);
+    const liffRenewal = canonicalStage === "membership" && LIFF_RENEWAL_SESSION.test(canonicalSession);
     return rebuildJson(response, {
       ...data,
       payment_ref: canonicalRef,
@@ -276,6 +281,28 @@ async function findPayment(env, paymentRef) {
   return findFirstByFields(env, airtableTable(env, "payments"), ["payment_ref", "Payment Reference"], paymentRef);
 }
 
+// The pay page shows the balance once the deposit is verified, but the bill used to
+// exist only after the model arrived, so a customer who paid earlier could not send
+// the slip. The same issuer now opens the bill when a real file arrives; it sets the
+// amount from the verified ledger and refuses balances that are not collectable yet.
+async function readOrOpenFinalPayment(env, claims, paymentRef, file) {
+  try {
+    return await readOriginalCheckoutFinalPayment(env, claims, paymentRef);
+  } catch (error) {
+    if (error?.message !== "canonical_payment_not_found" || !file || file.size > MAX_FILE_BYTES) throw error;
+  }
+  await ensureFinalPaymentIntent(env, clean(claims.session_id, 220));
+  return readOriginalCheckoutFinalPayment(env, claims, paymentRef);
+}
+
+async function readNamedPayment(env, verified, paymentRef) {
+  const payment = await findPayment(env, paymentRef);
+  if (!payment?.id || payment.id !== verified?.id) {
+    throw Object.assign(new Error("canonical_payment_not_found"), { status: 409 });
+  }
+  return payment;
+}
+
 export async function findProofsForUpload(env, paymentRef) {
   if (!airtableReady(env)) throw Object.assign(new Error("payment_proof_lookup_unavailable"), { status: 503 });
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(airtableTable(env, "proofs"))}`);
@@ -284,6 +311,11 @@ export async function findProofsForUpload(env, paymentRef) {
   const data = await airtableFetch(env, url.toString(), { method: "GET", redirect: "manual" });
   if (data.offset || !Array.isArray(data.records)) throw Object.assign(new Error("payment_proof_candidates_incomplete"), { status: 503 });
   return data.records;
+}
+
+// Used by enrichUnifiedConfirmVerify; without it that step failed silently and the page got no amount or status.
+async function findProof(env, paymentRef) {
+  return findFirstByFields(env, airtableTable(env, "proofs"), ["payment_ref"], paymentRef);
 }
 
 async function findSession(env, sessionId) {
@@ -844,15 +876,19 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
     }
 
     return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, paymentRef, async () => {
+      // The two authority reads below return Airtable field ids. The proof needs the row's
+      // named fields (amount, stage, Client), so the same row is read again by name.
       const currentFinalPayment = finalCheckoutClaims
-        ? await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef) : null;
+        ? await readNamedPayment(env, await readOrOpenFinalPayment(env, finalCheckoutClaims, paymentRef, fileFromForm(form)), paymentRef) : null;
       let currentFullPayment = null;
       if (fullCheckoutClaims) {
+        let full;
         try {
-          currentFullPayment = await readOriginalCheckoutFullPayment(env, fullCheckoutClaims, paymentRef);
+          full = await readOriginalCheckoutFullPayment(env, fullCheckoutClaims, paymentRef);
         } catch {
           return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
         }
+        currentFullPayment = await readNamedPayment(env, full, paymentRef);
       }
       const initialPayment = originalDepositCheckout ? await findPayment(env, paymentRef) : null;
       if (paymentSnapshot(initialPayment).persisted_payment_stage === "full") {
@@ -1033,6 +1069,7 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
     if (!payment) return response;
     const snapshot = paymentSnapshot(payment);
     const status = unifiedStatus(payment, proof);
+    const prices = snapshot.payment_stage === "membership" ? await paymentPrices(env) : [];
     const notes = firstValue(paymentFields(payment), ["Notes", "notes", "fldjsZIKoJPawlb2u"]);
     if (status !== "paid"
       && snapshot.session_id === clean(claims.session_id, 220)
@@ -1045,6 +1082,14 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
       const headers = new Headers(response.headers);
       headers.delete("content-length");
       return json({ ok: false, error: "liff_signup_legacy_amount_requires_review", authority: "payments-worker" }, 409, Object.fromEntries(headers));
+    }
+    // The public checkout page shows this message and nothing to pay. A bill that already has a slip stays open.
+    if (!proof && status !== "paid" && snapshot.payment_stage === "membership" && !ownerRenewalApprovalId(snapshot.session_id) && snapshot.session_id === clean(claims.session_id, 220)
+      && ["signup", "renewal"].some(audience => priceHasEnded(prices, audience, snapshot.package_code, snapshot.amount_thb))) {
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      return json({ ok: false, error: "membership_price_ended", message: "ราคาของบิลนี้หมดเขตแล้ว กรุณากลับไปเปิดบิลใหม่เพื่อรับราคาปัจจุบันครับ หากโอนแล้วไม่ต้องโอนซ้ำ ให้ส่งสลิปทาง LINE ครับ",
+        authority: "payments-worker" }, 409, Object.fromEntries(headers));
     }
     const verificationStatus = status === "paid" ? "verified" : status;
     return rebuildJson(response, {

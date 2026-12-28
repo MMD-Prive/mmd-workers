@@ -11,7 +11,9 @@ export const BUILT_IN_PRICES = Object.freeze({
   renewal: Object.freeze({ standard: 1000, premium: 2500 }),
 });
 // Slips are matched to a package by amount, so one amount may only ever mean one thing.
-const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium", 4990: "elite", 11499: "red_card" });
+const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium", 4990: "elite", 11499: "red_card",
+  // public-renewal.mjs, written out because the member page carries this file without its imports.
+  590: "renewal:mmd_member", 490: "renewal:mmd_member", 4490: "renewal:elite", 3990: "renewal:elite", 10499: "renewal:red_card", 9499: "renewal:red_card" });
 const LIMITS = Object.freeze({ none: 0, days: 365, months: 12, years: 1 });
 const MAX_ITEMS = 200, MAX_LOG = 300, DAY = 86400000, BANGKOK = 7 * 3600000;
 
@@ -36,7 +38,7 @@ const validPrice = row => Boolean(row) && builtInPrice(row.audience, row.package
 const overlap = (a, b) => a.audience === b.audience && a.package_code === b.package_code
   && time(a.starts_at) < time(b.ends_at) && time(b.starts_at) < time(a.ends_at);
 
-export const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], log: [] });
+export const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], renewal_approvals: [], log: [] });
 
 export function parsePromotions(text) {
   let doc;
@@ -45,7 +47,10 @@ export function parsePromotions(text) {
   refuse(doc?.schema === PROMOTIONS_SCHEMA && Number.isSafeInteger(doc.revision) && Array.isArray(items) && Array.isArray(doc.log)
     && items.every(validItem) && !items.some((item, i) => items.slice(i + 1).some(other => overlap(item, other))), "promotions_unreadable", 503);
   refuse(doc.prices === undefined || Array.isArray(doc.prices) && doc.prices.every(validPrice), "promotions_unreadable", 503);
-  return { ...doc, prices: doc.prices || [] };
+  // Owner renewal links; approval reads check each row with owner-renewal-approval.mjs.
+  refuse(doc.renewal_approvals === undefined || Array.isArray(doc.renewal_approvals)
+    && doc.renewal_approvals.every(row => row && typeof row === "object" && !Array.isArray(row)), "promotions_unreadable", 503);
+  return { ...doc, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [] };
 }
 
 // A missing document means nothing was ever scheduled. A failed or damaged read is an
@@ -120,7 +125,7 @@ export function changePromotions(doc, command, { now = Date.now(), actor, id } =
     } else refuse(false, "action_invalid");
   }
   const log = [...doc.log, { at: new Date(now).toISOString(), actor: String(actor).slice(0, 120), action, promotion: { ...subject } }];
-  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], log: log.slice(-MAX_LOG) }));
+  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [], log: log.slice(-MAX_LOG) }));
 }
 
 export function currentPrice(prices, audience, code) {
@@ -130,6 +135,22 @@ export function currentPrice(prices, audience, code) {
 export function acceptedPrices(prices, audience, code) {
   const first = builtInPrice(audience, code);
   return new Set(first === undefined ? [] : [first, ...(prices || []).filter(row => row.audience === audience && row.package_code === code).map(row => row.amount_thb)]);
+}
+// An unpaid order is only for sale at the price in force now: a saved link must not keep selling a price
+// that ended. False for amounts the price list never knew (Elite, Red Card, older renewal prices).
+export function priceHasEnded(prices, audience, code, amount) {
+  return acceptedPrices(prices, audience, code).has(amount) && currentPrice(prices, audience, code) !== amount;
+}
+// Was this transfer below every price in force on the Bangkok day it was made? A reviewed slip may keep
+// only the date, so the whole day counts. Paying more than the price in force is never held.
+export function paidAtEndedPrice(prices, code, amount, paidAt) {
+  const paid = Date.parse(String(paidAt || ""));
+  const audience = PROMOTION_LANES.audience.find(lane => acceptedPrices(prices, lane, code).has(amount));
+  if (!audience || !Number.isFinite(paid)) return false;
+  const from = dayStart(bangkokDay(paid)), rows = (prices || []).filter(row => row.audience === audience && row.package_code === code);
+  const inForce = [currentPrice(rows.filter(row => time(row.set_at) <= from), audience, code),
+    ...rows.filter(row => time(row.set_at) > from && time(row.set_at) < from + DAY).map(row => row.amount_thb)];
+  return amount < Math.min(...inForce);
 }
 // What an amount means when only the owner's price list knows it.
 export function priceMeaning(prices, amount) {

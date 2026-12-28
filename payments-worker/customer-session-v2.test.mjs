@@ -13,13 +13,11 @@ const nativeFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = () => { throw new Error("network_forbidden"); }; });
 test.after(() => { globalThis.fetch = nativeFetch; });
 
-test("latestEta returns only the newest valid model ETA", () => {
-  const eta = latestEta(JSON.stringify([
-    { event: "eta_update", eta_minutes: 25, ts: "2026-09-10T10:00:00.000Z" },
-    { event: "nearby", ts: "2026-09-10T10:05:00.000Z" },
-    { event: "eta_update", eta_minutes: 18, ts: "2026-09-10T10:06:00.000Z" },
-  ]));
-  assert.deepEqual(eta, { minutes: 18, updated_at: "2026-09-10T10:06:00.000Z" });
+test("latestEta returns only a valid model ETA", () => {
+  const model_eta_updated_at = "2026-09-10T10:06:00.000Z";
+  assert.deepEqual(latestEta({ model_eta_minutes: 18, model_eta_updated_at }), { minutes: 18, updated_at: model_eta_updated_at });
+  for (const model_eta_minutes of [undefined, null, 0, 241, 1.5]) assert.equal(latestEta({ model_eta_minutes, model_eta_updated_at }), null);
+  assert.equal(latestEta(null), null);
 });
 
 test("customer stages follow canonical session lifecycle", () => {
@@ -40,14 +38,9 @@ test("ETA is exposed only while travelling and raw events never leave adapter", 
     sessionFields: {
       model_session_state: "en_route",
       model_session_state_updated_at: "2026-09-10T10:06:00.000Z",
-    },
-    jobFields: {
-      job_id: "JOB-1",
-      status: "separated",
-      last_update_at: "2026-09-10T09:00:00.000Z",
-      events_json: JSON.stringify([
-        { event: "eta_update", eta_minutes: 18, ts: "2026-09-10T10:06:00.000Z", private_note: "never expose" },
-      ]),
+      model_eta_minutes: 18,
+      model_eta_updated_at: "2026-09-10T10:06:00.000Z",
+      private_note: "never expose",
     },
   });
 
@@ -69,13 +62,11 @@ test("Aftercare unlocks only at separated or later", () => {
     token: "signed.customer.token",
     confirmation: { session_id: "sess_1", payment_ref: "pay_1" },
     sessionFields: { model_session_state: "work_finished" },
-    jobFields: { status: "separated", events_json: "[]" },
   });
   const after = buildCustomerSessionTracker({
     token: "signed.customer.token",
     confirmation: { session_id: "sess_1", payment_ref: "pay_1" },
     sessionFields: { model_session_state: "separated" },
-    jobFields: { status: "work_finished", events_json: "[]" },
   });
 
   assert.equal(before.customer_stage, "service");
@@ -134,11 +125,10 @@ test("incomplete, mismatched or malformed completion evidence never implies appr
   }
 });
 
-test("legacy job and confirmation status cannot supply canonical lifecycle", () => {
+test("legacy confirmation status cannot supply canonical lifecycle", () => {
   for (const sessionFields of [null, { status: "separated" }]) {
     const tracker = buildCustomerSessionTracker({
       sessionFields,
-      jobFields: { status: "separated" },
       confirmation: { session_status: "separated" },
       token: "fixture-token",
     });
@@ -161,7 +151,7 @@ test("customer console links remain reachable from separated through closed, inc
   }
 });
 
-function mockStorage({ fields = { model_session_state: "separated" }, records, status = 200, table = "Sessions", jobsFail = false } = {}) {
+function mockStorage({ fields = { model_session_state: "separated" }, records, status = 200, table = "Sessions" } = {}) {
   const requests = [];
   const env = {
     AIRTABLE_BASE_ID: "base-fixture",
@@ -174,14 +164,6 @@ function mockStorage({ fields = { model_session_state: "separated" }, records, s
         requests.push({ method: request.method, table: requestedTable, query: url.searchParams });
         assert.equal(request.method, "GET", "projection must never write storage");
         assert.equal(url.searchParams.get("maxRecords"), "2");
-        if (requestedTable === "jobs") {
-          if (jobsFail) throw new Error("eta_unavailable");
-          return Response.json({ records: [{ id: "recJob", fields: {
-            session_id: "sess_1",
-            status: "separated",
-            events_json: JSON.stringify([{ event: "eta_update", eta_minutes: 15 }]),
-          } }] });
-        }
         assert.equal(requestedTable, table);
         return Response.json({ records: records ?? [{ id: "recSession", fields }] }, { status });
       },
@@ -244,16 +226,16 @@ test("handler never looks up legacy jobs when canonical session is missing, ambi
   }
 });
 
-test("handler keeps model ETA as optional metadata without trusting jobs lifecycle", async () => {
-  for (const jobsFail of [false, true]) {
-    const { env, requests } = mockStorage({ fields: { session_id: "sess_1", model_session_state: "en_route" }, jobsFail });
+test("handler keeps model ETA as optional metadata and reads Sessions only", async () => {
+  for (const minutes of [15, null]) {
+    const { env, requests } = mockStorage({ fields: { session_id: "sess_1", model_session_state: "en_route", model_eta_minutes: minutes } });
     const response = await handleCustomerSessionDetails(detailsRequest(), env, () => verifiedResponse());
     const { customer_session: tracker } = await response.json();
-    assert.deepEqual(requests.map((item) => item.table), ["Sessions", "jobs"]);
+    assert.deepEqual(requests.map((item) => item.table), ["Sessions"]);
     assert.equal(tracker.lifecycle_state, "en_route");
     assert.equal(tracker.source_available, true);
     assert.equal(tracker.aftercare.available, false);
-    assert.equal(tracker.eta?.minutes ?? null, jobsFail ? null : 15);
+    assert.equal(tracker.eta?.minutes ?? null, minutes);
   }
 });
 

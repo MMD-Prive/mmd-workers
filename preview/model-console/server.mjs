@@ -85,7 +85,7 @@ function setStep(index){
   fixture.travel=[];
   fixture.travelBucket=new TravelTestBucket();
   fixture.etaMinutes=35;fixture.etaUpdatedAt=new Date().toISOString();
-  fixture.job={id:'recPreviewJob',fields:{session_id:sid,events_json:JSON.stringify([{event:'eta_update',eta_minutes:35,ts:fixture.etaUpdatedAt}])}};
+  Object.assign(fixture.session.fields,{model_eta_minutes:35,model_eta_updated_at:fixture.etaUpdatedAt});
   fixture.session.fields.line_user_id='U1234567890abcdef1234567890abcdef';
   Object.assign(fixture.session.fields,{amount_thb:9000,payment_ref:'PREVIEW-DEPOSIT',model_work_lane:'private_model'});
   const jobDate=new Date(Date.now()+7*3600000).toISOString().slice(0,10),schedule=buildReconfirmSchedule(jobDate);
@@ -163,11 +163,6 @@ globalThis.fetch=async(input,init={})=>{
   }
   if(url.hostname!=='api.airtable.com')throw Error('preview_external_network_blocked');
   const parts=url.pathname.split('/'),table=parts[3],id=parts[4],byId=url.searchParams.get('returnFieldsByFieldId')==='true';
-  if(table==='Jobs'){
-    if(req.method==='GET')return json(id?structuredClone(fixture.job):{records:[structuredClone(fixture.job)]});
-    if(req.method!=='PATCH')throw Error('preview_job_write_not_allowed');
-    const data=await req.json();Object.assign(fixture.job.fields,data.fields);return json(structuredClone(fixture.job));
-  }
   if(table==='tblI4B0bI446vp9GX')return json(structuredClone(fixture.model));
   const sessionTable=table==='Sessions'||table==='tblC98mKWbzmPuNzX';
   let rows=sessionTable?[fixture.session]:table==='tblWGGJJOx5eBvBZJ'?fixture.payments:table==='tblMvsl7qYozD05e5'?fixture.payouts:table==='tbltWzMBhWev4JR13'?fixture.care:table==='tblfJfM4Sqag9zrLi'?fixture.proofs:table==='Points_Ledger'?fixture.extra:null;

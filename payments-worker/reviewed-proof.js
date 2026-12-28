@@ -3,8 +3,10 @@ import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
-import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
+import { acceptedPrices, paidAtEndedPrice } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentPromotions, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
@@ -129,7 +131,14 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
-    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) await paymentPromotions(env);
+    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) {
+      await paymentPromotions(env);
+      // Transferred after this price ended: a reviewer has to say so before the money is recorded.
+      // An owner link sells the amount the owner approved, so the price list does not end it.
+      if (body.ended_price_checked !== true && !ownerRenewalApprovalId(renewalSessionId) && !ownerRenewalApprovalId(sessionId) && paidAtEndedPrice(await paymentPrices(env), packageCode, amountThb, fields.paid_at || fields["Payment Date"])) {
+        throw httpError(409, "membership_price_ended_review_required");
+      }
+    }
 
     let recovery = null;
     if (emailLessRecovery) {
@@ -155,6 +164,15 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       ? await bindMemberByVerifiedLine(env, { proof, paymentRef, packageCode, amountThb, renewalRecordId,
         knownCustomerChecked: body.known_customer_checked === true })
       : null;
+
+    // An owner-issued renewal link is valid only while its approval is current. Stop before
+    // the money write when it was superseded or does not match this payment.
+    const ownerSessionId = ownerRenewalApprovalId(renewalSessionId) ? renewalSessionId : ownerRenewalApprovalId(sessionId) ? sessionId : "";
+    if (ownerSessionId) {
+      const approval = await paymentRenewalApproval(env, { sessionId: ownerSessionId, packageCode, amountThb });
+      const expectedMember = boundMember?.member_id || memberId || "";
+      if (!approval || (expectedMember && approval.member_id !== expectedMember)) throw httpError(409, "owner_renewal_approval_required");
+    }
 
     const notifyBody = {
       payment_ref: paymentRef,
@@ -254,7 +272,9 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
 
 async function validateEmailLessRecovery(env, input) {
   const expectedPrices = RECOVERY_PRICE[input.packageCode];
-  if (!expectedPrices || !expectedPrices.has(input.amountThb) && !acceptedPrices(await paymentPrices(env), "renewal", input.packageCode).has(input.amountThb)) throw httpError(409, "recovery_package_amount_mismatch");
+  const approval = ownerRenewalApprovalId(input.renewalSessionId)
+    ? await paymentRenewalApproval(env, { sessionId: input.renewalSessionId, memberId: input.memberId, lineUserId: input.lineUserId, packageCode: input.packageCode, amountThb: input.amountThb }) : null;
+  if (!approval && (!expectedPrices || !expectedPrices.has(input.amountThb) && !acceptedPrices(await paymentPrices(env), "renewal", input.packageCode).has(input.amountThb))) throw httpError(409, "recovery_package_amount_mismatch");
   if (!input.memberId || !input.memberRecordId || !input.clientRecordId || !input.renewalRecordId || !input.lineUserId) {
     throw httpError(409, "recovery_identity_context_incomplete");
   }
@@ -338,20 +358,24 @@ async function materializeRecoveredMembership(env, input) {
   const expiries = exact.map(row => validDate(row.fields?.expire_at)).filter(Boolean).sort((a,b)=>b-a);
   const timing = privateRenewalTiming(expiries[0]?.toISOString(), paidAt);
   if (!timing?.expiry_known) throw httpError(409,"recovery_canonical_expiry_required");
-  if (!timing.active && !timing.expired_within_90_days) throw httpError(409, "renewal_expired_over_90_days_review_required");
+  const approval = ownerRenewalApprovalId(input.renewal_session_id)
+    ? await paymentRenewalApproval(env, { sessionId: input.renewal_session_id, memberId: input.member_id, lineUserId: input.line_user_id, packageCode: input.package_code, amountThb: input.amount_thb }) : null;
+  if (!approval && !timing.active && !timing.expired_within_90_days) throw httpError(409, "renewal_expired_over_90_days_review_required");
   const packages=await airtableList(env, env.AIRTABLE_TABLE_PACKAGES || "tblg2z8dENx75yHka", {filterByFormula:`{code}='${formulaValue(input.package_code)}'`,maxRecords:2});
   const catalog=packages.length===1 ? packages[0].fields : null;
   if (!catalog || catalog.is_active === false || catalog.require_approval === true || Number(catalog.duration_days)!==MEMBERSHIP_YEARS[input.package_code]*365) throw httpError(409,"recovery_package_term_review_required");
-  if (!acceptedPrices(await paymentPrices(env), "renewal", input.package_code).has(input.amount_thb)) throw httpError(409,"recovery_renewal_price_policy_required");
+  if (!approval && !acceptedPrices(await paymentPrices(env), "renewal", input.package_code).has(input.amount_thb)) throw httpError(409,"recovery_renewal_price_policy_required");
   const startAt = new Date(timing.start_at);
-  const renewalYears = privateRenewalBaseYears(input.package_code);
+  // An owner link at the signup price sells the signup term, without a bonus.
+  const signupTerms = Boolean(approval) && acceptedPrices(await paymentPrices(env), "signup", input.package_code).has(input.amount_thb);
+  const renewalYears = signupTerms ? MEMBERSHIP_YEARS[input.package_code] : privateRenewalBaseYears(input.package_code);
   const membershipTerm = renewalYears ? {
     expire_at: addBangkokCalendarYears(new Date(startAt), renewalYears),
-    membership_term: `${renewalYears}_year`,
-    membership_expiry_rule: `${renewalYears}_year_from_${timing.active ? "current_expiry" : "verified_payment"}`,
+    membership_term: renewalYears === 2 ? "2_years" : "1_year",
+    membership_expiry_rule: `${renewalYears === 2 ? "2_years" : "1_year"}_from_${timing.active ? "current_expiry" : "verified_payment"}`,
   } : null;
   if (!membershipTerm) throw httpError(409, "recovery_membership_term_invalid");
-  const promotion = currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() });
+  const promotion = signupTerms ? null : currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() });
   const promotedExpireAt = applyMembershipPromotion(membershipTerm.expire_at, promotion, {start_at:startAt.toISOString()});
   const expireAt = promotedExpireAt || membershipTerm.expire_at;
   const membershipExpiryRule = promotion?.total_years === 2
@@ -449,7 +473,7 @@ function activationBlocked(fields = {}, includeRevoked = false) {
 }
 
 function isPublicPackage(value) { return Object.hasOwn(PUBLIC_MEMBERSHIP_CATALOG, value); }
-function isPublicSession(value) { return value.startsWith("publicmem_"); }
+function isPublicSession(value) { return value.startsWith("publicmem_") || Boolean(publicRenewalPackage(value)); }
 
 function publicOrderFields(env, record) {
   // Configured field IDs are used for writes. Airtable's default GET
@@ -472,16 +496,18 @@ function publicOrderFields(env, record) {
 export function validateExistingPublicMembershipOrder(env, record, input, prices = []) {
   const order = publicOrderFields(env, record);
   if (!isPublicPackage(order.packageCode) && !isPublicSession(order.sessionId)) return null;
-  const { packageCode, sessionId, amountThb } = order;
+  const { packageCode, sessionId, amountThb } = order, renewal = publicRenewalPackage(sessionId);
   if (!isPublicPackage(packageCode) ||
       packageCode !== input.packageCode ||
-      /^publicmem_(mmd_member|elite|red_card)_[a-f0-9]{24}$/.exec(sessionId)?.[1] !== packageCode ||
+      (renewal || /^publicmem_(mmd_member|elite|red_card)_[a-f0-9]{24}$/.exec(sessionId)?.[1]) !== packageCode ||
       (input.sessionId && input.sessionId !== sessionId) ||
       order.paymentRef !== input.paymentRef ||
       input.paymentStage !== "membership" || order.paymentStage !== "membership") {
     throw httpError(409, "public_membership_order_context_mismatch");
   }
-  if (amountThb !== input.amountThb || amountThb !== PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb && !acceptedPrices(prices, "signup", packageCode).has(amountThb)) {
+  const priced = renewal ? isPublicRenewalPrice(packageCode, amountThb)
+    : amountThb === PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb || acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  if (amountThb !== input.amountThb || !priced) {
     throw httpError(409, "public_membership_order_amount_mismatch");
   }
   return { sessionId };
