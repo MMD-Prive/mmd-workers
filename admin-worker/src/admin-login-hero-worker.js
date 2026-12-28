@@ -7,6 +7,7 @@ import { handlePartnerCoModelRead } from './co-model-partner-read.js';
 import { CO_MODEL_PATH } from '../../shared/co-model-service.mjs';
 import { allowAdminConsoleFrame } from "../../webflow/global/admin-console-views.mjs";
 import { isSocialMediaRequest, handleSocialMedia } from "./social-media.js";
+import { isTmibCommentsRequest, handleTmibComments } from "./tmib-comments-owner.js";
 import { ADMIN_CONSOLE_PATH, renderAdminConsolePage } from "./admin-console-page.js";
 import { isAdminDashboardJobsView } from "./admin-dashboard-jobs.js";
 export { ModelDiscoveryCoordinator } from "./model-customer-discovery-settings.js";
@@ -347,6 +348,7 @@ const adminLoginHeroWorker = {
       return handleStandardJoinIntakeRpc(request, runtimeEnv);
     }
     if (isSocialMediaRequest(request)) return handleSocialMedia(request, runtimeEnv);
+    if (isTmibCommentsRequest(request)) return handleTmibComments(request, runtimeEnv);
     if (isDoubleMomentOwnerRequest(request)) return handleDoubleMomentOwnerRequest(request, runtimeEnv);
     if (isHeldDocumentRequest(request)) return handleHeldDocumentRequest(request, runtimeEnv, handleMoneyControlWorkerHome);
     if (isHypeConsoleRequest(request)) return handleHypeConsole(request, runtimeEnv);

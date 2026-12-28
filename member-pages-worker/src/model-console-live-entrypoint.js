@@ -22,6 +22,8 @@ import {handleFirstContact,isFirstContactPath} from './first-contact.js';
 import {isPreviewHandoffIssuer,issuePreviewHandoff} from './first-contact-preview-handoff.js';
 import {isMemberFlushDiscoveryRequest} from './member-flush-discovery-route.js';
 import {isDriveReconcileRequest,handleDriveReconcile} from './drive-access-reconcile.js';
+import {isTmibReaderPath,handleTmibReader} from './tmib-reader.mjs';
+import {readCanonicalMemberProfile} from './my-mmd-canonical-entitlement-bridge.js';
 
 export * from '../live-baseline/member-pages-worker.js';
 export {CustomerRequestMutationCoordinator} from './customer-request-mutation-live.js';
@@ -35,6 +37,7 @@ const pages = {
     const url=new URL(request.url);
     // Dispatch the reviewed guard before the frozen live baseline.
     if(isDriveReconcileRequest(request))return handleDriveReconcile(request,env);
+    if(isTmibReaderPath(url.pathname))return handleTmibReader(request,env,readMemberAppSession,readCanonicalMemberProfile);
     if (url.pathname === '/member/api/liff/recovery' && request.headers.get('x-mmd-recovery') === 'email-otp')
       return handleMemberEmailRecovery(request, env);
     if(isMemberFlushDiscoveryRequest(request)) {
