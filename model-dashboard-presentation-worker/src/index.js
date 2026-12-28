@@ -566,6 +566,15 @@ function safeModelConfirmationReturnTo(request) {
   return normalizeModelConfirmationReturnTo(boundedParam(source, "return_to"));
 }
 
+// Navigation only. Never use this marker as proof of identity or media access.
+function photosCallback(request) {
+  const u = new URL(request.url);
+  if (normalizePath(u.pathname) !== UI_PREFIX || !["GET", "HEAD"].includes(request.method)) return false;
+  if (boundedParam(u, "source") !== "model_dashboard_photos") return false;
+  return !["session_id", "return_to", "handoff", "intent", "activation", "job_id", "brief_id", "briefs", "account"]
+    .some(key => boundedParam(u, key));
+}
+
 function rememberedSelectedJobReturnTo(request) {
   return normalizeModelConfirmationReturnTo(cookieValue(request, MODEL_SELECTED_JOB_INTENT_COOKIE));
 }
@@ -597,10 +606,19 @@ function sessionIdFromModelConfirmationReturnTo(returnTo = "") {
   }
 }
 
+function matchingJobReturn(request) {
+  const current = safeModelConfirmationReturnTo(request);
+  if (current) return current;
+  const remembered = rememberedSelectedJobReturnTo(request);
+  return remembered && sessionIdFromModelConfirmationReturnTo(remembered) === selectedJobSessionId(request) ? remembered : "";
+}
+
 function selectedJobSessionId(request) {
   let source;
   try { source = new URL(request.url); } catch { return ""; }
   const direct = normalizeSelectedSessionId(boundedParam(source, "session_id"));
+  const current = safeModelConfirmationReturnTo(request);
+  if (current) return sessionIdFromModelConfirmationReturnTo(current);
   if (direct) return direct;
   const remembered = normalizeSelectedSessionId(cookieValue(request, MODEL_SELECTED_JOB_SESSION_COOKIE, 220));
   if (remembered) return remembered;
@@ -675,17 +693,20 @@ export function isModelR5AccountPage(request, env = {}) {
 
 export function liffPrimaryBootstrapHtml(request, env = {}) {
   const environment = resolveLiffEnvironmentFromRequest(request);
-  const foldAfterVerify = isModelR5FoldEntry(request, env);
+  const photos = photosCallback(request);
+  const foldAfterVerify = !photos && isModelR5FoldEntry(request, env);
   const accountChoice = foldAfterVerify && boundedParam(new URL(request.url), "account") === "change";
   const jobBoard = foldAfterVerify ? null : resolveJobBoardContextFromRequest(request);
   const html = modelLiffDigitalBootstrapHtml({
     liffId: MODEL_LIFF_IDS[environment],
-    fallback: accountChoice
+    photos,
+    fallback: photos ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ source: "model_dashboard_photos" }))
+      : accountChoice
       ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ flow: "verify", liff_env: environment }))
       : safeMiniAppUrlForBootstrap(request),
     sdk: LIFF_SDK_URL,
-    returnTo: foldAfterVerify || jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
-    selectedSessionId: foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
+    returnTo: photos || foldAfterVerify || jobBoard ? "" : matchingJobReturn(request) || modelConsoleReturnTo(request),
+    selectedSessionId: photos || foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
     jobBoard,
     environment,
     mode: "primary",
@@ -740,7 +761,7 @@ function liffPrimaryBootstrapResponse(request, env) {
   if (selectedJob) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_INTENT_COOKIE}=${encodeURIComponent(selectedJob)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
-  const selectedSession = selectedJobSessionId(request);
+  const selectedSession = photosCallback(request) ? "" : selectedJobSessionId(request);
   if (selectedSession) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_SESSION_COOKIE}=${encodeURIComponent(selectedSession)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
@@ -1551,6 +1572,7 @@ export default {
     if (isModelMediaUploadAssetPath(path)) return modelMediaUploadAssetResponse(path, request.method);
     if (isPresentationAssetPath(path) || isPresentationRootRuntimePath(path)) return proxyRuntime(request);
     if (isPresentationUiPath(path)) {
+      if (photosCallback(request)) return liffPrimaryBootstrapResponse(request, env);
       if (isModelR5FoldEntry(request, env)) {
         // Let the SDK consume the primary callback before exchanging identity.
         // Cookie presence and LINE user-agent are navigation hints, never proof.
