@@ -111,10 +111,10 @@ test("budget bands become bounded numeric search context", () => {
   assert.deepEqual(normalizeBudget({ budget_band: "30000_plus" }), { provided: true, min_thb: 30000, max_thb: null, label: "30000_plus" });
 });
 
-test("Public Model budget floor is 3,500 THB without changing Private budget parsing", () => {
-  assert.equal(PUBLIC_MODEL_MIN_BUDGET_THB, 3500);
-  assert.equal(publicBudgetFloorError({ budget_thb: 3499 }), "public_budget_below_minimum");
-  for (const amount of [3500, 3999, 4000, 4499, 4500, 4999, 5000]) {
+test("Public Model budget floor is 4,000 THB without changing Private budget parsing", () => {
+  assert.equal(PUBLIC_MODEL_MIN_BUDGET_THB, 4000);
+  assert.equal(publicBudgetFloorError({ budget_thb: 3999 }), "public_budget_below_minimum");
+  for (const amount of [4000, 4499, 4500, 4999, 5000]) {
     assert.equal(publicBudgetFloorError({ budget_thb: amount }), "");
   }
   assert.deepEqual(normalizeBudget({ budget_band: "4000_10000" }), { provided: true, min_thb: 4000, max_thb: 10000, label: "4000_10000" });

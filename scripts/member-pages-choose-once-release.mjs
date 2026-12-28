@@ -6,10 +6,14 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sha256, validateReleaseInputs, verifyPolicyCheckout } from './care-back-november-policy-release.mjs';
 import { createOwnerJobRequestTransport } from './member-pages-job-board-owner-request-release.mjs';
-import { BASE_DEPLOYMENT, BASE_VERSION } from './member-pages-line-urgent-release.mjs';
 import { verifyOwnerApproval } from './member-pages-owner-approval.mjs';
 import { releaseRenewalBonus } from './member-pages-renewal-bonus-release.mjs';
 import { buildCandidate, LIVE_SHA256, V657_SHA256 } from './member-pages-choose-once-overlay.mjs';
+
+// Exact reviewed #3893 pre-urgent identifiers; #3871 must not require the unrelated release script on main.
+export const BASE_VERSION = '67c41e7f-c5f5-4990-adec-48cb1575baf7';
+export const BASE_DEPLOYMENT = 'd0440998-b2ca-427c-86d7-62fbc6938907';
+export const URGENT_SHA256 = 'a441b89c74d65ebf282043230f175f5023164717db2e4200b3064399e1753739';
 
 export const V657_VERSION = 'f97867b5-3dd9-4848-9ae9-0d9d7c74d7a2';
 export const V657_DEPLOYMENT = 'bdc3cf69-d46b-48e2-b409-e28c400fea57';

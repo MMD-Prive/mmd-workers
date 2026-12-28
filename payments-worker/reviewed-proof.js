@@ -1,9 +1,7 @@
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
-import { addBangkokCalendarYears, applyMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
-import { withheldRule } from "../shared/care-back-one-plus-one.mjs";
-import { careBackPromotion } from "../shared/care-back-premium-90.mjs";
+import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
 import { acceptedPrices, paidAtEndedPrice } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions, paymentRenewalApproval } from "./membership-promotions-read.js";
@@ -133,7 +131,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
-    if (paymentStage === "membership" && VERIFIED_MEMBERSHIP_PACKAGES.has(packageCode)) {
+    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) {
       await paymentPromotions(env);
       // Transferred after this price ended: a reviewer has to say so before the money is recorded.
       // An owner link sells the amount the owner approved, so the price list does not end it.
@@ -308,7 +306,6 @@ async function validateEmailLessRecovery(env, input) {
 
   return {
     member_id: input.memberId,
-    date_joined: mf["Date Joined"],
     member_record_id: member.id,
     client_record_id: client.id,
     renewal_record_id: renewal.id,
@@ -378,14 +375,13 @@ async function materializeRecoveredMembership(env, input) {
     membership_expiry_rule: `${renewalYears === 2 ? "2_years" : "1_year"}_from_${timing.active ? "current_expiry" : "verified_payment"}`,
   } : null;
   if (!membershipTerm) throw httpError(409, "recovery_membership_term_invalid");
-  const { promotion, withheld } = careBackPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() },
-    { signup_terms: signupTerms, rows: own, date_joined: input.date_joined });
+  const promotion = signupTerms ? null : currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() });
   const promotedExpireAt = applyMembershipPromotion(membershipTerm.expire_at, promotion, {start_at:startAt.toISOString()});
   const expireAt = promotedExpireAt || membershipTerm.expire_at;
   const membershipExpiryRule = promotion?.total_years === 2
     ? `2_years_from_${expiries[0] && expiries[0] > paidAt ? "current_expiry" : "verified_payment"}_${promotion.code}` : promotion
     ? `${membershipTerm.membership_expiry_rule}_plus_${promotion.code}`
-    : membershipTerm.membership_expiry_rule + withheldRule(withheld);
+    : membershipTerm.membership_expiry_rule;
   const membershipTermLabel = promotion?.total_years === 2 ? "2_years" : promotion
     ? `${membershipTerm.membership_term}_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : promotion.bonus_months ? `${promotion.bonus_months}_months` : `${promotion.bonus_days}_days`}`
     : membershipTerm.membership_term;
@@ -412,7 +408,7 @@ async function materializeRecoveredMembership(env, input) {
       source: "renewal",
       source_ref: `payment:${input.payment_ref}`,
       payment_ref: input.payment_ref,
-      notes: `Materialized by payments-worker after official reviewed LINE renewal proof; amount=${input.amount_thb}; member_id=${input.member_id}${promotion ? `; promotion=${promotion.code}` : ""}${withheld ? `; 1+1 withheld=${withheld}` : ""}`,
+      notes: `Materialized by payments-worker after official reviewed LINE renewal proof; amount=${input.amount_thb}; member_id=${input.member_id}${promotion ? `; promotion=${promotion.code}` : ""}`,
     });
   }
 
@@ -509,8 +505,8 @@ export function validateExistingPublicMembershipOrder(env, record, input, prices
       input.paymentStage !== "membership" || order.paymentStage !== "membership") {
     throw httpError(409, "public_membership_order_context_mismatch");
   }
-  const priced = renewal ? isPublicRenewalPrice(packageCode, amountThb, prices)
-    : acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  const priced = renewal ? isPublicRenewalPrice(packageCode, amountThb)
+    : amountThb === PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb || acceptedPrices(prices, "signup", packageCode).has(amountThb);
   if (amountThb !== input.amountThb || !priced) {
     throw httpError(409, "public_membership_order_amount_mismatch");
   }

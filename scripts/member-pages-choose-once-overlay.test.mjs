@@ -4,8 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { soloReviewer } from './admin-production-approval.mjs';
 import { applyChooseOnce, buildCandidate, LIVE_SHA256, MODULE_EDITS, patchClient } from './member-pages-choose-once-overlay.mjs';
-import { main, V657_VERSION, V657_DEPLOYMENT } from './member-pages-choose-once-release.mjs';
-import { BASE_DEPLOYMENT, BASE_VERSION, CANDIDATE_SHA256 as URGENT_SHA256 } from './member-pages-line-urgent-release.mjs';
+import { main, V657_VERSION, V657_DEPLOYMENT, BASE_DEPLOYMENT, BASE_VERSION, URGENT_SHA256 } from './member-pages-choose-once-release.mjs';
 
 // The page script of the active module, reviewed 2026-12-24.
 const live = readFileSync(new URL('./fixtures/member-pages-choose-once-live-20261224.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

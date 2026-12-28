@@ -1,5 +1,4 @@
 import { withMembershipOffers } from './membership-promotions-client.js';
-import { withCareBackQuote } from './care-back-renewal-quote.js';
 import { handleMemberEmailRecovery } from './member-email-recovery.js';
 import {memberJobHistory} from './owned-job-history.js';
 import {readCouponOwner} from './member-app-api-runtime.js';
@@ -120,7 +119,7 @@ const pages = {
 
 export default {
   ...pages,
-  fetch: (request,env={},ctx) => withCareBackQuote(request,env,() => withMembershipOffers(request,env,() => pages.fetch(request,env,ctx))),
+  fetch: (request,env={},ctx) => withMembershipOffers(request,env,() => pages.fetch(request,env,ctx)),
 };
 
 // Private RPC for the staging gateway. Only a display summary crosses the binding.
