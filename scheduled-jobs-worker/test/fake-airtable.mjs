@@ -53,7 +53,7 @@ export function fakeAirtable(db, { fail = () => 0 } = {}) {
   const handle = async request => {
     const url = new URL(request.url);
     const [, version, base, table] = url.pathname.split('/');
-    calls.push({ method: request.method, table });
+    calls.push({ method: request.method, table, path: url.pathname, query: url.search });
     if (url.host !== 'api.airtable.com' || version !== 'v0' || base !== 'appsV1ILPRfIjkaYg') return Response.json({ error: 'unexpected host' }, { status: 418 });
     if (request.headers.get('authorization') !== 'Bearer ' + TOKEN) return Response.json({ error: { type: 'AUTHENTICATION_REQUIRED' } }, { status: 401 });
     const status = fail(calls.length, request.method, table);

@@ -21,16 +21,15 @@ test('one rate limit or outage is retried once after a quiet period', async () =
 
 test('other failures stop at once and nothing after them runs', async () => {
   const lines = [], { job, seen } = failing(1, 'airtable_422:private person@customer.co.th');
-  await assert.rejects(runJob(job, 'apply', { log: text => lines.push(text) }), { message: 'job:dry_run:airtable_422' });
-  assert.deepEqual(seen, [{}]);
+  await assert.rejects(runJob(job, 'dry_run', { log: text => lines.push(text) }), { message: 'job:dry_run:airtable_422' });
+  assert.deepEqual(seen, [undefined]);
   assert.doesNotMatch(lines.join(), /private|@/);
 });
 
-test('apply follows a passed boundary check; idempotency comes last', async () => {
+test('write mode cannot start and read-only preload still checks the boundary', async () => {
   const { job, seen } = failing(0);
-  await runJob(job, 'apply', { log: () => {} });
-  assert.deepEqual(seen, [{}, { apply: true }, { assertIdempotent: true }]);
-  const blocked = failing(0);
-  await assert.rejects(runJob({ ...blocked.job, check: assertPreloadBoundary }, 'apply', { log: () => {} }), /preload_write_boundary_failed/);
-  assert.deepEqual(blocked.seen, [{}]);
+  await assert.rejects(runJob(job, 'apply'), /jobs_mode_invalid/);
+  assert.equal(seen.length, 0);
+  await assert.rejects(runJob({ ...job, check: assertPreloadBoundary }, 'dry_run'), /preload_write_boundary_failed/);
+  assert.deepEqual(seen, [undefined]);
 });
