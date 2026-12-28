@@ -169,3 +169,28 @@ test("deployed Auth fixture ID is accepted only with the fixture service", async
   assert.match(result.archive_key, /^qa\/app_auth_staging_fixture\//);
   await assert.rejects(() => writeReconciliationAudit({ ...env, AIRTABLE_HTTP: undefined }, noopAudit), /archive_qa_isolation_required/);
 });
+
+test("guarded cron retains full verified no-op evidence and keeps exceptions on the ledger", async () => {
+  const bucket = qaBucket(); let calls = 0;
+  const env = qaAuditEnv(bucket, () => calls++);
+  const input = { ...noopAudit, reason: "reconciled", source_ref: "lifecycle:2026-12-28T01:07:00.000Z",
+    observations: { drive: { ok: true, payload: { drive_layers: ["standard"] } } }, applied: {},
+    plan: { ...noopPlan, drive: { ...noopPlan.drive, retain: ["standard"] } } };
+  const audit = await writeReconciliationAudit(env, input);
+  assert.equal(audit.archived, true);
+  assert.equal(calls, 0);
+  const fields = JSON.parse(bucket.objects.get(audit.archive_key)).fields;
+  assert.equal(fields.Reason, "reconciled");
+  assert.equal(fields["Source Ref"], input.source_ref);
+  const exceptions = [{ reason: "resolver_authoritative", review_required: true }, { source_ref: "manual" }, { observations: {} }, { review_required: true },
+    { snapshot: {} }, { plan: PLAN }, { applied: { telegram: { ok: true } } },
+    { applied: { drive: { ok: false, http_status: 409 } }, ok: false },
+    { reason: "drive_partial_failure_retry_review", ok: false },
+    { observations: { drive: { ok: false } } }, { applied: null }];
+  for (const change of exceptions) {
+    const result = await writeReconciliationAudit(env, { ...input, ...change });
+    assert.ok(result.record_id);
+  }
+  assert.equal(calls, exceptions.length);
+  assert.equal(bucket.objects.size, 1);
+});
