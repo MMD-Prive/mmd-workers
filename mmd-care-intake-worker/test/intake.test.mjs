@@ -161,3 +161,46 @@ for (const [label, overrides, reason] of [
     assert.equal(log.mock.callCount(), 1);
   });
 }
+
+for (const field of ["statement", "lane_statement"]) {
+  test(`LINE contact repeated in ${field} stays in private storage`, async (t) => {
+    const writes = mockAirtable(t);
+    const { env, alerts } = alertEnv({ COMPLAINT_EVIDENCE_R2: { async put() {} } });
+    const form = new FormData();
+    const contact = "@qa_line_only";
+    form.set("contact", contact);
+    form.set(field, "ติดต่อกลับ: " + contact);
+    form.set("client_name", "Private Reporter");
+    form.set("client_statement", "LINE qa_line_only");
+    form.append("client_evidence[]", new File(["qa"], "qa_line_only.png", { type: "image/png" }));
+    const res = await worker.fetch(new Request("https://example.test/member/api/recovery/complaint-evidence", {
+      method: "POST", body: form,
+    }), env);
+    assert.equal(res.status, 200);
+    const result = await res.json();
+    assert.equal(result.complaint.evidence.total_files, 1);
+    assert.equal(result.storage.r2.stored_files, 1);
+    assert.equal(JSON.parse(writes[0].payload_json).contact, contact);
+    assert.ok(writes[0].internal_note.includes(contact));
+    const { cards } = JSON.parse(await env.SIGIL_BOARD_KV.get("sigil:board:v1:cards"));
+    assert.equal(cards.length, 1);
+    assert.equal(alerts.length, 1);
+    for (const output of [cards, result, alerts[0].body]) {
+      assert.doesNotMatch(JSON.stringify(output), /qa_line_only|Private Reporter/i);
+    }
+  });
+}
+
+test("storage errors cannot reflect contact details into the receipt", async (t) => {
+  const fail = async () => { throw new Error(CONTACT); };
+  t.mock.method(globalThis, "fetch", fail);
+  const { env } = alertEnv({
+    SIGIL_BOARD_KV: { get: async () => null, put: fail },
+    COMPLAINT_GOOGLE_DRIVE_WEBHOOK_URL: "https://example.test/drive",
+  });
+  const { text } = await submit(env);
+  assert.doesNotMatch(text, /081-234|jet@|t\.me/);
+  const { storage } = JSON.parse(text);
+  for (const name of ["case_record", "board_card", "airtable"]) assert.equal(storage[name].persisted, false);
+  assert.equal(storage.google_drive.forwarded, false);
+});

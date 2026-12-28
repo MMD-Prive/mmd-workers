@@ -87,3 +87,22 @@ test("missing owner chat never falls back to the Crew group", async (t) => {
   assert.equal(response.status, 503);
   assert.equal(sent.length, 0);
 });
+
+test("Care cannot send legacy complaints or unknown formats on either alias", async (t) => {
+  const sent = mockTelegram(t);
+  for (const path of ["/telegram/internal/complaint", "/v1/internal/complaint"]) {
+    for (const tag of [undefined, "unknown"]) {
+      const body = alert({ client_name: "QA name", statement: "private text" }, { alert: tag });
+      assert.equal((await post(path, body)).status, 403);
+    }
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("the existing internal caller can still send a legacy complaint", async (t) => {
+  const sent = mockTelegram(t);
+  const response = await post("/telegram/internal/complaint", { complaint: alert().complaint }, env.INTERNAL_API_TOKEN);
+  assert.equal(response.status, 200);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chat_id, env.TELEGRAM_CHAT_ID);
+});

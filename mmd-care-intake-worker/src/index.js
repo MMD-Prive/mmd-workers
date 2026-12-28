@@ -95,7 +95,7 @@ async function handleComplaint(request, env, cors) {
       case_record: caseWrite,
       board_card: boardWrite,
       airtable: airtableWrite,
-      r2: { enabled: r2Write.enabled, stored_files: r2Write.stored_files, objects: r2Write.objects },
+      r2: { enabled: r2Write.enabled, stored_files: r2Write.stored_files },
       google_drive: webhooks.google_drive,
       telegram,
     },
@@ -204,10 +204,10 @@ function validateEvidence(pairs) {
   for (const [side, file] of pairs) {
     counts[side] += 1;
     if (counts[side] > MAX_FILES_PER_SIDE) return { ok: false, error: "too_many_files", message: `${side} evidence แนบไฟล์ได้สูงสุด ${MAX_FILES_PER_SIDE} ไฟล์` };
-    if (file.size > MAX_FILE_BYTES) return { ok: false, error: "file_too_large", message: `ไฟล์ ${file.name} มีขนาดเกิน 15MB` };
+    if (file.size > MAX_FILE_BYTES) return { ok: false, error: "file_too_large", message: `ไฟล์มีขนาดเกิน 15MB` };
     const typeOk = ALLOWED_TYPES.has(String(file.type || "").toLowerCase());
     const extOk = ALLOWED_EXTENSIONS.has(extension(file.name));
-    if (!typeOk && !extOk) return { ok: false, error: "unsupported_file_type", message: `ไฟล์ ${file.name} ไม่ใช่ประเภทที่รองรับ` };
+    if (!typeOk && !extOk) return { ok: false, error: "unsupported_file_type", message: `ไม่รองรับไฟล์ประเภทนี้` };
   }
   return null;
 }
@@ -246,8 +246,8 @@ async function writeCase(env, record) {
   try {
     await Promise.all(keys.map((key) => kv.put(key, JSON.stringify(record))));
     return { persisted: true, keys_written: keys.length };
-  } catch (error) {
-    return { persisted: false, reason: errorMessage(error) };
+  } catch {
+    return { persisted: false, reason: "case_write_failed" };
   }
 }
 
@@ -278,17 +278,17 @@ async function writeBoardCard(env, card) {
     const next = [card, ...existing.filter((item) => item?.id !== card.id)].slice(0, 200);
     await kv.put(BOARD_CARDS_KEY, JSON.stringify({ cards: next, updated_at: new Date().toISOString(), source: workerName(env) }));
     return { persisted: true, card_id: card.id, card };
-  } catch (error) {
-    return { persisted: false, reason: errorMessage(error) };
+  } catch {
+    return { persisted: false, reason: "board_write_failed" };
   }
 }
 
 function boardCard(record) {
-  const titleName = record.client_name || record.model_name || record.complaint_id;
+  // Reports can repeat the private contact in any free-text field.
   const priority = priorityFor(record);
   return {
     id: `sigil_card_${shortHash(record.complaint_id)}`,
-    title: `Private care complaint: ${clean(titleName, "new case", 60)}`,
+    title: `Private care complaint: ${record.complaint_id}`,
     lane: record.lane === "model" ? "Model" : "Private Review",
     status: "Need Info",
     priority,
@@ -296,7 +296,7 @@ function boardCard(record) {
     next_action: "MMD Assistant ตรวจข้อมูลและหลักฐานก่อนส่งต่อ Per หากจำเป็น",
     owner: record.lane === "internal" ? "Kenji" : "MMD",
     needs_per_decision: priority === "Critical",
-    summary: clean(record.lane_statement || record.statement || "Complaint evidence received", "Complaint evidence received", 180),
+    summary: `หลักฐาน ${record.evidence.total_files} ไฟล์`,
     received_at: record.received_at,
   };
 }
@@ -330,8 +330,8 @@ async function upsertAirtableCase(env, record, card, r2Write) {
 
     const created = await airtableFetch(env, `/${airtable.baseId}/${encodeURIComponent(airtable.tableName)}`, { method: "POST", body: JSON.stringify({ fields, typecast: true }) });
     return { persisted: true, mode: "created", record_id: created.id };
-  } catch (error) {
-    return { persisted: false, reason: errorMessage(error) };
+  } catch {
+    return { persisted: false, reason: "airtable_write_failed" };
   }
 }
 
@@ -404,7 +404,7 @@ function airtableFields(record, card, r2Write) {
     source_route: record.route || "",
     public_status_note_th: "Kenji รับเรื่องไว้ในระบบแล้วครับ และ MMD จะตรวจข้อมูลอย่างระวัง",
     public_status_note_en: "Kenji has received this case and MMD will review the details carefully.",
-    internal_note: [card.summary, record.contact ? `ติดต่อกลับ: ${record.contact}` : ""].filter(Boolean).join("\n"),
+    internal_note: [clean(record.lane_statement || record.statement, card.summary, 180), record.contact ? `ติดต่อกลับ: ${record.contact}` : ""].filter(Boolean).join("\n"),
     storage_json: JSON.stringify({ r2: { enabled: r2Write.enabled, stored_files: r2Write.stored_files, objects: r2Write.objects }, evidence: record.evidence }),
     payload_json: JSON.stringify(redactedRecord(record)),
   };
@@ -560,8 +560,8 @@ async function postJson(url, payload, label) {
   try {
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     return { forwarded: res.ok, status: res.status };
-  } catch (error) {
-    return { forwarded: false, reason: errorMessage(error) };
+  } catch {
+    return { forwarded: false, reason: `${label}_forward_failed` };
   }
 }
 
@@ -675,9 +675,16 @@ function cleanContact(value) {
 }
 
 function publicRecord(record) {
-  const copy = { ...record };
-  delete copy.contact;
-  return copy;
+  // Receipt only. Do not echo statements, contact details, filenames or object keys.
+  const { complaint_id, lane, received_at, evidence } = record;
+  return {
+    complaint_id, lane, received_at,
+    evidence: {
+      total_files: evidence.total_files,
+      total_bytes: evidence.total_bytes,
+      binary_storage: evidence.binary_storage,
+    },
+  };
 }
 
 function numberOrNull(value) {

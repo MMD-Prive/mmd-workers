@@ -234,6 +234,8 @@ export default {
         requireInternalToken(req, env, { allowServiceSecrets: ["AUTH_SERVICE_CARE_TO_TELEGRAM"] });
         const body = await safeJson(req);
         if (!body) return json({ ok: false, error: "invalid_json" }, 400);
+        // Legacy messages include free text and go to the general recovery topic.
+        if (body.alert !== "private_care_case_v1") requireInternalToken(req, env);
         const result = await postComplaintNotification(body, env);
         const status = result?.telegram?.ok === false ? 502 : 200;
         return json(result, status);
