@@ -306,8 +306,8 @@ test('Final Call separates 1+1 checks from payment, respects Bangkok cutoff and 
   assert.deepEqual(read(),{onePlusOne:'check',premium90:'eligible'});
   assert.equal(finalCallStatus(row,'mem_1',Date.parse('2026-12-14T00:00:00+07:00'),'fixture').onePlusOne,'check');
   assert.equal(finalCallStatus(row,'mem_1',cutoff,'fixture').onePlusOne,'closed');
-  row.onePlusOne.signupDate='2026-09-30';assert.equal(read().onePlusOne,'check');
-  row.onePlusOne.signupDate='2026-02-30';assert.equal(read().onePlusOne,'check');
+  row.onePlusOne.signupDate='2026-09-30';assert.equal(read().onePlusOne,'outside');
+  row.onePlusOne.signupDate='2026-02-30';assert.equal(read().onePlusOne,'review');
   row.onePlusOne.grantState='applied';row.premium90.grantState='applied';
   assert.deepEqual(read(),{onePlusOne:'applied',premium90:'applied'});
 });
@@ -344,7 +344,7 @@ test('Owner review is opt-in, account-bound, read only and does not reroute ordi
   env.LIFF_RENEWAL_OWNER_PAIR='mem_1:'+UID;
   assert.equal(await directRenewal(new Request(ENTRY),env),null);
   const page=await (await directRenewal(new Request(entry),env)).text();
-  assert.match(page,/31 ธ.ค. 2569/);assert.match(page,/id="one"/);assert.match(page,/X'MAS 23–31 ธ.ค. 2569/);
+  assert.match(page,/13 ธ.ค. 2569/);assert.match(page,/id="one"/);
   assert.equal((await directRenewal(new Request(path,{method:'POST',headers}),env)).status,403);
   const data=await (await review()).json();
   assert.equal(data.payment_available,false);assert.equal(data.care.premium90,'review');

@@ -56,8 +56,9 @@ test('reconciliation still requires exact item, fingerprint and verified readbac
 });
 test('configured Member entrypoint retains live artifact and migration/class exports',async t=>{
  const bytes=fs.readFileSync(path.join(root,'member-pages-worker/live-baseline/member-pages-worker.js'));
- // Reviewed Member Worker artifact with the LIFF browser bootstrap serialization fix.
- assert.equal(createHash('sha256').update(bytes).digest('hex'),'0ef8700ad2b881aff7bcf2c17d3b82462f16ec0f5155b319eb0f785b0819c30e');
+ // Pin the integrated renewal artifact, and ensure it is actually bundled by the configured entrypoint.
+ assert.ok(Object.keys(bundle.metafile.inputs).some(input=>path.resolve(input)===path.join(root,'member-pages-worker/live-baseline/member-pages-worker.js')));
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),'d4a24bbb4733f7bd35d955eba4abbbee2a62115613d8dc49f15415f0fee84b39');
  assert.deepEqual(config.migrations.map(m=>m.tag),['v1-care-back-birthday-wish','v2-private-preview-gate','v3-remembered-login-device','v5-customer-request-mutation','v6-customer-request-quota']);
  assert.equal(new Set(config.durable_objects.bindings.map(b=>b.name)).size,config.durable_objects.bindings.length);
  const exports=Object.values(bundle.metafile.outputs).flatMap(x=>x.exports);for(const b of config.durable_objects.bindings)assert.ok(exports.includes(b.class_name),b.class_name);

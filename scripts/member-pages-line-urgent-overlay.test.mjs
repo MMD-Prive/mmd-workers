@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { overlayLineUrgent } from './member-pages-line-urgent-overlay.mjs';
-import { BASE_VERSION, buildCandidate, main } from './member-pages-line-urgent-release.mjs';
+import { readFileSync } from 'node:fs';
 
 // The live module is not in this public repository; these lines have the same shape as the places it edits.
-// The release itself also pins the digests of the live module and of the reviewed result.
+// The fixtures are local and cannot release a Worker.
 const card = n => `
 async function renewalSessionId${n}(env, lineUserId, packageCode, expiry) {
   return \`liff-renewal:\${lineUserId}:\${packageCode}:\${expiry}\${scheduledPromotions.orderPriceKey("renewal", packageCode)}\`;
@@ -72,8 +72,21 @@ test('stops on a second run, a missing place, one place too many or a missing fu
   assert.throws(() => overlayLineUrgent(LIVE.replace('function privateRenewalTiming(', 'function other(')), /missing function/);
 });
 
-test('the release accepts only the reviewed live module and version', async () => {
-  assert.throws(() => buildCandidate(Buffer.from(LIVE)), /active module changed/);
-  await assert.rejects(main([]));
-  await assert.rejects(main(['--execute-approved'], { EXPECTED_VERSION: BASE_VERSION }));
+test('uses the exact current spend rules and leaves private signup labels alone', () => {
+  const code = readFileSync(new URL('../member-pages-worker/live-baseline/member-pages-worker.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const start = code.indexOf('// 365-day spend rule for renewals.');
+  const rules = code.slice(start, code.indexOf('function canonicalLineId2(', start));
+  const out = overlayLineUrgent(LIVE);
+  assert.ok(rules.length > 0);
+  assert.equal(out.split(rules).length, 2);
+  assert.ok(out.includes('signupPremium: "from 2,999 baht", signupStandard: "from 1,199 baht"'));
+  assert.doesNotMatch(out, /withCareBackQuote|guardOnePlusOne|membershipMinSpend/);
+});
+
+test('LINE can resume an earlier signup without changing the current order price key', () => {
+  const out = overlayLineUrgent(LIVE);
+  assert.ok(out.includes('memberRecordId = "", priceKey = scheduledPromotions.orderPriceKey("signup", packageCode)'));
+  assert.ok(out.includes('return priceKey + (memberRecordId ? 1 : 0)'));
+  assert.ok(out.includes('await purchaseSessionId2(env, session.lineUserId, packageItem.package_code, "", "")'));
+  assert.throws(() => overlayLineUrgent(LIVE.replace('const previousSessionId', 'const replaced')), /signup: earlier order/);
 });

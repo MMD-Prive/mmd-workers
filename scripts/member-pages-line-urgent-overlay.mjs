@@ -1,29 +1,29 @@
-// The urgent LINE work (365-day renewal spend rule, Public renewal, CARE BACK quotes, owner prices)
-// as an overlay on the deployed member-pages-worker module. That module is not built from main and
-// holds the renewal card twice, so both copies get the same rules here.
-// With LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT and LIFF_PUBLIC_RENEWAL_ENABLED unset, prices stay as they are today.
-// Pure: importing it never contacts production.
+// Offline LINE preparation only. Use the current renewal rules verbatim.
+// No release entrypoint or changes to the reviewed Signup22 module.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BASELINE, promotionsHelper, spend, price } from "./member-pages-promotions-patch.mjs";
-import { publicRenewalHelper } from "./member-pages-public-renewal-patch.mjs";
+import { BASELINE } from "./member-pages-promotions-patch.mjs";
 
-// The spend rule is taken from the tested copy in this repository.
 const baseline = readFileSync(new URL("../" + BASELINE, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const from = baseline.indexOf("// 365-day spend rule for renewals."), to = baseline.indexOf("function canonicalLineId2(", from);
 assert.ok(from > 0 && to > from, "renewal spend rule missing");
 const SPEND_RULE = baseline.slice(from, to);
-for (const text of [spend("standard", 10000), spend("premium", 20000)]) assert.ok(SPEND_RULE.includes(text), "spend rule must read the owner's limits");
+
+function block(name) {
+  const begin = "// " + name + ": begin ", end = "// " + name + ": end\n";
+  const start = baseline.indexOf(begin), stop = baseline.indexOf(end, start);
+  assert.ok(start >= 0 && stop > start && baseline.lastIndexOf(begin) === start && baseline.lastIndexOf(end) === stop, "ambiguous " + name);
+  return baseline.slice(start, stop + end.length);
+}
+const promotions = block("scheduled promotions"), publicRenewal = block("public renewal");
+const price = (audience, code, field, thb) => `get ${field}() { return scheduledPromotions.membershipPrice("${audience}", "${code}", ${thb}); }`;
 
 const HELPER = /\/\/ scheduled promotions: begin [^\n]*\n[\s\S]*?\n\/\/ scheduled promotions: end\n/g;
 const NEEDS = ["privateRenewalPriceEligible", "privateRenewalTiming", "readMemberHistoryPreload", "readEntitlementSnapshot"];
 const EDITS = [
-  ["owner prices", 1, HELPER, () => promotionsHelper() + SPEND_RULE + publicRenewalHelper()],
+  ["owner prices", 1, HELPER, () => promotions + SPEND_RULE + publicRenewal],
   ["Elite price", 3, /(label:\s*"Elite",\s*)amount_thb:\s*4990\b/g, (_, head) => head + price("signup", "elite", "amount_thb", 4990)],
   ["Red Card price", 3, /(label:\s*"Red Card",\s*)amount_thb:\s*11499\b/g, (_, head) => head + price("signup", "red_card", "amount_thb", 11499)],
-  ["signup price text", 2, /signup(Premium|Standard): "([^"\n]*?)(2,999|1,199)([^"\n]*)"/g, (_, name, before, amount, after) =>
-    `get signup${name}() { return "${before}" + scheduledPromotions.membershipPrice("signup", "${name.toLowerCase()}", ${amount.replace(",", "")}).toLocaleString("en-US") + "${after}"; }`],
-
   // Renewal card, both copies.
   ["card: order name", 2, /(async function renewalSessionId\d*\(env, lineUserId, packageCode, expiry)\) \{/g, (_, head) => head + ", signupTerms = false, publicAmount = 0) {"],
   ["card: order key", 2, /`liff-renewal:\$\{lineUserId\}:\$\{packageCode\}:\$\{expiry\}\$\{scheduledPromotions\.orderPriceKey\("renewal", packageCode\)\}`/g,

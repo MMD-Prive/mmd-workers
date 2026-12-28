@@ -87,3 +87,7 @@ test('attempt budget, expiry and binding are enforced',async()=>{
     assert.equal(f.writes.length,0);
   }
 });
+
+
+import {legacyRecoveryScenarios, runLegacyRecoveryFixture} from '../../isolated-qa-staging-worker/qa/kenji-membership/legacy-recovery-fixture.mjs';
+for (const scenario of legacyRecoveryScenarios) test('isolated legacy recovery from first request: '+scenario,()=>runLegacyRecoveryFixture(scenario));

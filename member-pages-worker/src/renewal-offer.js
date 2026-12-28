@@ -1,4 +1,4 @@
-import { membershipMinSpend, membershipPrice } from "./membership-promotions-client.js";
+import { membershipPrice } from "./membership-promotions-client.js";
 import { currentPrivateMembershipPromotion, privateRenewalBaseYears, privateRenewalTiming, privateRenewalPriceEligible } from "../../shared/membership-promotion-policy.mjs";
 import { readCurrentPromotions } from "./membership-promotions-client.js";
 import { readMemberHistoryPreload } from "./member-history-preload.js";
@@ -28,8 +28,8 @@ export function canonicalRenewalPackageFromTier(value) {
 // Owner approved 2026-12-17: the renewal price needs this much verified service
 // spend (not membership fees) in the last 365 days. Below it, signup terms apply.
 export const PRIVATE_RENEWAL_POLICY = Object.freeze({
-  standard: Object.freeze({ get min_spend_thb() { return membershipMinSpend("standard", 10000); }, get signup_amount_thb() { return membershipPrice("signup", "standard", 1199); }, signup_years: 1 }),
-  premium: Object.freeze({ get min_spend_thb() { return membershipMinSpend("premium", 20000); }, get signup_amount_thb() { return membershipPrice("signup", "premium", 2999); }, signup_years: 2 }),
+  standard: Object.freeze({ min_spend_thb: 10000, get signup_amount_thb() { return membershipPrice("signup", "standard", 1199); }, signup_years: 1 }),
+  premium: Object.freeze({ min_spend_thb: 20000, get signup_amount_thb() { return membershipPrice("signup", "premium", 2999); }, signup_years: 2 }),
 });
 
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -49,11 +49,8 @@ export function evaluateRenewalSpend(packageCode, preload, { memberId = "" } = {
   if (typeof spend !== "number" || !Number.isFinite(spend) || spend < 0
     || projection.history_backfill_status === "blocked") return unverified;
   if (spend >= rule.min_spend_thb) return { eligibility: "eligible", service_spend_365_thb: spend };
-  const completed = count(projection.completed_service_count);
-  // To be confirmed by the owner: a fully checked history with no services is proven
-  // zero spend, so it is below the threshold and pays the signup price.
   const complete = projection.history_backfill_status === "reconciled"
-    && completed !== null && (completed > 0 || spend === 0)
+    && count(projection.completed_service_count) > 0
     && ["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
       "amount_anomaly_count", "missing_or_unverified_amount_count"].every(key => count(projection[key]) === 0);
   return complete ? { eligibility: "below_threshold", service_spend_365_thb: spend } : unverified;
@@ -89,7 +86,7 @@ export async function resolveCanonicalRenewalOffer(env = {}, session = {}, now =
   const timing = privateRenewalTiming(session?.member_profile?.membership_expires_at, now);
   if (!timing?.expiry_known) return {status:"review_required",reason:"canonical_expiry_required"};
   // Owner decision 2026-10-27: active advance / expired within 90 days only.
-  if (!privateRenewalPriceEligible(timing)) return {status:"review_required",classification:"new_signup",reason:"renewal_expired_over_90_days_review_required"};
+  if (!privateRenewalPriceEligible(timing)) return {status:"review_required",reason:"renewal_expired_over_90_days_review_required"};
   const term = {membership_years:PACKAGE_POLICY[packageCode].years, membership_start_at:timing.start_at};
 
   const lineUserId = canonicalLineId(session?.line_user_id);
