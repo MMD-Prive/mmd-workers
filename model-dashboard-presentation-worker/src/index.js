@@ -823,10 +823,20 @@ function modelLineBriefsPageResponse(request) {
 
 export function shouldResumeSelectedJobAfterBootstrap(request) {
   const url = new URL(request.url);
-  return normalizePath(url.pathname) === UI_PREFIX
-    && hasLiffPrimaryBootstrapCookie(request)
+  if (normalizePath(url.pathname) !== UI_PREFIX || isPwaLaunchRequest(request)) return false;
+
+  // An explicit selected-job entry must not be swallowed by the dashboard
+  // merely because the LINE WebView already has a model session. The selected
+  // job bootstrap still verifies the current LINE identity and exact Session
+  // with the existing backend; this is navigation only.
+  const explicitJob = Boolean(safeModelConfirmationReturnTo(request)
+    || normalizeSelectedSessionId(boundedParam(url, "session_id")));
+  if (explicitJob && hasModelSessionCookie(request)) return true;
+
+  // Keep ordinary authenticated Home navigation unchanged. Only the original
+  // unauthenticated OAuth reload can resume a remembered (short-lived) intent.
+  return hasLiffPrimaryBootstrapCookie(request)
     && !hasModelSessionCookie(request)
-    && !isPwaLaunchRequest(request)
     && Boolean(selectedJobReturnTo(request) || selectedJobSessionId(request));
 }
 
