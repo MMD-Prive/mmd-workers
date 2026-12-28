@@ -1,3 +1,5 @@
+import { archiveQaContext } from "../../shared/airtable-archive-qa.mjs";
+import { historyArchiveRequested } from "../../shared/kenji-history-archive.mjs";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 
 const LINE_OFC_SYNC_RUNS_TABLE_DEFAULT = "tbl2yGlf8XyswZ0Yw";
@@ -98,6 +100,11 @@ function airtableCredentials(env = {}) {
   };
 }
 
+function metricFetch(env, url, init) {
+  if (!historyArchiveRequested(env)) return fetch(url, init);
+  if (!archiveQaContext(env)) throw new Error("archive_qa_isolation_required");
+  return env.AIRTABLE_HTTP.fetch(new Request(url, init));
+}
 async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
   const { token, baseId } = airtableCredentials(env);
   const canonicalTableId = clean(tableId, 120);
@@ -107,6 +114,7 @@ async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
 
   const records = [];
   let offset = "";
+  const seenOffsets = new Set(), seenRecords = new Set();
   for (let page = 0; page < AIRTABLE_METRIC_MAX_PAGES; page += 1) {
     const url = new URL(`${AIRTABLE_API}/${baseId}/${canonicalTableId}`);
     url.searchParams.set("pageSize", "100");
@@ -118,7 +126,7 @@ async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
     let readError = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        response = await fetch(url.toString(), {
+        response = await metricFetch(env, url.toString(), {
           method: "GET",
           headers: { authorization: `Bearer ${token}`, accept: "application/json" },
           signal: AbortSignal.timeout(8000),
@@ -143,9 +151,16 @@ async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
       return { ok: false, records: [], reason: `airtable_metric_http_${response.status}` };
     }
 
-    if (Array.isArray(payload?.records)) records.push(...payload.records);
+    if (!Array.isArray(payload?.records)) return { ok: false, records: [], reason: "airtable_metric_page_invalid" };
+    for (const row of payload.records) {
+      if (row?.id && seenRecords.has(row.id)) return { ok: false, records: [], reason: "airtable_metric_duplicate_record" };
+      if (row?.id) seenRecords.add(row.id);
+      records.push(row);
+    }
     offset = clean(payload?.offset, 300);
     if (!offset) return { ok: true, records, reason: "" };
+    if (seenOffsets.has(offset)) return {ok:false,records:[],reason:"airtable_metric_offset_repeated"};
+    seenOffsets.add(offset);
   }
 
   return { ok: false, records: [], reason: "airtable_metric_page_limit_exceeded" };
@@ -166,7 +181,7 @@ async function readLatestLineAudienceSnapshot(env = {}) {
 
   let response;
   try {
-    response = await fetch(url.toString(), {
+    response = await metricFetch(env, url.toString(), {
       method: "GET",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       signal: AbortSignal.timeout(8000),
@@ -236,7 +251,7 @@ async function readKnownLineContacts(env = {}) {
   };
 }
 
-async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
+export async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
   const tableId = clean(env.AIRTABLE_TABLE_AI_MESSAGE_EVENTS_ID || env.AIRTABLE_TABLE_AI_MESSAGE_EVENTS || AI_MESSAGE_EVENTS_TABLE_DEFAULT, 120);
   const read = await readAirtableMetricRecords(env, tableId, Object.values(AI_MESSAGE_FIELDS));
   if (!read.ok) return { available: false, state: "waiting", reason: read.reason };
