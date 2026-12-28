@@ -39,8 +39,8 @@ export async function writeReconciliationAudit(env = {}, input = {}) {
   // Never move failures, manual/operator actions, or access changes off the
   // existing audit ledger. The scheduled no-op retains its full bounded
   // evidence in private R2 with byte-for-byte verification.
-  if (archive && input.actor === "lifecycle_cron" && result === "success" &&
-      reason === "resolver_authoritative" && !errorCode &&
+  if (archive && input.actor === "lifecycle_cron" && result === "success" && !input.review_required &&
+      (reason === "resolver_authoritative" || isGuardedCronNoop(input, reason, observations, applied)) && !errorCode &&
       canonicalIdentityRef(input) !== "unknown" && isSuccessfulNoop(plan, applied)) {
     try {
       const archiveKey = await verifiedArchivePut(archive,
@@ -78,6 +78,21 @@ export function buildReconciliationAuditPreview(input = {}) {
     snapshot: snapshotSubset(input.snapshot),
     target: targetSummary(plan, applied, observations),
   };
+}
+
+// Guarded lifecycle returns "reconciled" for retain-only runs. Its internal
+// manual endpoint also labels the actor lifecycle_cron, so require the
+// scheduler's exact source format and evidence of a successful inspection.
+function isGuardedCronNoop(input, reason, observations, applied) {
+  if (reason !== "reconciled" || input.snapshot?.source_status !== "verified" ||
+      !/^lifecycle:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.source_ref || "") ||
+      !input.applied || Array.isArray(applied) || typeof input.applied !== "object" ||
+      Object.keys(applied).length) return false;
+  const checks = Object.entries(observations);
+  return checks.length > 0 && checks.every(([key, check]) =>
+    (key === "drive" || key === "telegram") && check?.ok === true &&
+    !check.error && !check.payload?.error &&
+    Array.isArray(check.payload?.[key === "drive" ? "drive_layers" : "telegram_rooms"]));
 }
 
 function isSuccessfulNoop(plan, applied) {
