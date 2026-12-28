@@ -40,9 +40,17 @@ test('simulated matching digest only verifies LINE and renders a read-only fixtu
   assert.equal(result.status,200);
   assert.equal(line.mock.callCount(),1);
   assert.equal(line.mock.calls[0].arguments[0],'https://api.line.me/oauth2/v2.1/verify');
+  assert.equal(line.mock.calls[0].arguments[1].redirect,'manual');
   const html=await result.text();
   assert.match(html,/PER-1228-01/);assert.match(html,/Per — TEST ONLY/);
   assert.doesNotMatch(html,/<button|<form|<script|<a |photos|offline/i);
+});
+test('never follow a redirect from LINE verification',async t=>{
+  clock(t);
+  const verify=t.mock.method(globalThis,'fetch',async()=>Response.redirect('https://example.invalid/',307));
+  assert.equal((await send(post())).status,403);
+  assert.equal(verify.mock.callCount(),1);
+  assert.equal(verify.mock.calls[0].arguments[1].redirect,'manual');
 });
 test('reject cross-origin, extra parameters and expired link before verification',async t=>{
   clock(t);

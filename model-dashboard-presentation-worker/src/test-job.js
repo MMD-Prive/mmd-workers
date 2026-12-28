@@ -28,7 +28,8 @@ export async function testJob(request, liffId) {
     if (form.size !== 1 || !token || token.length > 8192) return deny();
     const client = liffId.split("-")[0];
     const verified = await fetch("https://api.line.me/oauth2/v2.1/verify", {
-      method:"POST", redirect:"error", signal:AbortSignal.timeout(8000),
+      // Workers 2026-01-01 rejects "error". Never forward the token on redirects.
+      method:"POST", redirect:"manual", signal:AbortSignal.timeout(8000),
       body:new URLSearchParams({client_id:client,id_token:token}),
     });
     if (!verified.ok) return deny();
