@@ -129,3 +129,113 @@ test("live AI reply wins archive Inbox overlap and archive DONE without delivery
     assert.doesNotMatch(JSON.stringify(h),/STALE ANSWER|DRAFT ANSWER/);
   }
 });
+
+import { KENJI_HISTORY_ARCHIVE_MANIFEST_SCHEMA } from "../kenji-history-archive.mjs";
+import { backupKenjiOriginalsQa, recoverKenjiOriginalsQa, kenjiHistoryRetentionGate } from "../airtable-archive-qa.mjs";
+import { redeliveryOutcomeFromAiEvent } from "../../member-dashboard-chat-worker/src/kenji-line-redelivery-policy.mjs";
+import { readCustomerActivity30d } from "../../admin-worker/src/audience-brief-live.js";
+const hashHex = async raw => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,"0")).join("");
+async function seedShards(f, data, size=200) {
+  const root=await historyArchiveKey(USER), parts=[], keys=[];
+  for(let i=0;i<Math.max(data.inbox.length,data.ai.length);i+=size) {
+    const part={...data,inbox:data.inbox.slice(i,i+size),ai:data.ai.slice(i,i+size)};
+    const raw=JSON.stringify(part), sha256=await hashHex(raw);
+    const receipt={sha256,bytes:new TextEncoder().encode(raw).length,inbox_count:part.inbox.length,ai_count:part.ai.length};
+    parts.push(receipt);
+    keys.push(await verifiedArchivePut(archiveQaContext(f.env),root.slice(0,-5)+"/parts/"+sha256+".json",part));
+  }
+  const manifest={schema:KENJI_HISTORY_ARCHIVE_MANIFEST_SCHEMA,base_id:BASE,line_user_id:USER,parts};
+  const key=await f.seed(manifest);return {key,keys,manifest};
+}
+test("manifest shards restore 401 Inbox + 401 AI, including search past original 200-row cap",async()=>{
+  const f=setup();const a=archive();a.inbox=Array.from({length:401},(_,i)=>inbox(1000+i,"shard-"+i,"2026-09-22T10:00:00Z","ARCHIVED INDEX "+i));
+  a.ai=Array.from({length:401},(_,i)=>ai(2000+i,"shard-"+i,"2026-09-22T10:01:00Z","ARCHIVED ANSWER "+i));
+  await seedShards(f,a);const r=await readKenjiHistoryArchive(f.env,USER);
+  assert.equal(r.status,"ready");assert.equal(r.shards,3);assert.equal(r.inbox.length,401);assert.equal(r.ai.length,401);
+  const admin=await (await readAdmin(f.env,"line_user_id="+USER+"&q="+encodeURIComponent("ARCHIVED INDEX 400"))).json();
+  assert.equal(admin.count,1);assert.equal(admin.turns[0].content,"ARCHIVED INDEX 400");
+  const line=await readLine(f.env);assert.equal(line.coverage.archive_inbox_rows,401);assert.equal(line.coverage.archive_ai_rows,401);
+});
+test("shard missing, checksum mismatch, duplicate archived IDs, excess pages fail without partial history",async()=>{
+  const a=archive();a.inbox=[inbox(1,"shard-1","2026-09-22T10:00:00Z","one"),inbox(2,"shard-2","2026-09-22T10:00:00Z","two")];a.ai=[];
+  for(const kind of ["missing","digest","duplicate","oversize"]) {
+    const f=setup();let x={...a,inbox:[...a.inbox]};
+    if(kind==="duplicate")x.inbox[1]={...x.inbox[1],id:x.inbox[0].id};
+    const r=await seedShards(f,x,1);
+    if(kind==="missing")f.objects.delete(r.keys[1]);
+    if(kind==="digest")f.objects.set(r.keys[1],f.objects.get(r.keys[1]).replace("two","xxx"));
+    if(kind==="oversize"){r.manifest.parts=Array(9).fill(r.manifest.parts[0]);await f.seed(r.manifest);}
+    const read=await readKenjiHistoryArchive(f.env,USER);
+    assert.equal(read.status,"invalid");assert.deepEqual(read.inbox,[]);
+  }
+});
+test("Matrix resolves exact archived last event, live wins, invalid ownership never returns event",async()=>{
+  const hash=await hashHex("line_ofc:"+USER);
+  for(const scenario of ["archive","live","wrong-owner","missing","matrix-mismatch"]){
+    const f=setup();if(scenario!=="missing")await f.seed();
+    const original=f.env.AIRTABLE_HTTP.fetch.bind(f.env.AIRTABLE_HTTP);
+    f.env.AIRTABLE_HTTP.fetch=async req=>{
+      const url=new URL(req.url);
+      if(url.pathname.endsWith("tblS6iRgPjYLBqZJh"))return Response.json({records:[{id:"rec00000000000091",fields:{Client:[CLIENT],conversation_id_hash:scenario==="matrix-mismatch"?"wrong":hash,last_event_id:"kai_line_msg-old",topic:"synthetic current matrix",live_truth_required:true}}]});
+      if(url.pathname.endsWith(AI))return Response.json({records:scenario==="live"||scenario==="wrong-owner"?[ai(88,"msg-old","2026-12-01T10:00:00Z","CURRENT",true,scenario==="wrong-owner"?OTHER:USER)]:[]});
+      return original(req);
+    };
+    const response=await handleKenjiControlRequest(new Request("https://qa.invalid/v1/admin/kenji/control/conversations?view=matrix&line_user_id="+USER),f.env);
+    const result=await response.json();
+    if(scenario==="matrix-mismatch"){assert.equal(response.status,400);continue;}
+    assert.equal(response.status,200);assert.equal(result.matrix.topic,"synthetic current matrix");
+    assert.equal(result.last_event_source,{archive:"archive",live:"live","wrong-owner":"identity_mismatch",missing:"missing"}[scenario]);
+    assert.equal(Boolean(result.last_event),["archive","live"].includes(scenario));
+    if(result.last_event)assert.equal(result.last_event.event_id,"kai_line_msg-old");
+    assert.equal(result.live_truth_wins,true);assert.doesNotMatch(JSON.stringify(result),/CURRENT|ตกลงเสาร์|U0000000000000000000000000000000/);
+  }
+});
+test("replaying sent/handoff event does not permit retry; deleting receipt would make event unseen",()=>{
+  const sent=ai(99,"redelivery","2026-11-01T00:00:00Z","sent");
+  assert.equal(redeliveryOutcomeFromAiEvent(sent).retry_allowed,false);
+  assert.equal(redeliveryOutcomeFromAiEvent({id:sent.id,fields:{...sent.fields,final_status:"escalated",handoff_required:true,payload_json:"{}"}}).retry_allowed,false);
+  assert.equal(redeliveryOutcomeFromAiEvent({id:sent.id,fields:{...sent.fields,final_status:"failed",payload_json:"{}"}}).retry_allowed,true);
+  assert.equal(redeliveryOutcomeFromAiEvent(null).retry_allowed,true);
+  assert.equal(kenjiHistoryRetentionGate(AI,sent).delete_allowed,false);
+  assert.match(kenjiHistoryRetentionGate(AI,sent).reasons.join(),/dedup_redelivery/);
+  assert.equal(kenjiHistoryRetentionGate(INBOX,sent).delete_allowed,false);
+  assert.equal(kenjiHistoryRetentionGate("tblS6iRgPjYLBqZJh",sent).delete_allowed,false);
+});
+test("actual 30-day audience reader is unchanged after removing simulated old rows, boundary and contact dedupe correct",async()=>{
+  const f=setup();const now=Date.parse("2026-12-28T00:00:00Z");
+  const stamp="fldwQ7bkMtguRxqz7", who="fldll0EoyTHt0jHHP";
+  const row=(n,at,user=USER)=>({id:"rec"+String(n).padStart(14,"0"),fields:{[stamp]:at,[who]:user}});
+  const boundary=row(1,"2026-11-28T00:00:00Z"), recent=row(2,"2026-12-27T00:00:00Z"), other=row(3,"2026-12-28T00:00:00Z",OTHER), old=row(4,"2026-11-27T23:59:59Z"), future=row(5,"2026-12-28T00:06:00Z");
+  const fallback={id:"rec00000000000006",createdTime:"2026-12-25T00:00:00Z",fields:{[who]:OTHER}};
+  let active=[boundary,recent,other,old,future,fallback], fetchCount=0;
+  f.env.AIRTABLE_HTTP.fetch=async req=>{fetchCount++;const u=new URL(req.url);assert.equal(u.pathname,"/v0/"+BASE+"/"+AI);assert.equal(u.searchParams.get("returnFieldsByFieldId"),"true");
+    const offset=u.searchParams.get("offset");return Response.json(offset?{records:active.slice(3)}:{records:active.slice(0,3),offset:"page2"});};
+  const before=await readCustomerActivity30d(f.env,now);
+  active=active.filter(x=>x!==old);
+  const after=await readCustomerActivity30d(f.env,now);
+  assert.equal(before.events_30d,4);assert.equal(before.unique_contacts_30d,2);assert.deepEqual(after,before);assert.equal(fetchCount,4);
+  assert.match(kenjiHistoryRetentionGate(AI,{fields:{created_at:"2026-11-28T00:00:00Z"}},now).reasons.join(),/retain_30d/);
+  assert.match(kenjiHistoryRetentionGate(AI,{fields:{created_at:"invalid"}},now).reasons.join(),/unknown_timestamp/);
+});
+test("report pagination malformed/repeated/duplicate returns unavailable instead of false totals",async()=>{
+  for(const reason of ["airtable_metric_page_invalid","airtable_metric_offset_repeated","airtable_metric_duplicate_record"]){
+    const f=setup();let n=0;f.env.AIRTABLE_HTTP.fetch=async()=>{n++;return Response.json(reason==="airtable_metric_page_invalid"?{}:reason==="airtable_metric_offset_repeated"?{records:[],offset:"same"}:{records:[{id:"rec00000000000001",fields:{}}],offset:n===1?"next":null});};
+    const result=await readCustomerActivity30d(f.env,Date.now());assert.equal(result.available,false);assert.equal(result.reason,reason);
+  }
+});
+test("full original field-ID snapshots recover 401 raw rows byte-exact; no Airtable writes or false ID restoration",async()=>{
+  const f=setup();const fields=[{id:"fld00000000000001",name:"Text",type:"singleLineText"},{id:"fld00000000000002",name:"Links",type:"multipleRecordLinks",options:{linkedTableId:"tblVv58TCbwh5j1fS"}},{id:"fld00000000000003",name:"Attachment",type:"multipleAttachments"},{id:"fld00000000000004",name:"Flag",type:"checkbox"},{id:"fld00000000000005",name:"Points",type:"number"}];
+  const records=Array.from({length:401},(_,i)=>({id:"rec"+String(10000+i).padStart(14,"0"),createdTime:"2026-09-22T10:00:00.000Z",cellValuesByFieldId:{fld00000000000001:"ต้นฉบับ "+i,fld00000000000002:[CLIENT],fld00000000000003:i===0?[{id:"att00000000000001",filename:"synthetic.txt",url:"https://example.invalid/fixture"}]:[],fld00000000000004:false,fld00000000000005:0}}));
+  const restored=[];let attachment=false;
+  for(let i=0;i<records.length;i+=200){const receipt=await backupKenjiOriginalsQa(f.env,AI,fields,records.slice(i,i+200));
+    const result=await recoverKenjiOriginalsQa(f.env,receipt);
+    assert.deepEqual(result.snapshot.fields,fields);assert.equal(result.airtable_write_permitted,false);assert.equal(result.recreate_requires_new_record_ids,true);assert.equal(result.restore_references_requires_verified_remap,true);
+    attachment ||= result.attachment_binary_backup_required;restored.push(...result.snapshot.records);
+  }
+  assert.deepEqual(restored,records);assert.equal(attachment,true);assert.equal(f.requests.length,0);
+  const receipt=await backupKenjiOriginalsQa(f.env,AI,fields,records.slice(0,1));
+  f.objects.set("qa/"+BASE+"/"+receipt.key,f.objects.get("qa/"+BASE+"/"+receipt.key).replace("ต้นฉบับ","เสียหาย"));
+  await assert.rejects(recoverKenjiOriginalsQa(f.env,receipt),/archive_object_missing_or_changed/);
+  f.env.AIRTABLE_BASE_ID=f.env.MMD_AIRTABLE_ARCHIVE_QA_BASE_ID="appsV1ILPRfIjkaYg";
+  await assert.rejects(backupKenjiOriginalsQa(f.env,AI,fields,records.slice(0,1)),/archive_qa_isolation_required/);
+});
