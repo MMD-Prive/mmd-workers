@@ -40,7 +40,7 @@ function configuredEnv() {
 test("router health is configured after active direct senders are fully migrated", async () => {
   const result = await buildTelegramRouterHealth(configuredEnv());
   assert.equal(result.schema, HYPE_TELEGRAM_ROUTER_HEALTH_SCHEMA);
-  assert.equal(result.registry_version, "2026-10-01.1");
+  assert.equal(result.registry_version, "2026-09-21.2");
   assert.equal(result.status, "configured");
   assert.equal(result.ok, true);
   assert.equal(result.counts.unavailable, 0);

@@ -1,7 +1,7 @@
 import { TG_THREADS } from "../lib/telegram.js";
 
 export const HYPE_TELEGRAM_ROUTER_HEALTH_SCHEMA = "mmd.hype_telegram_router_health.v1";
-export const HYPE_TELEGRAM_ROUTER_REGISTRY_VERSION = "2026-10-01.1";
+export const HYPE_TELEGRAM_ROUTER_REGISTRY_VERSION = "2026-09-21.2";
 
 const CANONICAL_WEBHOOK_URL = "https://mmdbkk.com/telegram/webhook";
 
