@@ -30,7 +30,7 @@ export async function archiveReadJson(context, key) {
 // keep the raw field-ID values, record IDs, createdTime and schema verbatim.
 // This is a dry run only. Airtable creates new record IDs; linked records and
 // attachment binaries require separate verified restoration before any purge.
-const KENJI_ORIGINAL_TABLES = new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh"]);
+const KENJI_ORIGINAL_TABLES = new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh","tblBKz15qVNQPhbAf"]);
 const ORIGINAL_SCHEMA = "mmd.kenji_original_archive.v1";
 const ORIGINAL_MAX_BYTES = 2_000_000;
 async function digestBytes(bytes) {
