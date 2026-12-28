@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LINE_OFC_FOLLOWER_SYNC_INTERNALS as I } from "../src/line-ofc-follower-sync.mjs";
+import { LINE_OFC_FOLLOWER_SYNC_INTERNALS as I, syncLineOfcFollowers } from "../src/line-ofc-follower-sync.mjs";
 
 test("new LINE OFC follower creates identity-only Client fields", () => {
   const uid = "U1234567890abcdef1234567890abcdef";
@@ -91,4 +91,28 @@ test("unsupported follower API persists a skipped count-only receipt", () => {
   assert.equal(fields[I.RECEIPT_FIELDS.supported], false);
   assert.equal(fields[I.RECEIPT_FIELDS.followersReturned], 0);
   assert.equal(fields[I.RECEIPT_FIELDS.reason], "followers_endpoint_requires_verified_or_premium_oa");
+});
+
+test("QA caches confirmed unsupported follower API after successful receipt; force probe bypasses", async () => {
+  const objects = new Map(); let lineCalls = 0, airtableCalls = 0;
+  const env = { LINE_CHANNEL_ACCESS_TOKEN: "synthetic-token", AIRTABLE_API_KEY: "synthetic-key",
+    AIRTABLE_BASE_ID: "app00000000000000", MMD_AIRTABLE_ARCHIVE_MODE: "qa",
+    MMD_AIRTABLE_ARCHIVE_QA_BASE_ID: "app00000000000000",
+    MMD_AIRTABLE_ARCHIVE: { async put(k, v) { objects.set(k, v); },
+      async get(k) { return objects.has(k) ? { async text() { return objects.get(k); } } : null; } } };
+  const prev = globalThis.fetch;
+  globalThis.fetch = async url => {
+    if (String(url).includes("api.line.me")) { lineCalls++; return Response.json({}, { status: 403 }); }
+    airtableCalls++; return Response.json({ records: [{ id: "rec00000000000000" }] });
+  };
+  try {
+    assert.equal((await syncLineOfcFollowers(env)).receipt_written, true);
+    assert.equal((await syncLineOfcFollowers(env)).cached_unsupported, true);
+    assert.equal(lineCalls, 1); assert.equal(airtableCalls, 1);
+    assert.equal((await syncLineOfcFollowers(env, { force_probe: true })).receipt_written, true);
+    assert.equal(lineCalls, 2); assert.equal(airtableCalls, 2);
+    const prod = { ...env, AIRTABLE_BASE_ID: "appsV1ILPRfIjkaYg", MMD_AIRTABLE_ARCHIVE_QA_BASE_ID: "appsV1ILPRfIjkaYg" };
+    assert.equal((await syncLineOfcFollowers(prod)).receipt_written, true);
+    assert.equal(lineCalls, 3); assert.equal(airtableCalls, 3);
+  } finally { globalThis.fetch = prev; }
 });
