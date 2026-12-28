@@ -157,6 +157,15 @@ test("QA never archives actual grants, revokes, failures, or manual actions", as
 test("misconfigured QA mode cannot archive production base", async () => {
   const bucket = qaBucket(); let calls = 0;
   const env = qaAuditEnv(bucket, () => calls++, "appsV1ILPRfIjkaYg");
-  await writeReconciliationAudit(env, noopAudit);
-  assert.equal(calls, 1); assert.equal(bucket.objects.size, 0);
+  await assert.rejects(() => writeReconciliationAudit(env, noopAudit), /archive_qa_isolation_required/);
+  assert.equal(calls, 0); assert.equal(bucket.objects.size, 0);
+});
+
+test("deployed Auth fixture ID is accepted only with the fixture service", async () => {
+  const bucket = qaBucket(); let calls = 0;
+  const env = qaAuditEnv(bucket, () => calls++, "app_auth_staging_fixture");
+  const result = await writeReconciliationAudit(env, noopAudit);
+  assert.equal(result.archived, true); assert.equal(calls, 0);
+  assert.match(result.archive_key, /^qa\/app_auth_staging_fixture\//);
+  await assert.rejects(() => writeReconciliationAudit({ ...env, AIRTABLE_HTTP: undefined }, noopAudit), /archive_qa_isolation_required/);
 });
