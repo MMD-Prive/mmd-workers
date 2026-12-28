@@ -1,3 +1,5 @@
+import { archiveQaContext, verifiedArchivePut } from "../../shared/airtable-archive-qa.mjs";
+
 const ACCESS_LOG_TABLE = "System — Access Log";
 const MAX_JSON_LENGTH = 12000;
 
@@ -32,6 +34,22 @@ export async function writeReconciliationAudit(env = {}, input = {}) {
     Actor: safeActor(input.actor),
   });
 
+  const archive = archiveQaContext(env);
+  // Never move failures, manual/operator actions, or access changes off the
+  // existing audit ledger. The scheduled no-op retains its full bounded
+  // evidence in private R2 with byte-for-byte verification.
+  if (archive && input.actor === "lifecycle_cron" && result === "success" &&
+      reason === "resolver_authoritative" && !errorCode &&
+      canonicalIdentityRef(input) !== "unknown" && isSuccessfulNoop(plan, applied)) {
+    try {
+      const archiveKey = await verifiedArchivePut(archive,
+        `access-noop/${createdAt.slice(0, 10)}/${eventId}.json`,
+        { schema_version: 1, table: ACCESS_LOG_TABLE, base_id: archive.baseId, fields });
+      return { ok: true, event_id: eventId, record_id: null, result, reason, archived: true, archive_key: archiveKey };
+    } catch (_) {
+      // A failed or unavailable archive must not suppress the existing audit.
+    }
+  }
   const table = String(env.AIRTABLE_TABLE_ACCESS_LOG || ACCESS_LOG_TABLE).trim() || ACCESS_LOG_TABLE;
   const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(String(env.AIRTABLE_BASE_ID).trim())}/${encodeURIComponent(table)}`);
   const request = new Request(url.toString(), {
@@ -59,6 +77,14 @@ export function buildReconciliationAuditPreview(input = {}) {
     snapshot: snapshotSubset(input.snapshot),
     target: targetSummary(plan, applied, observations),
   };
+}
+
+function isSuccessfulNoop(plan, applied) {
+  return ["drive", "telegram"].every(key => {
+    const item = plan?.[key];
+    return Array.isArray(item?.grant) && item.grant.length === 0 &&
+      Array.isArray(item?.revoke) && item.revoke.length === 0;
+  }) && Object.values(applied).every(value => value?.ok === true && !value?.error && !value?.payload?.error);
 }
 
 function observedState(observations = {}) {
