@@ -1,3 +1,4 @@
+import "./kenji-delivery-restore-qa.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { archiveQaContext, verifiedArchivePut } from "../airtable-archive-qa.mjs";
