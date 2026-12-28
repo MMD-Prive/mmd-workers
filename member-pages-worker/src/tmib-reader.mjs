@@ -44,12 +44,18 @@ const clean = value => String(value ?? "").normalize("NFC")
 // Comments are public, so contact details and links are refused.
 const contact = /https?:|www\.|\b[\w-]+\.(?:com|net|org|co|me|io|app|th|ly)\b|@\w|\S+@\S+|(?:\d[\s.-]?){8,}|(?:line|ไลน์|ไอดี|telegram|whatsapp|ig)\s*(?:id)?\s*[:：=]/i;
 
+// Match LINE handles without punctuation, but not the "line" in "online".
+const lineHandle = /(?:\bline|ไลน์)(?:\s*(?:id|ไอดี))?\s+[a-z0-9._-]+|(?:\bid|ไอดี)\s*(?:line|ไลน์)\s+[a-z0-9._-]+/i;
+function hasContact(value) {
+  const normalized = value.normalize('NFKC').replace(/[๐-๙]/g, d => String(d.charCodeAt(0) - 0x0e50));
+  return contact.test(normalized) || lineHandle.test(normalized);
+}
+
 function readComment(body) {
   if (!body || typeof body !== "object" || Array.isArray(body) || body.consent !== true) return { error: "CONSENT_REQUIRED" };
   const name = clean(body.name).replace(/\n/g, " "), text = clean(body.text);
   if (!name || [...name].length > 32 || !text || [...text].length > 350) return { error: "INVALID_LENGTH" };
-  const digits = value => value.replace(/[๐-๙]/g, d => String(d.charCodeAt(0) - 0x0e50));
-  if (contact.test(digits(name)) || contact.test(digits(text))) return { error: "NO_CONTACT_OR_LINKS" };
+  if (hasContact(name) || hasContact(text)) return { error: "NO_CONTACT_OR_LINKS" };
   return { name, text };
 }
 

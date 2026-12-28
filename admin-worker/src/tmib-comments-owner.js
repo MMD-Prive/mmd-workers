@@ -21,7 +21,7 @@ export async function handleTmibComments(request, env) {
   if (!ORIGINS.has(url.origin) || (request.headers.has('origin') && request.headers.get('origin') !== url.origin)) return empty(403);
   const actor = await readCredentialBoundAdminActor(request, env);
   if (!actor) return isData ? json({ ok: false, error: 'LOGIN_REQUIRED' }, 401) : empty(303, { location: '/internal/admin/login?next=' + encodeURIComponent(TMIB_COMMENTS_PATH) });
-  if (!['owner', 'admin'].includes(actor.role)) return empty(403);
+  if (actor.role !== 'owner') return empty(403);
 
   if (!isData) {
     if (request.method !== 'GET') return empty(405, { allow: 'GET' });

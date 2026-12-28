@@ -59,3 +59,20 @@ test('unknown paths, methods and queries',async()=>{
   for(const p of ['ep00','ep5','ep100','EP05','../x',''])assert.equal((await run(bucket(),{path:'/member/api/liff/tmib/comments/'+p})).status,404);
   assert.equal((await run(bucket(),{method:'POST',body:{}})).status,405);assert.equal((await run(bucket(),{path:galleryPath+'?a=1'})).status,404);
   assert.equal(isTmibReaderPath('/member/api/liff/profile'),false);assert.equal(isTmibReaderPath(EP05),true)});
+
+for (const value of ['LINE ID demo_fixture', 'ไลน์ demo_fixture', 'LineID user.01', 'แอดไลน์ไอดี user-02', 'ID LINE demo', 'ＬＩＮＥ　ＩＤ　demo', 'ทัก LINE\ndemo_01']) {
+  test('rejects LINE contact without colon: ' + value, async () => {
+    for (const field of ['name', 'text']) {
+      const b = bucket();
+      const r = await post(b, {body:{...good, [field]:value}});
+      assert.equal(r.status, 422);
+      assert.equal((await r.json()).error, 'NO_CONTACT_OR_LINKS');
+      assert.equal(b.m.size, 0);
+    }
+  });
+}
+for (const text of ['ดูผ่าน LINE สนุกมาก', 'ชอบไลน์เรื่องนี้', 'Online demo', 'ชอบ LINE!']) {
+  test('ordinary comment: ' + text, async () => {
+    assert.equal((await post(bucket(), {body:{...good, text}})).status, 201);
+  });
+}

@@ -13,7 +13,7 @@ async function send(env,{path='',role='owner',method='GET',body,origin='https://
   return handleTmibComments(new Request(base+path,{method,headers,body:body&&JSON.stringify(body)}),env)}
 const choose=(n,show,extra={})=>({path:'/data',method:'POST',body:{episode:'ep05',id:'i'+n,show,name:'ผู้อ่าน '+n,text:'ข้อความ '+n,...extra}});
 test('exact paths only',()=>{assert.ok(isTmibCommentsRequest(new Request(base+'/')));assert.ok(isTmibCommentsRequest(new Request(base+'/data')));assert.equal(isTmibCommentsRequest(new Request(base+'-x')),false)});
-test('needs an owner or admin sign-in',async()=>{const {env}=setup([row(1)]);
+test('requires owner sign-in',async()=>{const {env}=setup([row(1)]);
   assert.equal((await send(env,{role:null})).status,303);assert.equal((await send(env,{role:null,path:'/data'})).status,401);
   assert.equal((await send(env,{role:'mms_partner',path:'/data'})).status,403);assert.equal((await send(env,{role:null,...choose(1,true)})).status,401)});
 test('page is private and its script parses',async()=>{const {env}=setup([]);const r=await send(env);assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
@@ -26,3 +26,12 @@ test('cannot show wording or a name the owner has not read',async()=>{const {env
 test('other sites and bad input cannot change anything',async()=>{const {env,m}=setup([row(1)]);const before=m.get(key);
   for(const [x,s] of [[{origin:'https://evil.example'},403],[{origin:null},403],[{type:'text/plain'},403],[{body:{episode:'../x',id:'i1',show:true}},400],[{body:{episode:'ep05',id:'i1',show:'yes'}},400],[{body:{episode:'ep05',id:'none',show:true}},404]])assert.equal((await send(env,{...choose(1,true),...x})).status,s);
   assert.equal(m.get(key),before)});
+
+for (const role of ['admin', 'mms_partner']) test(role + ' cannot review, publish or hide comments', async () => {
+  const {env, m} = setup([row(1), row(2, true)]);
+  const before = m.get(key);
+  for (const request of [{}, {path:'/data'}, choose(1,true), choose(2,false)]) {
+    assert.equal((await send(env, {...request, role})).status, 403);
+  }
+  assert.equal(m.get(key), before);
+});
