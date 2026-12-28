@@ -37,3 +37,63 @@ test('preview selects files locally, enforces lane limits and discards previews'
   assert.deepEqual(requests,['/v1/model/media']);
   assert.equal(w.sessionStorage.length,0);
 });
+
+
+test('Public adds video without losing photos or changing Private',async t=>{
+  const {MODEL_MEDIA_UPLOAD_JS}=await import('./src/model-media-upload-presentation.js');
+  const dom=new JSDOM('<main id="screen-photos"></main>',{url:'https://example.invalid/sigil/model/dashboard/photos',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window, requests=[], revoked=[];
+  w.fetch=async url=>{
+    requests.push(url);
+    return Response.json({ok:true,media:[],lanes:[],device_preview:true});
+  };
+  w.XMLHttpRequest=class {constructor(){assert.fail('unexpected upload')}};
+  w.URL.createObjectURL=file=>'blob:'+file.name;
+  w.URL.revokeObjectURL=url=>revoked.push(url);
+  await w.eval(MODEL_MEDIA_UPLOAD_JS.split('\n(() => {')[0]);
+  const panels=[...w.document.querySelectorAll('#mmd-media-upload-v1 > section')];
+  assert.deepEqual(panels.map(p=>p.querySelector('h2').textContent),['Public','Private']);
+  const [pub,priv]=panels;
+  const photos=Array.from({length:8},(_,i)=>new w.File(['img'],i+'.jpg',{type:'image/jpeg'}));
+  const clip=new w.File(['video'],'test.mov',{type:'video/quicktime'});
+  function select(panel,files){
+    const input=panel.querySelector('input');
+    Object.defineProperty(input,'files',{value:files,configurable:true});
+    input.dispatchEvent(new w.Event('change'));
+  }
+  select(priv,photos.slice(0,2));
+  const original=[...priv.querySelectorAll('img')];
+  assert.equal(original.length,2);
+  function verify(){
+    assert.equal(pub.querySelectorAll('img').length,8);
+    assert.equal(pub.querySelectorAll('video[controls]').length,1);
+    assert.match(pub.textContent,/ตัวอย่าง 9 ไฟล์ · 8 รูป · 1 คลิป/);
+    assert.equal(pub.querySelector('video').src,'blob:test.mov');
+    assert.equal(priv.querySelectorAll('img').length,2);
+    original.forEach((el,i)=>assert.equal(priv.querySelectorAll('img')[i],el));
+  }
+  select(pub,photos);
+  select(pub,[clip]);
+  verify();
+  pub.querySelector('button').click();
+  select(pub,[clip]);
+  select(pub,photos);
+  verify();
+  for(const files of [[...photos,clip],[clip,...photos]]){
+    pub.querySelector('button').click();
+    select(pub,files);
+    verify();
+  }
+  select(pub,[...photos,new w.File(['x'],'nine.jpg',{type:'image/jpeg'})]);
+  assert.match(pub.textContent,/สูงสุด 8 รูป/);
+  assert.equal(pub.querySelectorAll('img').length,8);
+  select(pub,[clip,new w.File(['v'],'extra.mp4',{type:'video/mp4'})]);
+  assert.match(pub.textContent,/สูงสุด 1 คลิป/);
+  select(pub,[]);
+  select(pub,[clip]);
+  verify();
+  w.dispatchEvent(new w.Event('pagehide'));
+  assert.equal(w.document.querySelectorAll('img,video').length,0);
+  assert.deepEqual(requests,['/v1/model/media']);
+});
