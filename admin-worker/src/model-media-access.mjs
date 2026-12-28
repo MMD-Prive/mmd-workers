@@ -28,6 +28,19 @@ export async function approvedMediaLanes(env, id, read = fetch) {
   throw new Error("review_lookup_incomplete");
 }
 
+// Read-only device preview for the same verified test subject as PER-1228-01.
+// This must never contribute to approvedMediaLanes or any write authorization.
+export async function perDevicePreview(session, now = Date.now()) {
+  if (now >= Date.parse("2027-01-04T00:00:00+07:00") ||
+      session?.model_record_id !== "rec04gITu6cGugwZK" ||
+      session.line_environment !== "published" ||
+      !/^U[0-9a-f]{32}$/i.test(session.line_user_id)) return false;
+  const bytes = new TextEncoder().encode(session.line_user_id);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("") ===
+    "f2e454da52b7199592aab46fb2e9e3c62b1cadf9957cd7bf8b62c94c62501be7";
+}
+
 export function mediaVisible(fields, lanes, policy) {
   if (policy.self_managed) return lanes.includes("public_model");
   return lanes.includes("private_model") && ["private_gallery", "flash_preview"].includes(fields.media_type);

@@ -1,4 +1,4 @@
-import { approvedMediaLanes, mediaVisible } from "./model-media-access.mjs";
+import { approvedMediaLanes, mediaVisible, perDevicePreview } from "./model-media-access.mjs";
 import { readCanonicalCurrentSession } from "./model-current-session.js";
 import dashboardWorker from "./dashboard-worker.js";
 import { planPrivateUpload, uploadPrivateMedia } from "../../shared/private-media.mjs";
@@ -798,7 +798,11 @@ async function mediaAccess(env, auth, request, lane) {
   try {
     const model = await airtableGetRecord(env, modelsTable(env), id);
     if (!model.ok) throw new Error("model_lookup_failed");
-    const lanes = isActiveModel(model.record.fields || {}, env) ? await approvedMediaLanes(env, id) : [];
+    const active = isActiveModel(model.record.fields || {}, env);
+    const lanes = active ? await approvedMediaLanes(env, id) : [];
+    if (active && !lane && !lanes.length && await perDevicePreview(auth.payload)) {
+      return { lanes: [], devicePreview: true };
+    }
     if (lane && !lanes.includes(lane)) return { denial: json({ ok: false, error: "media_unavailable" }, 403, request, env) };
     return { lanes };
   } catch {
@@ -811,7 +815,9 @@ async function handleMediaList(request, env) {
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
   const access = await mediaAccess(env, auth, request);
   if (access.denial) return access.denial;
-  if (!access.lanes.length) return json({ ok: true, media: [], lanes: [] }, 200, request, env);
+  if (!access.lanes.length) return json({
+    ok: true, media: [], lanes: [], ...(access.devicePreview ? { device_preview: true } : {}),
+  }, 200, request, env);
 
   const result = await listOwnedMedia(env, auth.payload.model_record_id);
   if (!result.ok) return json({ ok: false, error: "media_lookup_unavailable" }, 503, request, env);
