@@ -134,7 +134,7 @@ async function writeReceipt(env, fields) {
       accept: "application/json",
     },
     body: JSON.stringify({ records: [{ fields }], typecast: false }),
-  });
+  }, { fetcher: qaFetcher(env, "AIRTABLE_HTTP") });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`airtable_sync_receipt_${response.status}:${clean(body?.error?.message || body?.error?.type || body, 180)}`);
   return body?.records?.[0]?.id || "";
@@ -158,12 +158,18 @@ async function finalizeResult(env, runId, startedAt, result = {}) {
   }
 }
 
-async function fetchWithRetry(url, init = {}, { attempts = 4, allowed = [] } = {}) {
+function qaFetcher(env, name) {
+  if (env.MMD_AIRTABLE_ARCHIVE_MODE !== "qa") return fetch;
+  if (!archiveQaContext(env) || typeof env[name]?.fetch !== "function") throw new Error("archive_qa_isolation_required");
+  return (url, init) => env[name].fetch(new Request(url, init));
+}
+
+async function fetchWithRetry(url, init = {}, { attempts = 4, allowed = [], fetcher = fetch } = {}) {
   let lastError;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let response;
     try {
-      response = await fetch(url, { ...init, signal: init.signal || AbortSignal.timeout(12000) });
+      response = await fetcher(url, { ...init, signal: init.signal || AbortSignal.timeout(12000) });
     } catch (error) {
       lastError = error;
       if (attempt < attempts) await sleep(Math.min(4000, 250 * 2 ** attempt));
@@ -185,7 +191,7 @@ async function lineGet(env, path, search = {}, allowed = []) {
   const response = await fetchWithRetry(url.toString(), {
     method: "GET",
     headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-  }, { allowed });
+  }, { allowed, fetcher: qaFetcher(env, "LINE_HTTP") });
   const body = await response.json().catch(() => ({}));
   return { response, body };
 }
@@ -257,7 +263,7 @@ async function airtableListClients(env = {}) {
     const response = await fetchWithRetry(url.toString(), {
       method: "GET",
       headers: { authorization: `Bearer ${config.token}`, accept: "application/json" },
-    });
+    }, { fetcher: qaFetcher(env, "AIRTABLE_HTTP") });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`airtable_clients_${response.status}:${clean(body?.error?.message || body?.error?.type || body, 180)}`);
     records.push(...(Array.isArray(body?.records) ? body.records : []));
@@ -279,7 +285,7 @@ async function airtableBatch(env, method, records) {
         accept: "application/json",
       },
       body: JSON.stringify({ records: batch, typecast: false }),
-    });
+    }, { fetcher: qaFetcher(env, "AIRTABLE_HTTP") });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`airtable_clients_write_${response.status}:${clean(body?.error?.message || body?.error?.type || body, 180)}`);
     output.push(...(Array.isArray(body?.records) ? body.records : []));
@@ -331,6 +337,10 @@ function existingClientPatch(record, lineUserId, displayName) {
 export async function syncLineOfcFollowers(env = {}, options = {}) {
   const startedAt = new Date().toISOString();
   const runId = clean(options.run_id || `${SOURCE}_${startedAt}`, 120);
+  const archive = archiveQaContext(env);
+  if (env.MMD_AIRTABLE_ARCHIVE_MODE === "qa" && (!archive || typeof env.LINE_HTTP?.fetch !== "function")) {
+    return { ok: false, skipped: true, reason: "archive_qa_isolation_required", receipt_written: false };
+  }
   if (!lineToken(env)) {
     return finalizeResult(env, runId, startedAt, {
       ok: false,
@@ -343,7 +353,6 @@ export async function syncLineOfcFollowers(env = {}, options = {}) {
   // Keep the first real unsupported receipt each UTC day. Subsequent
   // scheduled retries with the same known limitation do not call LINE or
   // Airtable. Explicit diagnostic probes bypass the cache.
-  const archive = archiveQaContext(env);
   const markerKey = `line-sync/unsupported/${startedAt.slice(0, 10)}.json`;
   if (archive && options.force_probe !== true && options.dry_run !== true) {
     try {
