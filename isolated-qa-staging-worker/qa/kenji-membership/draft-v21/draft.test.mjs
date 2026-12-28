@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {draft,draftLogin} from './per-draft-v21.mjs';
-import {compose} from './compose.mjs';
+import {compose,extendV25Dispatch} from './compose.mjs';
 
 const url='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/kenji/draft-v26';
 const cookie='__Host-mmd-qa=fixture';
@@ -502,4 +502,22 @@ test('a rate is not a budget and Thai revisions keep the latest amount',async()=
   await s.say('ขอเป็นสี่พันห้าครับ');
   await s.say('ค่าตัวไม่เกินห้าพัน');
   assert.match(await s.say('จำงบได้ไหม'),/4,500/);
+});
+
+test('v399 dispatch accepts the verified V2.6 return without changing the regular Kenji room', () => {
+  const source = `(url,perDraft) => {
+    if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25')return perDraft();
+    return 'other';
+  }`;
+  const updated = extendV25Dispatch(source);
+  const dispatch = vm.runInNewContext(updated);
+  const destination = draftLogin(new Request(primaryUrl(state)), env, (_, config, path) => path);
+  assert.equal(destination, '/member/kenji/draft-v26');
+  for (const path of [destination, '/member/kenji/draft-v21', '/member/kenji/draft-v25'])
+    assert.equal(dispatch(new URL(path, url), () => 'draft'), 'draft');
+  for (const path of ['/member/kenji', '/member/kenji/draft-v260', '/member/liff'])
+    assert.equal(dispatch(new URL(path, url), () => 'draft'), 'other');
+  assert.throws(() => extendV25Dispatch(updated));
+  assert.throws(() => extendV25Dispatch(source + source));
+  assert.throws(() => compose(source));
 });

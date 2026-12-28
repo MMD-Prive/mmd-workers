@@ -2,6 +2,15 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 export function compose(entry) {
+  // QA v399 already includes #3919, the V2.5 login hook and the receipt screens.
+  // Only extend its room dispatch. Never reconstruct it from an older entry.
+  if (createHash('sha256').update(entry).digest('hex') ===
+      'e67be280e5209047258e9a4b11bd709a2c6899b46c7da9a6fece85f2d9765701') {
+    const result = extendV25Dispatch(entry);
+    assert.equal(createHash('sha256').update(result).digest('hex'),
+      '08d3dafaf2895edb843177db57763a43c3601c31cc423725e502758c4cca7192');
+    return result;
+  }
   const v25 = "||url.pathname==='/member/kenji/draft-v25'";
   const current = createHash('sha256').update(entry).digest('hex') ===
     '9674e382b7dde1e50cbfd432b0b05d281468baa2ba032853701ebe157ae08318';
@@ -9,6 +18,12 @@ export function compose(entry) {
   const marker = "if(url.pathname==='/member/kenji/draft-v21')return perDraft";
   assert.equal(previous.split(marker).length,2);
   return previous.replace(marker,"if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25'||url.pathname==='/member/kenji/draft-v26')return perDraft");
+}
+
+export function extendV25Dispatch(entry) {
+  const marker = "if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25')return perDraft";
+  assert.equal(entry.split(marker).length, 2);
+  return entry.replace(marker, "if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25'||url.pathname==='/member/kenji/draft-v26')return perDraft");
 }
 
 function original(entry) {
