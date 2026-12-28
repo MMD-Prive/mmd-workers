@@ -311,7 +311,7 @@ export async function archiveExpiredKenjiLineIngressTraces(env = {}, now = new D
   const auth = { authorization: `Bearer ${apiKey}` };
   const request = async (url, init = {}) => {
     const req = new Request(url, { ...init, headers: { ...auth, ...init.headers } });
-    const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(req) : await fetch(req);
+    const response = await env.AIRTABLE_HTTP.fetch(req);
     if (!response.ok) throw new Error(`archive_trace_http_${response.status}`);
     return response.json();
   };
