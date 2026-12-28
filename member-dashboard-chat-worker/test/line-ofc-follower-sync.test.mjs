@@ -100,11 +100,10 @@ test("QA caches confirmed unsupported follower API after successful receipt; for
     MMD_AIRTABLE_ARCHIVE_QA_BASE_ID: "app00000000000000",
     MMD_AIRTABLE_ARCHIVE: { async put(k, v) { objects.set(k, v); },
       async get(k) { return objects.has(k) ? { async text() { return objects.get(k); } } : null; } } };
+  env.LINE_HTTP = { async fetch(req) { assert.match(req.url, /api.line.me/); lineCalls++; return Response.json({}, { status: 403 }); } };
+  env.AIRTABLE_HTTP = { async fetch(req) { assert.match(req.url, /api.airtable.com/); airtableCalls++; return Response.json({ records: [{ id: "rec00000000000000" }] }); } };
   const prev = globalThis.fetch;
-  globalThis.fetch = async url => {
-    if (String(url).includes("api.line.me")) { lineCalls++; return Response.json({}, { status: 403 }); }
-    airtableCalls++; return Response.json({ records: [{ id: "rec00000000000000" }] });
-  };
+  globalThis.fetch = () => { throw new Error("QA must never call public network"); };
   try {
     assert.equal((await syncLineOfcFollowers(env)).receipt_written, true);
     assert.equal((await syncLineOfcFollowers(env)).cached_unsupported, true);
@@ -112,7 +111,8 @@ test("QA caches confirmed unsupported follower API after successful receipt; for
     assert.equal((await syncLineOfcFollowers(env, { force_probe: true })).receipt_written, true);
     assert.equal(lineCalls, 2); assert.equal(airtableCalls, 2);
     const prod = { ...env, AIRTABLE_BASE_ID: "appsV1ILPRfIjkaYg", MMD_AIRTABLE_ARCHIVE_QA_BASE_ID: "appsV1ILPRfIjkaYg" };
-    assert.equal((await syncLineOfcFollowers(prod)).receipt_written, true);
-    assert.equal(lineCalls, 3); assert.equal(airtableCalls, 3);
+    assert.equal((await syncLineOfcFollowers(prod)).reason, "archive_qa_isolation_required");
+    assert.equal((await syncLineOfcFollowers({ ...env, LINE_HTTP: undefined })).reason, "archive_qa_isolation_required");
+    assert.equal(lineCalls, 2); assert.equal(airtableCalls, 2);
   } finally { globalThis.fetch = prev; }
 });
