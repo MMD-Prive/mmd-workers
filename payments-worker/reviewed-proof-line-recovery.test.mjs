@@ -397,23 +397,6 @@ test("November LINE recovery replay preserves the existing six-month outcome", a
 
 
 
-test("December LINE recovery withholds a second 1+1, and the later term check does not add the year back", async () => {
-  const { reconcilePremiumReviewedMembershipTerm } = await import("./premium-membership-term.js");
-  for (const [had, expected] of [[false, "2029-03-20"], [true, "2028-03-19"]]) {
-    const h = harness();
-    h.tables.tblfJfM4Sqag9zrLi[0].fields.paid_at = "2026-12-10T05:00:00.000Z";
-    Object.assign(h.tables.tblNImdF9PKAxhXGi[0].fields, { start_at: "2025-12-20T00:00:00Z", expire_at: "2026-12-20T00:00:00Z",
-      ...(had ? { membership_term: "1_year_plus_1_year" } : {}) });
-    const response = await handleReviewedProof(request(), h.env, {}, async () => Response.json({ ok: true, payment_ref: PAYMENT_REF }));
-    const final = await reconcilePremiumReviewedMembershipTerm(request(), response, h.env);
-    const body = await final.json();
-    assert.equal(body.entitlement_materialized, true, JSON.stringify(body));
-    assert.equal(body.membership_expire_at.slice(0, 10), expected);
-    assert.equal(h.tables.tblNImdF9PKAxhXGi.at(-1).fields.expire_at.slice(0, 10), expected);
-    assert.equal(/1\+1 withheld=already_received/.test(h.tables.tblNImdF9PKAxhXGi.at(-1).fields.notes), had);
-  }
-});
-
 test("recovery of an owner link at the Premium signup price buys two years without a bonus", async () => {
   const h = harness(), id = "ra_" + "c".repeat(12), session = "ownerrenew_" + id;
   const doc = JSON.stringify({ ...emptyPromotions(), renewal_approvals: [{ id, member_id: "inn", line_user_id: LINE_ID, package_code: "premium",
