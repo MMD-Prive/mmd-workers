@@ -85,13 +85,15 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     let followup = '';
     const promoFollowup = careBackContinuation(event, env);
     try {
-    const intakeContinuity = await io.continuity();
+    // Only typed follow-ups consume prior context. The pre-send check below
+    // still reads live continuity, runtime and owner state for every tap.
+    const navigation = richMenuNavigation(event);
+    const intakeContinuity = navigation ? {} : await io.continuity();
     const interestFollowup = lineIntakeTopic(routedEvent, intakeContinuity, now);
     const nicknameFollowup = !topic && interestFollowup === 'regis' &&
       intakeContinuity.matrix?.payload_json?.rich_menu_v1?.awaiting_nickname === true;
     const intake = lineIntakeCommand(routedEvent) || (!topic && (nicknameFollowup ||
       ["interest", "private_info"].includes(interestFollowup)) ? interestFollowup : "");
-      const navigation = richMenuNavigation(event);
       followup = oaFollowup(event, env, intakeContinuity, now);
       const membershipChoice = oaMembershipChoice(event, env) || followup;
       if (membershipChoice) {

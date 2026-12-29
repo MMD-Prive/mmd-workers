@@ -101,7 +101,7 @@ const MENUS = Object.freeze({
       uri("MODEL CARDS", site("/sigil/booking?mode=search&scope=private", "rich_menu_model_cards")),
       uri("BOOKING", site("/sigil/booking?mode=booking&scope=private", "rich_menu_private_booking")),
       uri("MY MMD", liff()),
-      uri("PRIVE UPDATE", liff()),
+      uri("PRIVE UPDATE", liff() + "&section=updates"),
       postback("SUPPORT", "mmd_action=kenji_ai&entry=support&audience=private&source=private_rich_menu"),
     ],
   },
