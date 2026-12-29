@@ -3,6 +3,37 @@
 import {archiveQaContext,recoverKenjiOriginalsQa} from "./airtable-archive-qa.mjs";
 const TABLES=new Set(["tblFHmfpB2TTrzO2e","tbljCYfYqfm8gBTPq","tblS6iRgPjYLBqZJh","tblBKz15qVNQPhbAf"]);
 const EXTERNAL=new Set(["tblVv58TCbwh5j1fS"]);
+// Exact field and option pairs audited for the historical LINE fixture.
+const HISTORY_CHOICES = new Map(Object.entries({
+  "tbljCYfYqfm8gBTPq:fldcGOkrUaRFqYasJ": [
+    "selRp0EqnGWNjVmGT",
+    "LINE_OFC"
+  ],
+  "tbljCYfYqfm8gBTPq:fldGtZK4CDhYIiw95": [
+    "sel9OqMMfZAiNZFLh",
+    "unknown"
+  ],
+  "tbljCYfYqfm8gBTPq:fld3gn8ScK27kKBb2": [
+    "sel2XDjbRQCj7DZiH",
+    "medium"
+  ],
+  "tbljCYfYqfm8gBTPq:fldluuhc2oKQq5lud": [
+    "selmIiSld0oKKuE6E",
+    "auto_reply_sent"
+  ],
+  "tbljCYfYqfm8gBTPq:fldvKTGtn5zalmqQU": [
+    "selbDHbGDYNMixoAe",
+    "sent"
+  ],
+  "tblFHmfpB2TTrzO2e:fldft1PjSMU18coRz": [
+    "selD5PwOjkE8fnyik",
+    "line_oa"
+  ],
+  "tblFHmfpB2TTrzO2e:fldCiOnawlgMkRPju": [
+    "selGbu97epAB1puEg",
+    "done"
+  ]
+}));
 const SCALARS=new Set(["singleLineText","multilineText","number","checkbox","date","dateTime","email","url","phoneNumber","currency","percent","rating"]);
 const rid=id=>typeof id==="string"&&/^rec[A-Za-z0-9]{14}$/.test(id);
 const ref=(t,id)=>t+":"+id;
@@ -56,6 +87,18 @@ export async function restoreKenjiOriginalsQa(env,receipts,externalMappings=[]) 
       if(row.table==="tblBKz15qVNQPhbAf" && id==="fld2C5aVkRQmGNiNN" && f.type==="singleSelect"){
         if(value?.id!=="selUd7JdX6Igs6Ajc" || value.name!=="success")throw Error("restore_access_result_invalid");
         row.scalars[id]=value.name;continue;
+      }
+      if(f.type==="singleSelect"){
+        const option=HISTORY_CHOICES.get(row.table+":"+id);
+        if(!option || value?.id!==option[0] || value.name!==option[1])
+          throw Error("restore_history_choice_invalid");
+        row.scalars[id]=value.name;continue;
+      }
+      // Airtable assigns createdTime on create. Validate against the original
+      // metadata and preserve it only in the immutable snapshot.
+      if(row.table==="tblFHmfpB2TTrzO2e" && id==="fldvkKwCgOtDq0UNn" && f.type==="createdTime"){
+        if(typeof value!=="string" || value!==row.row.createdTime)throw Error("restore_history_time_invalid");
+        continue;
       }
       if(!SCALARS.has(f.type)||!(value===null||["string","number","boolean"].includes(typeof value))||
          (typeof value==="number"&&!Number.isFinite(value)))throw Error("restore_field_type_not_supported");
