@@ -1,3 +1,4 @@
+import {buildOrigin} from '../../my-mmd-vfinal-origin/build.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -12,6 +13,9 @@ import {RELEASE} from '../../member-dashboard-chat-worker/src/vfinal-entry-lock.
 import {routeProductionNextLv as sourceRouter} from '../../member-dashboard-chat-worker/src/my-mmd-production-next-lv.js';
 import standby from '../../my-mmd-standby-worker/src/index.js';
 
+const approvedBuild = buildOrigin();
+assert.equal(approvedBuild.release, RELEASE);
+const approvedHome = approvedBuild.files.get('index.html').toString();
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
 const hash = text => createHash('sha256').update(text).digest('hex');
 const lines = read('urls.txt');
@@ -33,7 +37,7 @@ const bindings = {
     const file=new URL(req.url).pathname;
     const js=file==='/next-lv.js';
     assert.ok(js || file==='/' || file==='/membership');
-    return new Response(js?'/* asset fixture */':'<html data-mmd-app="2027"><body>'+file+'</body></html>',
+    return new Response(js?'/* asset fixture */':approvedHome,
       {headers:{'content-type':js?'application/javascript':'text/html','x-mmd-next-lv-release':RELEASE}});
   }}
 };
@@ -170,7 +174,7 @@ test('QR whitelist and intent isolation',async()=>{
 });
 
 test('reject LV15 HTML even with a matching header, but allow historical image paths',async()=>{
-  for (const [body,status] of [['<div class="lv15-hero">old</div>',503],
+  for (const [body,status] of [[approvedHome,200],[approvedHome+' ',503],['<div class="lv15-hero">old</div>',503],
     ['/* MY MMD LV15 / Worker presentation bridge */',503],
     ['<html><body><img src="lv15/sigil/kenji.webp"></body></html>',200]]) {
     const origin={fetch:async()=>new Response(body,{headers:{'content-type':'text/html','x-mmd-next-lv-release':RELEASE}})};

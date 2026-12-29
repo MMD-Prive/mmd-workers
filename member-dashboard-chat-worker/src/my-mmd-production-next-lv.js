@@ -44,8 +44,14 @@ async function previewProxy(request, env, upstreamPath, page, release, homeEntry
   let body = request.method === "HEAD" ? null : upstream.body;
   if (page && request.method === "GET") {
     const html = await upstream.text();
-    // Approved art still uses lv15/sigil/ filenames.
-    if (/MY MMD LV15 \/ Worker presentation bridge|\blv15-hero\b/i.test(html)) return previewEmpty(503);
+    // Approved V Final references sigil-lv15-hero.js. Only the exact
+    // reviewed HTML may use that legacy marker, even with a valid header.
+    if (/MY MMD LV15 \/ Worker presentation bridge/i.test(html)) return previewEmpty(503);
+    if (/\blv15-hero\b/i.test(html)) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html));
+      const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hex !== '4298390bad29ed5ad621e632ce2d583429fdec960466132ee5622841c430ff41') return previewEmpty(503);
+    }
     body = homeEntry ? attachMemberFlushHomeEntry(html) : html;
   }
   return new Response(body, {
