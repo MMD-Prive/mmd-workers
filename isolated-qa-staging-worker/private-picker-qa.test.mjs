@@ -9,10 +9,11 @@ const stub = source.replace("import {stageAccess} from './staging-access.mjs';",
   'const stageAccess = async (_, env) => env.access;');
 const {picker} = await import('data:text/javascript;base64,' + Buffer.from(stub).toString('base64'));
 const access = {status:200, privateMember:true, subject:'fixture', premiumSubject:'fixture'};
-const call = (query='', overrides={}, privateAllowed=true) => picker(
+const {release} = JSON.parse(readFileSync(new URL('../my-mmd-vfinal-origin/release.json', import.meta.url)));
+const call = (query='', overrides={}, privateAllowed=true, owner=null) => picker(
   new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/api/private-profiles'+query,
-    {headers:{'X-Booking-View':'sigil','sec-fetch-site':'same-origin'}}),
-  {QA_ENABLED:'true', access, ...overrides}, async()=>({privateAllowed}));
+    {headers:{'X-Booking-View':'sigil','sec-fetch-site':'same-origin',...(owner ? {'X-Picker-Scope':owner} : {})}}),
+  {QA_ENABLED:'true', MY_MMD_VFINAL_STAGING_RELEASE:release, access, ...overrides}, async()=>({privateAllowed}));
 
 test('list exposes only 13 baked previews with 10 VIP and 3 PN', async()=>{
   const response = await call();
@@ -41,13 +42,14 @@ test('list and photo both require Premium AND booking access',async()=>{
 });
 
 test('only approved photos reach storage, wrong bytes are never served',async()=>{
+  const owner=(await call()).headers.get('X-Picker-Scope');
   let reads=0;
   const env={QA_CURATED_FLUSH_MEDIA:{get:async()=>{reads++;return new Blob(['wrong'])}}};
   for(const query of ['?model=B-06&photo=0','?model=B-01&photo=1','?model=B-01&photo=0&extra=1']){
-    assert.equal((await call(query,env)).status,404);
+    assert.equal((await call(query,env,true,owner)).status,404);
   }
   assert.equal(reads,0);
-  assert.equal((await call('?model=B-01&photo=0',env)).status,404);
+  assert.equal((await call('?model=B-01&photo=0',env,true,owner)).status,404);
   assert.equal(reads,1);
 });
 
@@ -136,4 +138,62 @@ test('saved model IDs are scoped to the verified viewer and filtered by visible 
   ctx.toggleSaved('cart',ctx.cart,'B-02');
   ctx.savedActions(a,rows.slice(1));
   assert.equal(ctx.fav.size+ctx.cart.size,0);
+});
+
+test('V Final QA checks the viewer and booking rights again before all 13 R2 reads',async()=>{
+  const list=await call();
+  const owner=list.headers.get('X-Picker-Scope');
+  const keys=[];
+  const env={QA_CURATED_FLUSH_MEDIA:{get:async key=>{keys.push(key);return null}}};
+  const changed={...access,subject:'other',premiumSubject:'other'};
+  for(const {id} of await list.json()){
+    const q='?model='+id+'&photo=0';
+    const count=keys.length;
+    for(const [override,allowed,scope] of [
+      [{},true,null],[{},true,'0'.repeat(64)],[{access:changed},true,owner],
+      [{access:{...access,standard:true}},true,owner],[{},false,owner],
+      [{MY_MMD_VFINAL_STAGING_RELEASE:'wrong'},true,owner],[{access:null},true,owner]
+    ]){
+      const res=await call(q,{...env,...override},allowed,scope);
+      assert.equal(res.status,404);
+      assert.equal(await res.text(),'');
+      assert.equal(keys.length,count);
+    }
+    assert.equal((await call(q,env,true,owner)).status,404); // no fixture bytes
+    assert.equal(keys.length,count+1);
+  }
+  assert.equal(new Set(keys).size,13);
+  assert.equal((await call('',{MY_MMD_VFINAL_STAGING_RELEASE:undefined})).status,404);
+});
+
+test('full screen swipes request each approved row with list scope and clear on Back',async()=>{
+  const list=await call(), rows=await list.json(), viewer=list.headers.get('X-Picker-Scope');
+  const js=await (await picker(new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/private-picker.js'),{QA_ENABLED:'true'})).text();
+  const requests=[], listeners={}, img={removeAttribute(){delete this.src}}, button={};
+  const dialog={
+    querySelector:s=>s==='img'?img:s==='button'?button:{},
+    setAttribute(){},setPointerCapture(){},showModal(){this.open=true},
+    close(){this.open=false},remove(){this.removed=true}
+  };
+  const ctx={viewer,rows,AbortController,history:{pushState(){}},
+    window:{addEventListener:(k,f)=>listeners[k]=f,removeEventListener:k=>delete listeners[k]},
+    document:{createElement:()=>dialog,body:{append(){}},addEventListener(){},removeEventListener(){}},
+    fetch:(url,options)=>{requests.push({url,options});return new Promise(()=>{})}};
+  runInNewContext(js.slice(js.indexOf('function openPhotos'),js.indexOf('function syncService'))+
+    'openPhotos(rows,rows[0].id)',ctx);
+  assert.equal(dialog.open,true);
+  const swipe=dx=>{
+    dialog.onpointerdown({clientX:190,clientY:100,isPrimary:true});
+    dialog.onpointerup({clientX:190+dx,clientY:100,isPrimary:true});
+  };
+  swipe(120);
+  for(let i=0;i<13;i++)swipe(-120);
+  for(let i=0;i<12;i++)swipe(120);
+  assert.deepEqual(requests.map(r=>r.url),[...rows,...rows.slice(0,-1).reverse()].map(r=>
+    '/booking-test/api/private-profiles?model='+r.id+'&photo=0'));
+  assert.ok(requests.every(r=>r.options.headers['X-Picker-Scope']===viewer));
+  img.src='fixture';
+  listeners.popstate();
+  assert.ok(dialog.removed&&!dialog.open&&!img.src);
+  assert.ok(requests.every(r=>r.options.signal.aborted));
 });
