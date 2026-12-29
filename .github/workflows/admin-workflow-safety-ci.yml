@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   contracts:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3939 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/sigil-private-13-d713c0ad' && 'mmd-pr3939-ubuntu-ephemeral' || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3941 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/wip-vfinal-owned-booking-receipts' && 'mmd-pr3941-ubuntu' || github.event_name == 'pull_request' && github.event.pull_request.number == 3939 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/sigil-private-13-d713c0ad' && 'mmd-pr3939-ubuntu-ephemeral' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
