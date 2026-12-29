@@ -373,7 +373,7 @@ function sortJobs(items, now) {
       return String(a.job_date).localeCompare(String(b.job_date));
     }
     // Today's queue is what is still to come: over or cancelled goes below it.
-    const over = (job) => aBucket === 0 && /^(?:cancell?ed|void|declined|rejected|expired|finished|done|closed|completed)$/.test(lower(job.raw_status)) ? 1 : 0;
+    const over = (job) => aBucket === 0 && /^(?:cancell?ed|void|declined|rejected|expired|finished|work_finished|separated|under_review|payout_pending|done|closed|completed)$/.test(lower(job.raw_status)) ? 1 : 0;
     if (over(a) !== over(b)) return over(a) - over(b);
     return String(a.time_only || "99:99").localeCompare(String(b.time_only || "99:99"));
   });

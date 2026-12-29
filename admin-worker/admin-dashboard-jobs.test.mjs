@@ -337,3 +337,12 @@ test("today's queue follows the appointment, with jobs that are over below it", 
     job("early", "2026-12-24", "9:00"), job("next2", "2026-12-25", "19:00"), job("none", "", "")];
   assert.deepEqual(projectJobs(rows, new Date("2026-12-24T05:00:00Z")).map((j) => j.session_id), ["early", "late", "off", "next", "next2", "none"]);
 });
+
+test("today puts all canonical post-work states below remaining appointments", () => {
+  const states = ["work_finished", "separated", "under_review", "payout_pending"];
+  const rows = [...states, "confirmed"].map((state, i) => ({
+    id: state, fields: { session_id: state, job_date: "2026-12-24",
+      start_time: i === 4 ? "20:00" : "0" + (i + 6) + ":00", session_state: state },
+  }));
+  assert.deepEqual(projectJobs(rows, new Date("2026-12-24T05:00:00Z")).map(j => j.session_id), ["confirmed", ...states]);
+});

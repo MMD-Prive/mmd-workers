@@ -2,7 +2,7 @@ import {oldTerms,legacyView} from './legacy-job-receipts.js';
 import {jobAction,linkField,ownedJobCheckoutOpen,sessionMoney} from './owned-job-continue.js';
 import { doubleMomentAdapters as db } from './double-moment-purchase-v1.js';
 import { sessionCreditIdentity, sessionNeedsCreditRead } from './double-moment-balance.js';
-import { readVerifiedSessionBalance, BALANCE_FIELDS as F } from './verified-session-balance.js';
+import { balancePayment, readVerifiedSessionBalance, BALANCE_FIELDS as F } from './verified-session-balance.js';
 import { projectJob } from '../shared/create-job-payment-view.mjs';
 
 const clientTable='tblVv58TCbwh5j1fS', jobTable='tbl0jxIjN8QYwGABX';
@@ -138,7 +138,7 @@ async function history(env,subject,selection) {
   for(const doc of docs) {
     const {id,s,job}=doc;
     const state=s.fields[F.sessionStatus];
-    let terms,summary;
+    let terms,summary,ledger;
     try {
       terms=oldTerms(s.fields);
       // An empty job status follows the session; it never overrides a cancelled one.
@@ -149,7 +149,7 @@ async function history(env,subject,selection) {
       const pendingSession=state==='Pending' && (terms!==null||jobState==='Confirmed');
       if((!terms&&!okState(jobState)) || (!okState(state)&&!pendingSession)){if(!follows)result.push(null);continue;}
       assert(sessionNeedsCreditRead(env,s));
-      summary=await readVerifiedSessionBalance(env,s);
+      summary=await readVerifiedSessionBalance(env,s,undefined,rows=>{ledger=rows;});
       if(terms){
         const {keys,...item}=await legacyView(rows,env,doc,summary,terms);
         claim(seen,keys);
@@ -179,6 +179,11 @@ async function history(env,subject,selection) {
       // One unreadable job must not hide the others, but the bills in it still
       // count, so the same transfer can never be shown on two jobs.
       if(summary)claim(seen,recordKeys(summary));
+      else if(ledger){
+        // Duplicates inside this invalid job are local. A collision across jobs is not.
+        const keys=recordKeys({records:ledger.map(row=>balancePayment(row,env))});
+        claim(seen,new Set(keys.filter(key=>key!=='record:'&&key!=='reference:')));
+      }
       if(!doc.follows)result.push(null);
     }
   }

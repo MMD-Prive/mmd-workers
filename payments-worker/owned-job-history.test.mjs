@@ -545,3 +545,20 @@ for(const [reason,change] of Object.entries({
   assert.equal(response.status,409);assert.equal(response.headers.has('location'),false);
   assert.equal(x.env.OWNED_JOB_CHECKOUT_ENABLED,undefined);
 });
+
+for(const invalid of [0,1]) for(const field of [F.transaction,F.ref,'record']) {
+  test('409 on job '+invalid+' still reserves shared '+field,async()=>{
+    const x=setup();
+    const duplicate=structuredClone(x.payments[invalid][0]);
+    duplicate.id='extra';
+    x.payments[invalid].push(duplicate);
+    if(field==='record')x.payments[invalid][0].id=x.payments[1-invalid][0].id;
+    else x.payments[invalid][0].fields[field]=x.payments[1-invalid][0].fields[field];
+    assert.doesNotMatch(await (await x.read()).text(),/บาท/);
+  });
+}
+test('409 without a shared receipt leaves the other job visible',async()=>{
+  const x=setup();
+  x.payments[0].push({...x.payments[0][0],id:'extra'});
+  assert.match(await (await x.read()).text(),/25,000\.00 บาท/);
+});

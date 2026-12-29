@@ -51,7 +51,7 @@ const EDITS = [
   ['no deposit: Create Job page', /  if\(deposit_amount_thb===0&&balance_due_when!=='after_work'\)throw Error\('[^'\n]*'\);\n/g, ''],
   // Per's queues follow the appointment.
   ['queue: today', /(\nfunction sortJobs\d*\([^\n]*\) \{\n[\s\S]{0,900}?\n)(    return String\(a\.time_only \|\| "99:99"\))/g,
-    '$1    const over = (job) => aBucket === 0 && /^(?:cancell?ed|void|declined|rejected|expired|finished|done|closed|completed)$/i.test(String(job.raw_status || "").trim()) ? 1 : 0;\n    if (over(a) !== over(b)) return over(a) - over(b);\n$2'],
+    '$1    const over = (job) => aBucket === 0 && /^(?:cancell?ed|void|declined|rejected|expired|finished|work_finished|separated|under_review|payout_pending|done|closed|completed)$/i.test(String(job.raw_status || "").trim()) ? 1 : 0;\n    if (over(a) !== over(b)) return over(a) - over(b);\n$2'],
   ['queue: closing', /(return POST_WORK\d*\.has\(q\d*\) \|\| q\d* === "closed";\n  \}\))\.map\(/g, '$1.sort(lineUrgent.byAppointment).map('],
   // Changing the model closes the previous model's link and stores one for the new model.
   ['model change: note', /(model_name: target\d*, )(customer_total_thb: amount\d*,)/g, '$1model_changed: changedModel, $2'],
