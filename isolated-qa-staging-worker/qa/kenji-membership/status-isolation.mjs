@@ -29,7 +29,17 @@ export async function isolatedStatus(env,line,premium,mode){
     link.recordSubject!==premium||await qaHash(premium)!==guard.premium||guard.premium===guard.svip)return null;
  const svip=line!==premium;
  if(svip?(await qaHash(line)!==guard.svip||!['target','verified'].includes(mode)):mode!=='premium')return null;
- ${scoped}
+ // Separate base-restricted, read-only token. Never fall back to the shared key.
+ if(!env.QA_CARE_BACK_AIRTABLE_READ_TOKEN)throw Error('Isolated QA reader not configured');
+ const allowed=['tblgWc5VRon5o8Mhk','tblVv58TCbwh5j1fS','tblNImdF9PKAxhXGi','tblNV1b5sMC2fQPxt'];
+ ${scoped.replace('AIRTABLE_API_KEY:env.AIRTABLE_API_KEY','AIRTABLE_API_KEY:env.QA_CARE_BACK_AIRTABLE_READ_TOKEN')}
+ scoped.AIRTABLE_HTTP={async fetch(request){
+   const url=new URL(request.url);
+   if(request.method!=='GET'||url.origin!=='https://api.airtable.com'||
+     !allowed.some(table=>url.pathname==='/v0/'+scoped.AIRTABLE_BASE_ID+'/'+table))throw Error('Outside QA');
+   await new Promise(resolve=>setTimeout(resolve,220));
+   return env.AIRTABLE_HTTP?env.AIRTABLE_HTTP.fetch(request):fetch(request,{redirect:'error'});
+ }};
  let contact;
  if(svip){
    const opts={maxRecords:2,signal:AbortSignal.timeout(5500),requireComplete:true,requireRecordsArray:true,classifyResolverFailures:true};
