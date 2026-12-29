@@ -1400,3 +1400,65 @@ test("a wordless direct image showing only part of a transfer is held for owner 
   assert.equal(ingress?.reason, "insufficient_transaction_evidence");
   assert.ok([...h.r2.store.keys()].some((key) => !key.includes("/direct-user-candidates/")), "the partial slip is retained in the held review lane");
 });
+
+async function partialDirectFixture() {
+  const h = silentDirectImageHarness({ amount_thb: 4000 });
+  withSweepSupport(h.r2);
+  const event = { type: "message", timestamp: Date.now(), webhookEventId: "evt-recover", source: { type: "user", userId: "U-recover" }, message: { type: "image", id: "img-recover" } };
+  await h.send(event);
+  assert.equal(h.state.proofWrites, 0);
+  const key = [...h.r2.store.keys()].find(k => k.startsWith("line-ofc/held-evidence/") && k.endsWith("/state.json"));
+  assert.ok(key);
+  return { ...h, event, key, due: Date.now() + 16 * 60000 };
+}
+
+test("partial direct transfer rereads the original, creates one pending proof and never settles or replies", async () => {
+  const h = await partialDirectFixture();
+  const reads = [];
+  h.env.SLIP_EXTRACTOR = { async fetch(req) {
+    reads.push([...new Uint8Array(await req.arrayBuffer())]);
+    return Response.json(req.url.endsWith("/qr") ? {} : { amount_thb: 4000, paid_at: "2026-12-23T13:19:00Z", sender_bank: "bank" });
+  } };
+  await h.sweep(h.due - 10 * 60000);
+  assert.deepEqual(reads, []);
+  assert.equal((await h.sweep(h.due)).held.promoted, 1);
+  assert.deepEqual(reads, [[1,2,3],[1,2,3]]);
+  await h.sweep(h.due + 3600000);
+  await h.send(h.event);
+  assert.equal(h.state.proofWrites, 1);
+  assert.equal(h.state.proofFields.status, "pending");
+  assert.equal(h.state.proofFields.amount_thb, 4000);
+  assert.equal(h.state.proofFields.session, undefined);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(h.state.reply, false);
+});
+
+for (const [name, payload] of [
+  ["timeout", null], ["amount only", { amount_thb: 4000 }],
+  ["bank details", { account_number: "12345678" }],
+  ["reference without amount", { payment_ref: "ref", sender_bank: "bank" }],
+  ["invalid time", { amount_thb: 4000, provider: "bank", paid_at: "bad-time" }],
+]) test("partial direct transfer stays held after " + name, async () => {
+  const h = await partialDirectFixture();
+  h.env.SLIP_EXTRACTOR = { async fetch() { if (!payload) throw Error("timeout"); return Response.json(payload); } };
+  await h.sweep(h.due);
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(h.state.reply, false);
+  assert.ok(h.r2.store.has(h.key));
+  assert.ok([...h.r2.store.keys()].some(k => k.includes("held-evidence-review/") && k.includes("/original.")));
+});
+
+for (const [name, patch] of [
+  ["group", { source_type: "group" }], ["changed sender", { user_hash: "invalid" }],
+  ["changed image", { evidence_sha256: "invalid" }], ["other hold", { hold_reason: "no_transaction_evidence_detected" }],
+]) test("partial direct retry skips " + name, async () => {
+  const h = await partialDirectFixture();
+  const saved = h.r2.store.get(h.key);
+  saved.value = JSON.stringify({ ...JSON.parse(saved.value), ...patch });
+  let reads = 0;
+  h.env.SLIP_EXTRACTOR = { async fetch() { reads++; return Response.json({ payment_ref: "ref", amount_thb: 4000 }); } };
+  await h.sweep(h.due);
+  assert.equal(reads, 0);
+  assert.equal(h.state.proofWrites, 0);
+});
