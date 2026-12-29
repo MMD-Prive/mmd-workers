@@ -65,17 +65,29 @@ async function matrixTest(env) {
   return {inbox:archive.inbox.length,ai:archive.ai.length,shards:archive.shards,cases};
 }
 async function reportTest(env) {
-  const now=Date.parse("2026-12-28T00:00:00Z"),stamp="fldwQ7bkMtguRxqz7",who="fldll0EoyTHt0jHHP";
-  const row=(n,at,user=USER)=>({id:"rec"+String(n).padStart(14,"0"),fields:{[stamp]:at,[who]:user}});
-  const old=row(4,"2026-11-27T23:59:59Z");
-  let active=[row(1,"2026-11-28T00:00:00Z"),row(2,"2026-12-27T00:00:00Z"),row(3,"2026-12-28T00:00:00Z",OTHER),old,row(5,"2026-12-28T00:06:00Z"),{id:"rec00000000000006",createdTime:"2026-12-25T00:00:00Z",fields:{[who]:OTHER}}];
-  let fetchCount=0;const scoped={...env,AIRTABLE_HTTP:{async fetch(req){const u=new URL(req.url);requireCase(req.method==="GET"&&u.origin==="https://api.airtable.com"&&u.pathname==="/v0/"+BASE+"/"+AI&&u.searchParams.get("returnFieldsByFieldId")==="true"&&req.headers.get("authorization")==="Bearer synthetic-only","report_request_denied");fetchCount++;return json(u.searchParams.get("offset")?{records:active.slice(3)}:{records:active.slice(0,3),offset:"page2"});}}};
-  const before=await readCustomerActivity30d(scoped,now);active=active.filter(x=>x!==old);const after=await readCustomerActivity30d(scoped,now);
-  requireCase(before.available&&before.events_30d===4&&before.unique_contacts_30d===2&&JSON.stringify(before)===JSON.stringify(after)&&fetchCount===4,"report_boundary");
-  const archive=await readKenjiHistoryArchive(env,OTHER);const anchor=Date.parse("2026-12-28T16:00:00Z"),cutoff=anchor-30*864e5;
-  const inWindow=rows=>rows.filter(x=>{const t=Date.parse(x.fields.created_at);return t>=cutoff&&t<=anchor}).length;
-  requireCase(archive.status==="ready"&&inWindow(archive.inbox)===380&&inWindow(archive.ai)===380,"report_archive_window");
-  return {actual_audience_reader:{before,after,requests:fetchCount},archive_window:{anchor:new Date(anchor).toISOString(),inbox:380,ai:380,excluded_each:21},note:"audience reader remains hot-only; archive window separately verified"};
+  const now=Date.parse("2026-12-28T16:00:00Z"),stamp="fldwQ7bkMtguRxqz7",who="fldll0EoyTHt0jHHP",event="fldLKqJoqprDDM7t6";
+  const archive=await readKenjiHistoryArchive(env,OTHER);
+  requireCase(archive.status==="ready"&&archive.ai.length===401,"archive_missing");
+  const first=archive.ai[0],time=first.fields.created_at;
+  const row=(id,user,at,key)=>({id,fields:{[stamp]:at,[who]:user,[event]:key}});
+  let active=[row("recTest0000000001",USER,"2026-11-28T16:00:00Z","hot1"),
+    row("recTest0000000002",USER,"2026-11-28T15:59:59Z","old"),
+    row("recTest0000000003",USER,"2026-12-28T16:06:00Z","future"),
+    row(first.id,OTHER,time,first.fields.event_id),
+    row("recTest0000000004",OTHER,time,first.fields.event_id)];
+  let calls=0;
+  const scoped={...env,KENJI_REPORT_ARCHIVE_USERS:[OTHER],AIRTABLE_HTTP:{async fetch(req){
+    const u=new URL(req.url);
+    requireCase(req.method==="GET"&&u.origin==="https://api.airtable.com"&&u.pathname==="/v0/"+BASE+"/"+AI&&u.searchParams.getAll("fields[]").includes(event)&&req.headers.get("authorization")==="Bearer synthetic-only","report_request_denied");
+    calls++;return json(u.searchParams.get("offset")?{records:active.slice(2)}:{records:active.slice(0,2),offset:"page2"});
+  }}};
+  const before=await readCustomerActivity30d(scoped,now);
+  active=active.slice(0,3);
+  const after=await readCustomerActivity30d(scoped,now);
+  requireCase(before.available&&before.events_30d===381&&before.unique_contacts_30d===2&&JSON.stringify(before)===JSON.stringify(after)&&calls===4,"report_merged_"+before.events_30d+"_"+after.events_30d);
+  const missing=await readCustomerActivity30d({...scoped,MMD_AIRTABLE_ARCHIVE:{get:async()=>null,put:async()=>{throw Error("denied")}}},now);
+  requireCase(!missing.available&&missing.reason==="archive_report_incomplete","report_incomplete");
+  return {before,after,archive_ai:401,excluded:21,missing:missing.reason};
 }
 async function restoreTest(env,fixture) {
   const receipts=EXPECTED.map(([sha256,bytes,count])=>({key:"kenji-originals/v1/"+AI+"/"+sha256+".json",sha256,bytes,count,table_id:AI}));
