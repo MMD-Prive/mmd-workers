@@ -94,6 +94,13 @@ export function kenjiHistoryRetentionGate(tableId, row, nowMs=Date.now()) {
 
 // Read-only screening for a verified QA backup trial. Never changes the
 // retention gate. A matching inbox row stays live as the identity anchor.
+export function sameKenjiReply(left, right) {
+  // Compare layout only. Preserve both originals and never join separate words.
+  const layout = value => value.replace(/[ \t\r\n]+/g, " ");
+  return typeof left === "string" && typeof right === "string" &&
+    !!left.trim() && layout(left) === layout(right);
+}
+
 export function previewKenjiHistoryArchive({ai, inbox, matrix, inventory, nowMs} = {}) {
   if (!Number.isFinite(nowMs) || ![ai,inbox,matrix].every(Array.isArray) ||
       !Array.isArray(inventory?.ai) || !Array.isArray(inventory?.inbox) ||
@@ -161,8 +168,7 @@ export function previewKenjiHistoryArchive({ai, inbox, matrix, inventory, nowMs}
     const reply=sent.get(event), a=reply?.fields;
     if(!reply || byId.get(reply.id).reason!=="backup_review" ||
         sources.get(a.linked_console_inbox_id)?.fields.line_user_id!==f.line_user_id ||
-        typeof a.generated_reply!=="string" || !a.generated_reply.trim() ||
-        a.generated_reply!==f.admin_note || pairs.has(reply.id)) continue;
+        !sameKenjiReply(a.generated_reply,f.admin_note) || pairs.has(reply.id)) continue;
     pairs.add(reply.id);pairs.add(row.id);
   }
   for(const item of byId.values()) if(item.reason==="backup_review"&&!pairs.has(item.id))
