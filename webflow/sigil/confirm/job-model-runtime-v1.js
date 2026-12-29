@@ -4,7 +4,7 @@
  * confirm runtime v15.1, current-photo, work navigation. Code unchanged; order preserved.
  */
 /* script: mmd-direct-private-first-job-gate-v1 */
-(()=>{"use strict";if(window.__mmdDirectPrivateFirstJobGateV1)return;window.__mmdDirectPrivateFirstJobGateV1=!0;const c=window.fetch.bind(window),y="https://mmdbkk.com/v1/model/direct-job-gate/status",j="/v1/confirm/details",E="https://miniapp.line.me/2010864854-N34SgCqq/",x=15e3,h="mmd_dfjg_reentry_at",S=180*1e3;let l=null;const a=e=>String(e??"").trim(),_=()=>{const e=a(new URL(location.href).searchParams.get("lang")||document.documentElement.lang||"th").toLowerCase();return e.startsWith("en")?"en":e.startsWith("zh")?"zh":"th"};function b(e){return"/sigil/confirm/job-model?t="+encodeURIComponent(e)}function f(e){const r=new URL(E);return r.searchParams.set("handoff","job-confirmed"),r.searchParams.set("return_to",b(e)),r.searchParams.set("lang",_()),r.toString()}function M(e,r){m(({en:"Verify with LINE to return here and review this job.",zh:"请通过 LINE 验证身份后返回此页查看工作详情。"})[_()]||"ยืนยันตัวตนผ่าน LINE แล้วกลับมาดูรายละเอียดและรับงานบนหน้านี้",r||"model_session_required",f(e));return false}function w(){if(document.getElementById("mmd-direct-private-first-job-gate-style"))return;const e=document.createElement("style");e.id="mmd-direct-private-first-job-gate-style",e.textContent=`
+(()=>{"use strict";if(window.__mmdDirectPrivateFirstJobGateV1)return;window.__mmdDirectPrivateFirstJobGateV1=!0;const c=window.fetch.bind(window),y="https://mmdbkk.com/v1/model/direct-job-gate/status",j="/v1/confirm/details",E="https://miniapp.line.me/2010864854-N34SgCqq/",x=15e3,h="mmd_dfjg_reentry_at",S=180*1e3;let l=null;const a=e=>String(e??"").trim(),_=()=>{const e=a(new URL(location.href).searchParams.get("lang")||document.documentElement.lang||"th").toLowerCase();return e.startsWith("en")?"en":e.startsWith("zh")?"zh":"th"};function b(e){return"/sigil/confirm/job-model?t="+encodeURIComponent(e)}function f(e){const r=new URL(E);return r.searchParams.set("handoff","job-confirmed"),r.searchParams.set("return_to",b(e)),r.searchParams.set("lang",_()),r.toString()}function M(e,r){m(({en:"Verify with the assigned LINE account, then return here to accept the job and send your ETA.",zh:"请用接单的 LINE 账号验证，再返回此页接单并发送 ETA。"})[_()]||"ยืนยัน LINE ด้วยบัญชีที่รับงาน แล้วกลับมาที่หน้านี้เพื่อรับงานและแจ้งเวลาเดินทาง (ETA)",r||"model_session_required",f(e));return false}function w(){if(document.getElementById("mmd-direct-private-first-job-gate-style"))return;const e=document.createElement("style");e.id="mmd-direct-private-first-job-gate-style",e.textContent=`
       .mmd-dfjg{position:fixed;inset:0;z-index:2147483000;background:#080808;color:#f8f3ea;font-family:"LINE Seed Sans TH","Noto Sans Thai",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:grid;place-items:center;padding:max(18px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom))}
       .mmd-dfjg__card{width:min(100%,480px);border:1px solid rgba(224,190,112,.28);border-radius:24px;background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.018)),#11100f;padding:24px;box-shadow:0 28px 90px rgba(0,0,0,.48)}
       .mmd-dfjg__k{margin:0 0 10px;color:#d9b969;font-size:10px;font-weight:850;letter-spacing:.14em}
@@ -74,11 +74,117 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
   if (window.__mmdModelWorkNavigationV1) return;
   window.__mmdModelWorkNavigationV1 = true;
 
+  const consoleJobPath = "/sigil/model/console/fold/job";
   const routes = [
     ["Jobs", "/sigil/model/dashboard/jobs"],
-    ["แจ้งการเดินทาง · ETA", "/sigil/model/dashboard/r5-qa/fold/job"],
+    ["แจ้งการเดินทาง · ETA", consoleJobPath],
     ["Rule/model", "/rules/model"],
   ];
+
+  // Job Model uses the same authenticated Model API and exact job as R5.
+  // Never send the confirmation token to the travel endpoints.
+  let panel;
+  function showEta(root, receipt, link, lang, accepted) {
+    const id = root.dataset.etaSession;
+    const valid = () => id && root.dataset.etaSession === id &&
+      root.dataset.mmdPayout === "ok" && !document.querySelector("[data-mmd-direct-first-job-gate]");
+    const active = () => valid() && !receipt.hidden &&
+      ["confirmed","already_confirmed"].includes(root.dataset.mmdState);
+    if (!valid() || !receipt) { panel?.remove(); panel = null; return; }
+    const key = [id,lang,!!accepted && active()].join("/");
+    if (panel?.key === key) return;
+    panel?.remove();
+    const copy = ({
+      th:["เวลาเดินทางโดยประมาณ (ETA)","ยืนยันรับงานก่อน แล้วกดเริ่มเดินทางเมื่อออกจากจุดเริ่มต้น","กำลังตรวจสถานะงาน…","เริ่มเดินทาง","อีกกี่นาทีจะถึงจุดนัดหมาย","นาที","ส่ง ETA","ตรวจสอบสถานะใน My Console ด้านล่าง","ตรวจสอบสถานะอีกครั้ง","ยังยืนยันผลไม่ได้ กรุณาตรวจใน My Console ก่อนทำรายการอีกครั้ง","บันทึกแล้ว · คาดว่าจะถึง","ระบบยังไม่ยืนยันการแจ้งลูกค้า","ยังไม่เปิดให้แจ้งการเดินทาง","กำลังบันทึก…","ถึงจุดนัดหมายแล้ว"],
+      en:["Estimated arrival (ETA)","Accept the job first. Tap Start travelling when you leave.","Checking job status…","Start travelling","Minutes until arrival","min","Send ETA","Check the job in My Console below.","Refresh status","Result unknown. Check My Console before trying again.","Saved · Estimated arrival","Customer notification unconfirmed.","Travel updates unavailable.","Saving…","Arrived"],
+      zh:["预计到达时间 (ETA)","请先确认接单，出发时点击开始行程。","正在查看工作状态…","开始行程","预计几分钟后到达","分钟","发送 ETA","请在下方 My Console 查看工作状态。","刷新状态","尚未确认结果，请先查看 My Console。","已保存 · 预计到达","尚未确认客户通知。","暂时无法更新行程。","正在保存…","已到达"]
+    })[lang] || null;
+    if (!copy) return;
+    const box = document.createElement("section");
+    box.className = "mm15__eta";
+    box.setAttribute("aria-label",copy[0]);
+    const add = (tag, value, parent=box) => {
+      const item = document.createElement(tag);
+      item.textContent = value;
+      parent.append(item);
+      return item;
+    };
+    add("strong",copy[0]);
+    const status = add("div",copy[1]);
+    status.setAttribute("role","status");
+    const controls = add("div","");
+    const button = (label,handler) => {
+      const el = add("button",label,controls);
+      el.type = "button";
+      el.onclick = handler;
+      return el;
+    };
+    link.before(box);
+    panel = {key, box, remove:()=>box.remove()};
+    if (!accepted || !active()) return;
+    const live = () => box.isConnected && active();
+    let pending = false;
+    const api = async (action) => {
+      if (!live()) throw Error();
+      const path = action ? "action" : "current?session_id=" + encodeURIComponent(id);
+      const res = await fetch("https://mmdbkk.com/v1/model/session/"+path,{
+        credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
+        signal:AbortSignal.timeout(20000),
+        ...(action ? {method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({...action,session_id:id})} : {})
+      });
+      const result = await res.json();
+      if (!res.ok || result.ok !== true || !live() ||
+        (result.session_id && result.session_id!==id) ||
+        (result.session && result.session.session_id!==id)) throw Error();
+      return result;
+    };
+    const run = async action => {
+      if (pending || !live()) return;
+      pending = true;
+      controls.replaceChildren();
+      status.textContent = copy[action?13:2];
+      try {
+        if (action) {
+          const saved = await api(action);
+          if (action.action==="send_eta") {
+            const at = Date.parse(saved.eta?.arrival_at);
+            if (saved.session?.session_id!==id || !Number.isFinite(at) ||
+              saved.eta.eta_minutes!==action.eta_minutes) throw Error();
+            const time = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(at);
+            status.textContent = copy[10]+" "+time+" (ICT)"+(saved.delivery?.delivered===true?"":" · "+copy[11]);
+            return;
+          }
+        }
+        const {session} = await api();
+        if (session?.session_id!==id || !Array.isArray(session.allowed_actions)) throw Error();
+        const state = session.normalized_state || session.state;
+        if (state==="confirmed" && session.allowed_actions.includes("start_travel") && !action) {
+          status.textContent = "";
+          button(copy[3],()=>run({action:"start_travel"}));
+        } else if (["en_route","nearby"].includes(state) && session.allowed_actions.includes("send_eta")) {
+          status.textContent = "";
+          const label = add("label",copy[4]+" (1–240)",controls);
+          const input = add("input","",label);
+          Object.assign(input,{type:"number",inputMode:"numeric",min:"1",max:"240",step:"1",required:true});
+          button("15 "+copy[5],()=>{input.value="15";input.focus()});
+          button(copy[6],()=>{
+            if (!input.reportValidity() || !Number.isInteger(input.valueAsNumber)) return;
+            // First ETA only. The server rejects an existing ETA instead of overwriting it.
+            run({action:"send_eta",eta_minutes:input.valueAsNumber,intent_key:crypto.randomUUID(),expected_eta_updated_at:null});
+          });
+        } else {
+          status.textContent = copy[state==="arrived"?14:action?7:12];
+          if (!action && state==="confirmed") button(copy[8],()=>run());
+        }
+      } catch {
+        if (!live()) return;
+        status.textContent = copy[action?9:7];
+        if (!action) button(copy[8],()=>run());
+      } finally { pending=false; }
+    };
+    run();
+  }
 
   function wire() {
     const root = document.getElementById("mmd-model-confirm-v15");
@@ -92,7 +198,7 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
         const url = new URL(path, location.origin);
         const lang = new URL(location.href).searchParams.get("lang");
         if (["th", "en", "zh"].includes(lang)) url.searchParams.set("lang", lang);
-        if(path==="/sigil/model/dashboard/r5-qa/fold/job"){
+        if(path===consoleJobPath){
           link.dataset.travelEta="1";
           link.referrerPolicy="no-referrer";
         } else link.href = url.pathname + url.search;
@@ -110,7 +216,7 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
     const eta=root.querySelector("[data-travel-eta]");
     if(eta){
       const accepted = receipt && !receipt.hidden && !!root.dataset.etaSession;
-      if (receipt && receipt.nextElementSibling !== eta) receipt.after(eta);
+      if (receipt && receipt.nextElementSibling !== eta && receipt.nextElementSibling !== panel?.box) receipt.after(eta);
       if (eta.hidden !== !accepted) eta.hidden = !accepted;
       if (receipt) receipt.querySelectorAll("a[data-mmd-canonical-target=model-website],a[href^='/sigil/model/dashboard?handoff=job-confirmed']").forEach(a=>{ if(!a.hidden) a.hidden=true; });
       const lang=(document.documentElement.lang||"th").split("-")[0];
@@ -118,7 +224,7 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
       if (eta.textContent !== label) eta.textContent = label;
       const id=root.dataset.etaSession;
       if(id && root.querySelector("[data-m-success]:not([hidden])")){
-        const url=new URL("/sigil/model/dashboard/r5-qa/fold/job","https://mmdbkk.com");
+        const url=new URL(consoleJobPath,"https://mmdbkk.com");
         url.searchParams.set("session_id",id);
         if(["th","en","zh"].includes(lang)) url.searchParams.set("lang",lang);
         if(eta.href!==url.href) eta.href=url.href;
@@ -127,6 +233,10 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
         eta.removeAttribute("href");
         eta.setAttribute("aria-disabled","true");
       }
+    }
+    if (eta && receipt) {
+      const lang = (document.documentElement.lang||"th").toLowerCase().split("-")[0];
+      showEta(root, receipt, eta, ["th","en","zh"].includes(lang)?lang:"th", !eta.hidden);
     }
     // Remove only customer checkout actions inside the model confirmation.
     // Payout details, alerts, account collection and admin navigation stay intact.
@@ -150,6 +260,12 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
     const style = document.createElement("style");
     style.textContent = '#mmd-model-confirm-v15 [data-travel-eta][hidden],#mmd-model-confirm-v15 [data-m-success] a[hidden]{display:none!important}[data-travel-eta][aria-disabled]{opacity:.48;cursor:default}html body #mmd-model-confirm-v15 [data-mmd-model-work-nav] a[data-travel-eta]{padding-inline:1px!important;font-size:clamp(10px,3.1vw,13px)!important;line-height:1.45}html body #mmd-model-confirm-v15 [data-mmd-model-work-nav] a[data-travel-eta] small{font-size:11px!important;color:inherit!important}[data-mmd-model-work-nav]{display:grid;grid-template-columns:1fr;gap:8px;margin-top:20px}[data-mmd-model-work-nav] a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:12px;border:1px solid rgba(227,189,124,.4);border-radius:12px;background:#171510;color:#f4dfb3;font-family:inherit;font-size:14px;font-weight:600;line-height:1.4;text-decoration:none}[data-mmd-model-work-nav] a:first-child{background:#e3bd7c;color:#17120b}[data-mmd-model-work-nav] a:focus-visible{outline:2px solid #fff3c7;outline-offset:3px}#mmd-model-confirm-v15 a[hidden]{display:none!important}';
     style.textContent += `
+      #mmd-model-confirm-v15 .mm15__eta{margin:16px 0 0;padding:16px;border:1px solid currentColor;border-radius:14px;line-height:1.6;font:inherit;overflow-wrap:anywhere}
+      #mmd-model-confirm-v15 .mm15__eta :is(label,strong){color:inherit;display:block}
+      #mmd-model-confirm-v15 .mm15__eta div{margin-top:6px;font-size:14px;line-height:1.6}
+      #mmd-model-confirm-v15 .mm15__eta :is(input,button){font:inherit;font-size:16px;border:1px solid currentColor;border-radius:10px;min-height:46px;padding:10px;margin:8px 6px 0 0;background:transparent;color:inherit}
+      #mmd-model-confirm-v15 .mm15__eta input{display:block;box-sizing:border-box;width:100%}
+      #mmd-model-confirm-v15 .mm15__eta button:last-child{background:#ffcf65;color:#241800;border:0;font-weight:700;min-width:52%}
       html body #mmd-model-confirm-v15 [data-travel-eta]:not([hidden]){
         display:flex!important;justify-content:center;align-items:center;text-align:center;
         min-height:52px;margin:16px 0 4px;padding:14px 12px;border-radius:14px;
