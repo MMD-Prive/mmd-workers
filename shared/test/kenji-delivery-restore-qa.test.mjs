@@ -116,3 +116,19 @@ test("Access Log QA round-trips 51 distinct events, verifies IDs and rejects rep
   await assert.rejects(restoreKenjiOriginalsQa(f.env,[bad]),/restore_access_result_invalid/);
   assert.equal(f.fixture.counts.creates,51);assert.equal(f.fixture.counts.deletes,0);
 });
+
+test("historical LINE choice and created time: validate before creation, preserve original metadata only",async()=>{
+ const f=setup(),time="fldvkKwCgOtDq0UNn",status="fldCiOnawlgMkRPju",choice={id:"selGbu97epAB1puEg",name:"done"};
+ const fields=[{id:time,name:"created_at",type:"createdTime"},{id:status,name:"status",type:"singleSelect"}];
+ const source=original(300,{[status]:choice});source.cellValuesByFieldId[time]=source.createdTime;
+ for(const [k,v,err] of [[status,{...choice,name:"new"},/choice_invalid/],[status,{...choice,id:"fake"},/choice_invalid/],[time,"2026-10-30T00:00:00Z",/time_invalid/]]){
+   const bad=await backupKenjiOriginalsQa(f.env,INBOX,fields,[{...source,cellValuesByFieldId:{...source.cellValuesByFieldId,[k]:v}}]);
+   await assert.rejects(restoreKenjiOriginalsQa(f.env,[bad]),err);
+ }
+ assert.equal(f.fixture.counts.creates,0);
+ const receipt=await backupKenjiOriginalsQa(f.env,INBOX,fields,[source]);
+ const restored=await restoreKenjiOriginalsQa(f.env,[receipt]);
+ assert.equal(restored.verified,1);
+ const row=await f.fixture.airtable.fetch(new Request("https://api.airtable.com/v0/"+BASE+"/"+INBOX+"/"+restored.record_id_mapping[0].new_id,{headers:{authorization:"Bearer synthetic-only"}}));
+ assert.deepEqual((await row.json()).fields,{[status]:"done"});
+});
