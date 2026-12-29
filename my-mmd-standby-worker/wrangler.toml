@@ -5,6 +5,7 @@ workers_dev = true
 preview_urls = true
 
 [vars]
+MY_MMD_CANONICAL_ENTRY = "https://mmdbkk.com"
 LINE_LIFF_BACKUP_ID = "2011691294-GCxAQ2yW"
 
 # The standby is a separate public front door only. Canonical member, Points,

@@ -40,7 +40,12 @@ service = "mms-member-worker"
 binding = "MMS_CUSTOMER_UI"
 service = "my-mms-customer-ui"
 
-# V Final Home and membership presentation (Curated and SĪGIL). Pinned release
+# V Final entry lock. Keep the historical binding for non-entry consumers.
+[[services]]
+binding = "MY_MMD_VFINAL_PREVIEW_ORIGIN"
+service = "my-mmd-vfinal-preview-d713c0ad56569f30"
+
+# Historical binding (not a fallback for Home). Pinned release
 # cfc4d4d3…; the gateway checks x-mmd-next-lv-release on every response and is
 # used only while MY_MMD_PRODUCTION_NEXT_LV_ENABLED is "true".
 [[services]]
@@ -333,6 +338,55 @@ zone_name = "mmdbkk.com"
 # owns the custom-domain route, strips member credentials before fetching the
 # Lovable app, republishes its assets same-origin, and keeps all behavior on the
 # MMD Worker/API stack.
+# Exact legacy page aliases only. No API, payment action or wildcard takeover.
+[[routes]]
+pattern = "mmdbkk.com/member/dashboard"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/member/dashboard/"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/member/payments"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/member/payments/"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/member/dashboard"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/member/dashboard/"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/member/payments"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/member/payments/"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "sigil.mmdbkk.com/member/dashboard"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "sigil.mmdbkk.com/member/dashboard/"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "sigil.mmdbkk.com/my-mmd"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "sigil.mmdbkk.com/my-mmd/"
+zone_name = "mmdbkk.com"
+
 [[routes]]
 pattern = "mmdbkk.com/my-mmd*"
 zone_name = "mmdbkk.com"
@@ -436,6 +490,8 @@ zone_name = "mmdbkk.com"
 # Releases must preserve the owner-approved auto-reply setting.
 # --keep-vars does not override explicit values specified here.
 [vars]
+MY_MMD_VFINAL_PREVIEW_RELEASE = "d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45"
+MY_MMD_PRODUCTION_NEXT_LV_ENABLED = "true"
 LINE_MEMBER_REPLY_SNAPSHOT_ENABLED = "true"
 MMS_THERAPIST_UI_SOURCE = "native"
 # Owner approved enabling deterministic LINE replies on 2026-10-30.

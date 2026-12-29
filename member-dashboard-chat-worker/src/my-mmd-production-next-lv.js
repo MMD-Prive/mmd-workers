@@ -42,7 +42,12 @@ async function previewProxy(request, env, upstreamPath, page, release, homeEntry
   const contentType = upstream.headers.get("content-type") || "application/octet-stream";
   if (page !== /text\/html/i.test(contentType)) return previewEmpty(503);
   let body = request.method === "HEAD" ? null : upstream.body;
-  if (homeEntry && page && request.method === 'GET') body = attachMemberFlushHomeEntry(await upstream.text());
+  if (page && request.method === "GET") {
+    const html = await upstream.text();
+    // Approved art still uses lv15/sigil/ filenames.
+    if (/MY MMD LV15 \/ Worker presentation bridge|\blv15-hero\b/i.test(html)) return previewEmpty(503);
+    body = homeEntry ? attachMemberFlushHomeEntry(html) : html;
+  }
   return new Response(body, {
     status: 200,
     headers: {
