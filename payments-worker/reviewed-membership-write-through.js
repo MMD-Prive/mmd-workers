@@ -8,6 +8,7 @@ import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 import { activateBoundMember } from "./membership-line-binding.js";
+import { syncLiffSignupMaterialization } from "./liff-proof-projection.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const MEMBERS_TABLE = "tblgWc5VRon5o8Mhk";
@@ -77,7 +78,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       plan.membership_expiry_rule = text(row.fields?.membership_expiry_rule, 180) || plan.membership_expiry_rule;
 
       await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
-      return withReceipt(response, payload, successReceipt(plan, row.id, true));
+      return withSignupProjection(env, response, payload, successReceipt(plan, row.id, true), plan.payment_ref);
     }
 
     const fields = entitlementFields(plan);
@@ -105,7 +106,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
     const receipt = successReceipt(plan, created.id, false);
     // Display fields only; the entitlement above is already the authority.
     if (payload.line_member_binding) receipt.member_profile_updated = await activateBoundMember(env, payload.line_member_binding, plan.package_code).then(() => true, () => false);
-    return withReceipt(response, payload, receipt);
+    return withSignupProjection(env, response, payload, receipt, plan.payment_ref);
   } catch (error) {
     return withReceipt(response, payload, {
       status: "failed",
@@ -374,6 +375,22 @@ function failedReceipt(reason, plan = {}) {
 
 function review(reason, extra = {}) {
   return { status: "review_required", reason, ...extra };
+}
+
+async function withSignupProjection(env, response, payload, receipt, paymentRef) {
+  // Only the canonical reviewed-proof flow supplies the exact bound LIFF row.
+  // The projection is separate from the successful money/entitlement result.
+  if (!["signup", "existing_paid"].includes(receipt.action) || payload.liff_proof_sync?.status !== "linked" || payload.proof_verification?.verified !== true) {
+    return withReceipt(response, payload, receipt);
+  }
+  const projection = await syncLiffSignupMaterialization(env, {
+    payment_ref: paymentRef,
+    proof_record_id: payload.evidence_record_id,
+    entitlement_record_id: receipt.entitlement_record_id,
+    renewal_record_id: payload.liff_proof_sync.renewal_record_id,
+    dry_run: false,
+  });
+  return withReceipt(response, { ...payload, liff_signup_materialization: projection }, receipt);
 }
 
 function withReceipt(response, payload, receipt) {
