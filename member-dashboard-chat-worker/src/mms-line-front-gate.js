@@ -1,7 +1,8 @@
 import canonicalMemberWorker from "./my-mmd-bounded-status-front-gate.js";
 import runtimeWorker from "./mms-line-front-gate-runtime.js";
 import { proxyLovablePage, proxyLovableAsset } from "./my-mmd-lovable-app-front-gate.js";
-import { attachProductionNextLvReturn, nextLvLiffTarget, pinnedNextLvFetch, routeProductionNextLv } from "./my-mmd-production-next-lv.js";
+import { attachProductionNextLvReturn, nextLvLiffTarget, pinnedNextLvFetch, routeProductionNextLv, isProductionNextLvEnabled } from "./my-mmd-production-next-lv.js";
+import { dispatchOwnedJobReceipts } from './my-mmd-owned-job-dispatch.mjs';
 import { applyMyMmdRenewalPageResponse } from "../../member-pages-worker/src/liff-renewal-page-response.js";
 export * from "./mms-line-front-gate-runtime.js";
 
@@ -304,6 +305,9 @@ export const MMD_LIFF_STABILITY_INTERNALS = Object.freeze({
 export default {
   ...runtimeWorker,
   async fetch(request, env = {}, ctx) {
+    if (new URL(request.url).pathname === '/api/member/app/owned-job-receipts') {
+      return dispatchOwnedJobReceipts(request, env, isProductionNextLvEnabled(request, env));
+    }
     const fetchNextLv = pinnedNextLvFetch(env);
     const nextPage = routeProductionNextLv(request, env,
       (page) => proxyLovablePage(page, fetchNextLv), (asset) => proxyLovableAsset(asset, fetchNextLv));
