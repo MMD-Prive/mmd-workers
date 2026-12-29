@@ -1,5 +1,5 @@
 import { archiveQaContext } from "../../shared/airtable-archive-qa.mjs";
-import { historyArchiveRequested } from "../../shared/kenji-history-archive.mjs";
+import { historyArchiveRequested, readKenjiHistoryArchive } from "../../shared/kenji-history-archive.mjs";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 
 const LINE_OFC_SYNC_RUNS_TABLE_DEFAULT = "tbl2yGlf8XyswZ0Yw";
@@ -253,13 +253,54 @@ async function readKnownLineContacts(env = {}) {
 
 export async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
   const tableId = clean(env.AIRTABLE_TABLE_AI_MESSAGE_EVENTS_ID || env.AIRTABLE_TABLE_AI_MESSAGE_EVENTS || AI_MESSAGE_EVENTS_TABLE_DEFAULT, 120);
-  const read = await readAirtableMetricRecords(env, tableId, Object.values(AI_MESSAGE_FIELDS));
+  const qa = historyArchiveRequested(env);
+  const eventField = "fldLKqJoqprDDM7t6";
+  const fieldIds = Object.values(AI_MESSAGE_FIELDS);
+  if (qa) fieldIds.push(eventField);
+  const read = await readAirtableMetricRecords(env, tableId, fieldIds);
   if (!read.ok) return { available: false, state: "waiting", reason: read.reason };
 
   const cutoff = nowMs - AUDIENCE_WINDOW_MS;
   let events = 0;
   const contacts = new Set();
-  for (const record of read.records) {
+  const rows = read.records.slice();
+  if (qa) {
+    // Include archive-only contacts. Never infer the archive roster from hot rows.
+    const roster = env.KENJI_REPORT_ARCHIVE_USERS;
+    const waiting = reason => ({available:false,state:"waiting",reason});
+    if (!archiveQaContext(env) || !Array.isArray(roster) || !roster.length ||
+        roster.length > 32 || !roster.every(id=>typeof id==="string" && validLineUserId(id)) ||
+        new Set(roster.map(id=>id.toLowerCase())).size !== roster.length)
+      return waiting("archive_report_scope_invalid");
+    const ids = new Map(), keys = new Set();
+    const unique = [];
+    const accept = (row, owner, event) => {
+      if (row.id && ids.has(row.id) && ids.get(row.id)!==owner) return false;
+      const key = owner && event ? JSON.stringify([owner,event]) : null;
+      const duplicate = (row.id && ids.has(row.id)) || (key && keys.has(key));
+      if (row.id) ids.set(row.id,owner);
+      if (key) keys.add(key);
+      if (!duplicate) unique.push(row);
+      return true;
+    };
+    for (const row of rows) {
+      const owner = clean(row.fields?.[AI_MESSAGE_FIELDS.lineUserId],80);
+      if (!accept(row,owner,row.fields?.[eventField])) return waiting("archive_identity_conflict");
+    }
+    for (const owner of roster) {
+      const history = await readKenjiHistoryArchive(env,owner);
+      if (history.status!=="ready") return waiting("archive_report_incomplete");
+      for (const row of history.ai) {
+        const fields = {[AI_MESSAGE_FIELDS.createdAt]:row.fields.created_at,
+          [AI_MESSAGE_FIELDS.lineUserId]:owner};
+        if (!accept({id:row.id,createdTime:row.createdTime,fields},owner,row.fields.event_id))
+          return waiting("archive_identity_conflict");
+      }
+    }
+    rows.length = 0;
+    rows.push(...unique);
+  }
+  for (const record of rows) {
     const fields = record?.fields || {};
     const eventTime = parsedTime(fields[AI_MESSAGE_FIELDS.createdAt] || record?.createdTime);
     if (!eventTime || eventTime < cutoff || eventTime > nowMs + 5 * 60 * 1000) continue;
@@ -274,7 +315,7 @@ export async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
     events_30d: events,
     unique_contacts_30d: contacts.size,
     window_days: AUDIENCE_WINDOW_DAYS,
-    source: "airtable_ai_message_events",
+    source: qa ? "airtable_r2_ai_message_events" : "airtable_ai_message_events",
   };
 }
 
