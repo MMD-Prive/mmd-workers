@@ -30,4 +30,7 @@ test('hidden and restored page clears old receipts and reloads for the current s
   win.pageshow({persisted:true}); assert.equal(clears,4); assert.equal(pending.length,3);
   win.blur(); assert.equal(clears,5);
   win.focus(); assert.equal(clears,6); assert.equal(pending.length,4);
+  pending[2]({ok:true,json:async()=>({ok:true,items:[{date:'2026-01-01'}]})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(renders,3,'response from before window switch must not render');
 });
