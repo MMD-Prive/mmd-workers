@@ -1,6 +1,6 @@
 // Private R2, bounded per-account read projection; never business authority.
 // QA only. No list scan, external request, write or deletion in this reader.
-import { archiveQaContext } from "./airtable-archive-qa.mjs";
+import { archiveQaContext, sameKenjiReply } from "./airtable-archive-qa.mjs";
 
 export const KENJI_HISTORY_ARCHIVE_SCHEMA = "mmd.kenji_history_archive.v1";
 export const KENJI_HISTORY_ARCHIVE_MANIFEST_SCHEMA = "mmd.kenji_history_archive_manifest.v2";
@@ -33,8 +33,8 @@ export function historyRowBelongsTo(row, lineUserId, allowMissingField = false) 
     return ["source_user_id", "line_user_id"].every(key => p[key] == null || p[key] === "" || p[key] === lineUserId);
   } catch (_) { return false; }
 }
-function validateRows(rows, lineUserId, kind) {
-  if (!Array.isArray(rows) || rows.length > MAX_ROWS || new Set(rows.map(r=>r?.id)).size !== rows.length)
+function validateRows(rows, lineUserId, kind, limit) {
+  if (!Array.isArray(rows) || rows.length > limit || new Set(rows.map(r=>r?.id)).size !== rows.length)
     throw new Error("archive_rows_invalid");
   for (const row of rows) {
     const f = row?.fields;
@@ -56,6 +56,43 @@ function validateRows(rows, lineUserId, kind) {
       (p.actual_sent === true || p.line_delivery_succeeded === true ||
        ["sent", "delivered", "confirmed_sent"].includes(String(p.delivery_status || p.line_delivery_status || "").toLowerCase())));
   });
+}
+// Resolve only within one verified account. Index before filtering so duplicate
+// or failed deliveries cannot be hidden by filtering or shard boundaries.
+function readAccount(data, owner, limit = MAX_ROWS) {
+  const inbox = validateRows(data.inbox, owner, "inbox", limit);
+  if (!Array.isArray(data.ai) || data.ai.length > limit) throw Error("archive_rows_invalid");
+  const unique = new Map();
+  const index = (key, row) => unique.set(key, unique.has(key) ? null : row);
+  for (const row of data.inbox) {
+    index("out:" + row.fields.inbox_id, row);
+    const source = payloadFor(row.fields).source_event_id;
+    if (source) index("source:" + source, row);
+  }
+  for (const row of data.ai) {
+    index("ai:" + row.fields.event_id, row);
+    index("link:" + row.fields.linked_console_inbox_id, row);
+  }
+  const resolved = data.ai.map(row => {
+    const f = row.fields;
+    if (f.line_user_id != null && f.line_user_id !== "") return row;
+    const id = /^kai_line_([A-Za-z0-9._:-]{3,120})$/.exec(f.event_id)?.[1];
+    const match = unique.get("out:line_outbound_" + id);
+    if (!id || !match || match !== unique.get("source:" + id) ||
+        unique.get("ai:" + f.event_id) !== row || f.linked_console_inbox_id !== "line_" + id ||
+        unique.get("link:" + f.linked_console_inbox_id) !== row) throw Error("archive_pair_invalid");
+    const out = match.fields, sent = payloadFor(out), receipt = payloadFor(f);
+    if (out.source !== "line_oa" || out.status !== "done" || out.line_id !== "outbound_" + id ||
+        sent.direction !== "outbound" || sent.source_event_id !== id || sent.actual_sent !== true ||
+        sent.delivery_status !== "sent" || sent.line_delivery_succeeded === false ||
+        sent.sent_text !== out.admin_note || !sameKenjiReply(f.generated_reply, out.admin_note) ||
+        f.final_status !== "sent" || receipt.guard_blocked !== false ||
+        receipt.line_delivery_attempted !== true || receipt.line_delivery_succeeded !== true ||
+        !Number.isInteger(receipt.line_delivery_status) || receipt.line_delivery_status < 200 ||
+        receipt.line_delivery_status >= 300) throw Error("archive_delivery_invalid");
+    return {...row, fields:{...f, line_user_id:owner}};
+  });
+  return {status:"ready", inbox, ai:validateRows(resolved, owner, "ai", limit)};
 }
 const empty = status => ({status, inbox: [], ai: []});
 export async function readKenjiHistoryArchive(env, lineUserId) {
@@ -81,9 +118,7 @@ export async function readKenjiHistoryArchive(env, lineUserId) {
       const sameAccount = d => d?.base_id === context.baseId && d.line_user_id === lineUserId;
       const data = root.data;
       if (!sameAccount(data)) return empty("invalid");
-      if (data.schema === KENJI_HISTORY_ARCHIVE_SCHEMA) return {
-        status:"ready", inbox:validateRows(data.inbox,lineUserId,"inbox"), ai:validateRows(data.ai,lineUserId,"ai")
-      };
+      if (data.schema === KENJI_HISTORY_ARCHIVE_SCHEMA) return readAccount(data, lineUserId);
       if (data.schema !== KENJI_HISTORY_ARCHIVE_MANIFEST_SCHEMA || !Array.isArray(data.parts) ||
           data.parts.length < 1 || data.parts.length > MAX_PARTS) return empty("invalid");
       const parts = data.parts;
@@ -98,7 +133,6 @@ export async function readKenjiHistoryArchive(env, lineUserId) {
       const loaded = await Promise.all(parts.map(p=>read(key.slice(0,-5)+"/parts/"+p.sha256+".json",p.bytes)));
       if (loaded.some(p=>p.status === "unavailable")) return empty("unavailable");
       if (loaded.some(p=>p.status !== "ready")) return empty("invalid");
-      const ids = {inbox:new Set(), ai:new Set()};
       const all = {inbox:[], ai:[]};
       for (let i=0;i<parts.length;i++) {
         const p=parts[i], part=loaded[i];
@@ -107,15 +141,11 @@ export async function readKenjiHistoryArchive(env, lineUserId) {
             part.data.schema!==KENJI_HISTORY_ARCHIVE_SCHEMA ||
             part.data.inbox?.length!==p.inbox_count || part.data.ai?.length!==p.ai_count) return empty("invalid");
         for (const kind of ["inbox","ai"]) {
-          const validated=validateRows(part.data[kind],lineUserId,kind);
-          for (const row of part.data[kind]) {
-            if (ids[kind].has(row.id)) return empty("invalid");
-            ids[kind].add(row.id);
-          }
-          all[kind].push(...validated);
+          if (!Array.isArray(part.data[kind])) return empty("invalid");
+          all[kind].push(...part.data[kind]);
         }
       }
-      return {status:"ready",...all,shards:parts.length};
+      return {...readAccount(all,lineUserId,MAX_ROWS * parts.length),shards:parts.length};
     })();
     return await Promise.race([result, new Promise(resolve => { timer = setTimeout(() => resolve(empty("unavailable")), TIMEOUT_MS); })]);
   } catch (_) {
