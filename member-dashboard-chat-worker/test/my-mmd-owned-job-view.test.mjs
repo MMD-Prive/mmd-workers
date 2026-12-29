@@ -28,4 +28,6 @@ test('hidden and restored page clears old receipts and reloads for the current s
   assert.equal(renders,1,'stale request must not render');
   win.pagehide(); assert.equal(clears,3);
   win.pageshow({persisted:true}); assert.equal(clears,4); assert.equal(pending.length,3);
+  win.blur(); assert.equal(clears,5);
+  win.focus(); assert.equal(clears,6); assert.equal(pending.length,4);
 });
