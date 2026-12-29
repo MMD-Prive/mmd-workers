@@ -271,6 +271,10 @@ test("archive preview requires a matched final delivery, keeps source, Matrix an
     return {nowMs,ai:[reply],inbox:[input,output],matrix:[{last_event_id:"other"}],
       inventory:{ai:["kai_line_abc"],inbox:["line_abc","line_outbound_abc"],complete:true}};
   }
+  const wrapped=data();
+  wrapped.ai[0].fields.generated_reply="two\nwords";
+  wrapped.inbox[1].fields.admin_note=wrapped.inbox[1].fields.payload_json.sent_text="two words";
+  assert.equal(previewKenjiHistoryArchive(wrapped).ai[0].reason,"backup_review");
   const report=previewKenjiHistoryArchive(data());
   assert.equal(report.delete_allowed,false);
   assert.deepEqual(report.ai.map(x=>x.reason),["backup_review"]);
@@ -289,5 +293,42 @@ test("archive preview requires a matched final delivery, keeps source, Matrix an
     x=>x.inbox[1].fields.admin_note="changed",x=>x.ai[0].fields.line_user_id=OTHER]){
     const input=data();change(input);const z=previewKenjiHistoryArchive(input);
     assert.ok([...z.ai,...z.inbox].every(x=>x.reason!=="backup_review"));
+  }
+});
+
+test("ownerless replies require one confirmed outbound row across all shards", async () => {
+  const t="2026-10-01T00:00:00Z";
+  function sample() {
+    const reply=ai(3,"abc",t,"two\nwords");
+    delete reply.fields.line_user_id;
+    reply.fields.linked_console_inbox_id="line_abc";
+    reply.fields.payload_json={...JSON.parse(reply.fields.payload_json),guard_blocked:false};
+    const out=inbox(2,"outbound_abc",t,"two words");
+    Object.assign(out.fields,{source:"line_oa",status:"done",admin_note:"two words",
+      payload_json:{direction:"outbound",source_event_id:"abc",actual_sent:true,delivery_status:"sent",sent_text:"two words"}});
+    return {...archive(),inbox:[inbox(1,"abc",t,"question"),out],ai:[reply]};
+  }
+  for (const split of [false,true]) {
+    const f=setup(), a=sample();
+    if(split) await seedShards(f,a,1); else await f.seed(a);
+    const result=await readKenjiHistoryArchive(f.env,USER);
+    assert.equal(result.status,"ready");
+    assert.equal(result.ai[0].fields.line_user_id,USER);
+    assert.equal(result.ai[0].fields.generated_reply,"two\nwords");
+    assert.equal(result.inbox[1].fields.admin_note,"two words");
+    assert.equal(a.ai[0].fields.line_user_id,undefined);
+  }
+  for(const mutate of [
+    a=>a.inbox.pop(),a=>a.inbox[1].fields.line_user_id=OTHER,
+    a=>a.ai[0].fields.payload_json.source_user_id=OTHER,
+    a=>a.ai[0].fields.linked_console_inbox_id="line_other",
+    a=>a.ai[0].fields.generated_reply="twowords",
+    a=>a.ai[0].fields.payload_json.line_delivery_status=500,
+    a=>a.inbox[1].fields.payload_json.actual_sent=false,
+    a=>a.inbox.push({...a.inbox[1],id:"rec00000000000004"}),
+    a=>a.ai.push({...a.ai[0],id:"rec00000000000005"})
+  ]){
+    const f=setup(),a=sample();mutate(a);await seedShards(f,a,1);
+    assert.deepEqual(await readKenjiHistoryArchive(f.env,USER),{status:"invalid",ai:[],inbox:[]});
   }
 });
