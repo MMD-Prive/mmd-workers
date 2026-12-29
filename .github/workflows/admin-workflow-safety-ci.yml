@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   contracts:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3928 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/3894-receipt-conflicts-and-job-order' && 'mmd-pr3928-ubuntu-ephemeral' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5

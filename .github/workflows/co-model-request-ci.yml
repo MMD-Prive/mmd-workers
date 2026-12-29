@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   fixture-tests:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3928 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/3894-receipt-conflicts-and-job-order' && 'mmd-pr3928-ubuntu-ephemeral' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
         with:
