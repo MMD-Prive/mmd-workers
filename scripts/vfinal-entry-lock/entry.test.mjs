@@ -189,3 +189,6 @@ test('QR after CARE BACK and login recovery preserve the intended screen',async(
   assert.equal(await trace(login+'&code=fixture&state=example&liffRedirectUri='+encodeURIComponent(login),false),'profile');
   assert.equal(await trace(root+'/my-mmd/home/?utm_source=old',false),'_home');
 });
+
+// Include staging-only first-entry regressions in the existing V Final CI gate.
+import './curated-qa.test.mjs';
