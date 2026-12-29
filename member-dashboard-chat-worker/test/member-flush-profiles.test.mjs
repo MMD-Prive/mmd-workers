@@ -234,8 +234,10 @@ test('Production Next LV dispatch mounts profiles and injects only mutable Home 
   assert.equal(originRequests.length, 0);
   const home = await routeProductionNextLv(request(MOUNT + '/_home?view=home'), env);
   const homeHtml = await home.text();
-  assert.equal(homeHtml, attachMemberFlushHomeEntry(html));
-  assert.equal(homeHtml.replace('<script id="mmd-member-flush-entry" src="/my-mmd/profiles/entry.js" defer></script>', ''), html);
+  const receiptLink = '<script id="mmd-owned-job-link" src="/my-mmd/_owned-job-link.js" defer></script>';
+  assert.equal(homeHtml, attachMemberFlushHomeEntry(html).replace('</body>', receiptLink + '</body>'));
+  assert.equal(homeHtml.replace(receiptLink, '').replace('<script id="mmd-member-flush-entry" src="/my-mmd/profiles/entry.js" defer></script>', ''), html);
+  assert.equal((homeHtml.match(/id="mmd-owned-job-link"/g) || []).length, 1);
   assert.equal((homeHtml.match(/id="mmd-member-flush-entry"/g) || []).length, 1);
   assert.equal(attachMemberFlushHomeEntry(homeHtml), homeHtml);
   assert.equal(attachMemberFlushHomeEntry(html + '</body>'), html + '</body>');
