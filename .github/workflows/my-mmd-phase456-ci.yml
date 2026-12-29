@@ -27,6 +27,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Read-only contracts and regression
+        env:
+          NODE_OPTIONS: --experimental-default-type=module
         run: >-
           node --experimental-global-webcrypto --experimental-vm-modules --test
           member-pages-worker/test/member-attention.test.mjs
