@@ -32,7 +32,7 @@ permissions:
   contents: read
 jobs:
   direct-chat:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3931 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/vfinal-entry-lock-113' && 'mmd-pr3931-ubuntu-ephemeral' || 'ubuntu-latest' }}
     env:
       MMS_CHAT_REQUIRE_SQLITE: '1'
     steps:
@@ -44,7 +44,7 @@ jobs:
       - name: Test direct chat, SQLite isolation, moderation and browser DOM flows
         run: node --test mms-worker/test/mms-chat-policy.test.mjs mms-worker/test/mms-chat-store.test.mjs mms-worker/test/mms-chat-runtime.test.mjs member-dashboard-chat-worker/test/mms-direct-chat-page.test.mjs
   contracts:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3931 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/vfinal-entry-lock-113' && 'mmd-pr3931-ubuntu-ephemeral' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
