@@ -55,6 +55,6 @@ jobs:
           node --check scripts/redirect-route-retirement-scope.mjs
           node --test scripts/redirect-route-retirement-scope.test.mjs scripts/my-mmd-workflow-guards.test.mjs
       - name: Owner-scoped booking receipt contracts
-        run: node --test member-dashboard-chat-worker/test/my-mmd-owned-job-receipts.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-dispatch.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-gateway.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-view.test.mjs
+        run: node --test member-dashboard-chat-worker/test/my-mmd-owned-job-receipts.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-dispatch.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-gateway.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-view.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-center.test.mjs member-dashboard-chat-worker/test/my-mmd-payment-center-panel.test.mjs member-dashboard-chat-worker/test/my-mmd-payment-center-gateway.test.mjs
       - name: Check V Final pin and replay the 113 MY MMD entry URLs
         run: node --test scripts/vfinal-entry-lock/entry.test.mjs

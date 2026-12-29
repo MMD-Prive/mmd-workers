@@ -1,4 +1,5 @@
 import { memberFlushReturnTarget, routeMemberFlushProfiles } from './member-flush-profiles.js';
+import { attachOwnedJobLink } from './my-mmd-owned-job-center.mjs';
 
 const HOSTS = new Set(["mmdbkk.com", "www.mmdbkk.com"]);
 const NEXT_ROOT = "/my-mmd/";
@@ -52,7 +53,7 @@ async function previewProxy(request, env, upstreamPath, page, release, homeEntry
       const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
       if (hex !== '4298390bad29ed5ad621e632ce2d583429fdec960466132ee5622841c430ff41') return previewEmpty(503);
     }
-    body = homeEntry ? attachMemberFlushHomeEntry(html) : html;
+    body = homeEntry ? attachOwnedJobLink(attachMemberFlushHomeEntry(html)) : html;
   }
   return new Response(body, {
     status: 200,
@@ -235,3 +236,4 @@ export function attachProductionNextLvReturn(html, target) {
     .replace(EXISTING, EXISTING.replace("void hydrateMemberHome();", `${navigate} return;`))
     .replace(PROFILE, `      // mmd-production-next-lv-return\n      if (appEntered) { ${navigate} return payload.data || {}; }\n${PROFILE}`);
 }
+
