@@ -1,5 +1,5 @@
 import { archiveQaContext } from "../../shared/airtable-archive-qa.mjs";
-import { historyArchiveRequested, readKenjiHistoryArchive, mergeKenjiHistoryRows, historyRowBelongsTo } from "../../shared/kenji-history-archive.mjs";
+import { resolveKenjiMatrixReply, historyArchiveRequested, readKenjiHistoryArchive, mergeKenjiHistoryRows, historyRowBelongsTo } from "../../shared/kenji-history-archive.mjs";
 const DEFAULT_BASE_ID = "appsV1ILPRfIjkaYg";
 const DEFAULT_TABLES = Object.freeze({
   clients: "tblVv58TCbwh5j1fS",
@@ -398,14 +398,26 @@ async function readMatrix(params, env, archiveRead) {
       env,
       tableName(env, "aiMessageEvents"),
       [{ field: "event_id", value: matrix.last_event_id }],
-      1,
-      CONVERSATION_FIELDS,
+      archiveRequested ? 2 : 1,
+      archiveRequested ? [...CONVERSATION_FIELDS,"linked_console_inbox_id","generated_reply","payload_json"] : CONVERSATION_FIELDS,
       "created_at"
     );
     if (!archiveRequested) {
       if (events[0]) lastEvent = projectMatrixEvent(events[0]);
     } else {
-      const event = events.find(row => row.fields?.event_id === matrix.last_event_id && historyRowBelongsTo(row,lineUserId));
+      const candidate = events.length === 1 && events[0].fields?.event_id === matrix.last_event_id ? events[0] : null;
+      let event = historyRowBelongsTo(candidate,lineUserId) ? candidate : null;
+      const suffix = /^kai_line_([A-Za-z0-9._:-]{3,120})$/.exec(matrix.last_event_id)?.[1];
+      if (candidate && !candidate.fields.line_user_id && suffix && historyRowBelongsTo(candidate,lineUserId,true)) {
+        const outbound = await listRecords(env,tableName(env,"consoleInbox"),
+          [{field:"inbox_id",value:"line_outbound_"+suffix}],2,HISTORY_CONSOLE_FIELDS,"created_at");
+        if (outbound.length) event = resolveKenjiMatrixReply(candidate,outbound,lineUserId);
+        else {
+          const history = await (archiveRead || readKenjiHistoryArchive(env,lineUserId));
+          if (history.status === "ready") event = resolveKenjiMatrixReply(candidate,
+            history.inbox.filter(r=>r.fields.inbox_id==="line_outbound_"+suffix),lineUserId);
+        }
+      }
       if (event) { lastEvent = projectMatrixEvent(event); lastEventSource = "live"; }
       else if (events.length) { lastEventSource = "identity_mismatch"; }
       else {
