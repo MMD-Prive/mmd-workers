@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {oaMembershipDecision,oaMembershipMessage} from '../src/kenji-oa-membership.mjs';
 import {CATEGORY_REPLY_GRANT,phase2MyStatusReply,membershipUriButton,withCategoryReplyGrant,categoryReplyTransportAllowed,restrictedReplyCategories} from '../src/kenji-reply-category-gate.mjs';
 
-const url='https://www.mmdbkk.com/member/liff?intent=status&world=public', label='เช็กสิทธิ์และต่ออายุ';
+const url='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22', label='เช็กสิทธิ์และต่ออายุ';
 const status22='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const ems='https://example.com/ems', gws='https://example.com/gws';
 const source=readFileSync(new URL('../src/kenji-seed-line-runtime.mjs',import.meta.url),'utf8');

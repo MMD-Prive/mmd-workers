@@ -21,7 +21,7 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
   return careBackContinuation(event, env) || Boolean(oaMembershipChoice(event, env)) || /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
-const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
+const phase2StatusUrl = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const renewalUrl = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package';
 const careBackRenewalUrl = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
 const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
