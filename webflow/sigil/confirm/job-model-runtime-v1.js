@@ -74,9 +74,10 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
   if (window.__mmdModelWorkNavigationV1) return;
   window.__mmdModelWorkNavigationV1 = true;
 
+  const consoleJobPath = "/sigil/model/console/fold/job";
   const routes = [
     ["Jobs", "/sigil/model/dashboard/jobs"],
-    ["แจ้งการเดินทาง · ETA", "/sigil/model/dashboard/r5-qa/fold/job"],
+    ["แจ้งการเดินทาง · ETA", consoleJobPath],
     ["Rule/model", "/rules/model"],
   ];
 
@@ -92,7 +93,7 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
         const url = new URL(path, location.origin);
         const lang = new URL(location.href).searchParams.get("lang");
         if (["th", "en", "zh"].includes(lang)) url.searchParams.set("lang", lang);
-        if(path==="/sigil/model/dashboard/r5-qa/fold/job"){
+        if(path===consoleJobPath){
           link.dataset.travelEta="1";
           link.referrerPolicy="no-referrer";
         } else link.href = url.pathname + url.search;
@@ -118,7 +119,7 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
       if (eta.textContent !== label) eta.textContent = label;
       const id=root.dataset.etaSession;
       if(id && root.querySelector("[data-m-success]:not([hidden])")){
-        const url=new URL("/sigil/model/dashboard/r5-qa/fold/job","https://mmdbkk.com");
+        const url=new URL(consoleJobPath,"https://mmdbkk.com");
         url.searchParams.set("session_id",id);
         if(["th","en","zh"].includes(lang)) url.searchParams.set("lang",lang);
         if(eta.href!==url.href) eta.href=url.href;
