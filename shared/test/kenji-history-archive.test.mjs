@@ -332,3 +332,40 @@ test("ownerless replies require one confirmed outbound row across all shards", a
     assert.deepEqual(await readKenjiHistoryArchive(f.env,USER),{status:"invalid",ai:[],inbox:[]});
   }
 });
+
+test("ownerless live event overlaps R2: Matrix and report require verified identity",async()=>{
+  const t="2026-10-01T00:00:00Z",f=setup(),hash=await hashHex("line_ofc:"+USER);
+  const reply=ai(3,"abc",t,"two\nwords");
+  delete reply.fields.line_user_id;
+  reply.fields.linked_console_inbox_id="line_abc";
+  reply.fields.payload_json={...JSON.parse(reply.fields.payload_json),guard_blocked:false};
+  const out=inbox(2,"outbound_abc",t,"two words");
+  Object.assign(out.fields,{source:"line_oa",status:"done",admin_note:"two words",
+    payload_json:{direction:"outbound",source_event_id:"abc",actual_sent:true,delivery_status:"sent",sent_text:"two words"}});
+  await f.seed({...archive(),inbox:[out],ai:[reply]});
+  f.env.KENJI_REPORT_ARCHIVE_USERS=[USER];
+  const original=f.env.AIRTABLE_HTTP.fetch.bind(f.env.AIRTABLE_HTTP);
+  let rows=[reply],outputs=[out];
+  f.env.AIRTABLE_HTTP.fetch=async req=>{
+    const url=new URL(req.url);
+    if(url.pathname.endsWith("tblS6iRgPjYLBqZJh"))return Response.json({records:[{id:"rec00000000000091",fields:{Client:[CLIENT],conversation_id_hash:hash,last_event_id:"kai_line_abc"}}]});
+    if(url.pathname.endsWith(AI))return Response.json({records:rows});
+    if(url.pathname.endsWith(INBOX))return Response.json({records:outputs});
+    return original(req);
+  };
+  const matrix=async()=>await (await handleKenjiControlRequest(new Request("https://qa.invalid/v1/admin/kenji/control/conversations?view=matrix&line_user_id="+USER),f.env)).json();
+  assert.equal((await matrix()).last_event_source,"live");
+  outputs=[];assert.equal((await matrix()).last_event_source,"live");
+  outputs=[out,out];assert.equal((await matrix()).last_event_source,"identity_mismatch");
+  outputs=[{...out,fields:{...out.fields,line_user_id:OTHER}}];assert.equal((await matrix()).last_event_source,"identity_mismatch");
+  rows=[reply,reply];assert.equal((await matrix()).last_event_source,"identity_mismatch");
+  const metric=()=>readCustomerActivity30d(f.env,Date.parse(t));
+  rows=[];const baseline=await metric();assert.equal(baseline.events_30d,1);
+  rows=[{id:reply.id,fields:{fldwQ7bkMtguRxqz7:t,fldLKqJoqprDDM7t6:"kai_line_abc"}}];
+  assert.deepEqual(await metric(),baseline);
+  rows[0].id="rec00000000000066";
+  assert.equal((await metric()).reason,"archive_identity_conflict");
+  rows[0].fields.fldvFSHjZQ5tLBLd4="line_abc";assert.deepEqual(await metric(),baseline);
+  rows[0].fields.fldwQ7bkMtguRxqz7="2026-10-02T00:00:00Z";
+  assert.equal((await metric()).reason,"archive_identity_conflict");
+});
