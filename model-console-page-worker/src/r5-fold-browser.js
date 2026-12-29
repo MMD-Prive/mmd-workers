@@ -209,6 +209,67 @@ function rewritePresentationPaths(parsed, paths) {
   }
 }
 
+function mountPrivateArrival(win, job, lang) {
+  if (!validSession(job) || job.model_work_lane !== "private_model") return;
+  const state = job.normalized_state || job.state;
+  if (!["en_route", "nearby"].includes(state)) return;
+  const doc = win.document, id = job.session_id;
+  const card = doc.querySelector('#sigil-model-console-v3[data-fold-side="sigil"]');
+  const group = card?.querySelector("[data-primary-actions]");
+  const matches = () => group?.isConnected && card.querySelector("[data-session-id]")?.textContent === id;
+  if (!matches()) return;
+  const labels = lang === "en"
+    ? ["Almost there", "At the meeting point", "Tap to notify the customer via LINE.", "Saving…", "Saved · Sent to LINE", "Saved · LINE delivery unconfirmed", "Check status"]
+    : lang === "zh"
+      ? ["即将到达", "已到达约定地点", "点击后将通过 LINE 通知客户。", "保存中…", "已保存 · 已发送至 LINE", "已保存 · LINE 发送待确认", "查看状态"]
+      : ["ใกล้ถึงแล้ว", "ถึงจุดนัดหมายแล้ว", "กดเพื่อแจ้งลูกค้าทาง LINE", "กำลังบันทึก…", "บันทึกแล้ว · ส่งเข้า LINE แล้ว", "บันทึกแล้ว · ยังไม่ยืนยันการส่ง LINE", "ตรวจสอบสถานะอีกครั้ง"];
+  const choices = [
+    ["mark_nearby", "nearby", labels[0]],
+    ["mark_arrived", "arrived", labels[1]]
+  ].filter(([action]) => job.allowed_actions.includes(action) && (action !== "mark_nearby" || state === "en_route"));
+  const buttons = [], note = doc.createElement("p");
+  note.setAttribute("role", "status");
+  note.textContent = labels[2];
+  let locked = false;
+  for (const [action, target, label] of choices) {
+    const button = group.querySelector('[data-action="' + action + '"]');
+    if (!button) continue;
+    buttons.push(button);
+    button.textContent = label;
+    button.disabled = false;
+    button.onclick = async () => {
+      if (locked || button.disabled || !matches()) return;
+      locked = true;
+      for (const other of buttons) other.disabled = true;
+      note.textContent = labels[3];
+      try {
+        const res = await win.fetch("/v1/model/session/action", {
+          method: "POST", credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30000),
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ action, session_id: id })
+        });
+        const data = await res.json(), saved = data?.session;
+        if (!matches()) return;
+        if (!res.ok || data?.ok !== true || saved?.session_id !== id || saved.model_work_lane !== "private_model" ||
+            (saved.normalized_state || saved.state) !== target) throw Error();
+        if (data.notification?.delivered === true) {
+          note.textContent = labels[4];
+          win.setTimeout(() => { if (matches()) win.location.reload(); }, 1500);
+          return;
+        }
+        note.textContent = labels[5];
+      } catch {
+        if (!matches()) return;
+        note.textContent = labels[6];
+      }
+      // A timeout can follow a successful write. Re-read the job, never replay the action.
+      button.textContent = labels[6];
+      button.onclick = () => win.location.reload();
+      button.disabled = false;
+    };
+  }
+  if (buttons.length) group.before(note);
+}
+
 // Private My Console only. Read the verified status, never payment amounts or slip data.
 function mountPrivatePayment(win, job, lang) {
   if (job?.model_work_lane !== "private_model") return;
@@ -362,6 +423,7 @@ export async function bootProductionFold(win = globalThis.window) {
   win.document.body.dataset.r5FoldState = response.headers.get("X-MMD-Fold-State");
   win.document.body.replaceChildren(...parsed.body.childNodes);
   if (currentJob) mountPrivatePayment(win, currentJob, foldCopy(renderUrl.searchParams.get("lang")).lang);
+  if (currentJob) mountPrivateArrival(win, currentJob, foldCopy(renderUrl.searchParams.get("lang")).lang);
   // DOMParser intentionally leaves scripts inert. Restart only the existing
   // approved opening animation after the rendered dashboard has been mounted.
   for (const script of scripts) {
