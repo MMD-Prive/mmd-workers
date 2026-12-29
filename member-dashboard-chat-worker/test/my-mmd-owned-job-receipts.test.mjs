@@ -30,3 +30,17 @@ test('switching account during upstream read suppresses the response',async()=>{
  const x=setup();x.duringRead(x.switchOwner);
  assert.equal((await ownedJobReceipts(req(),x.env)).status,401);
 });
+test('Curated and SĪGIL sessions read only their own job history',async()=>{
+ const a='U'+'1'.repeat(32),b='U'+'2'.repeat(32);
+ const owners={curated:{lineUserId:a,memberId:'curated'},sigil:{lineUserId:b,memberId:'sigil'}};
+ const ledger={ [a]:{...item,date:'2026-12-01'}, [b]:{...item,date:'2026-12-02'} };
+ const pages={AUTH_SERVICE_MEMBER_TO_PAYMENTS:'test',PAYMENTS_WORKER:{fetch:async request=>{
+  const {line_user_id}=await request.json();return Response.json({ok:true,authority:'owned_jobs_v1',items:[ledger[line_user_id]]});
+ }}};
+ const env={MEMBER_PAGES_WORKER:{fetch:request=>memberJobHistory(request,pages,async r=>owners[r.headers.get('cookie')])}};
+ for(const [cookie,date] of [['curated','2026-12-01'],['sigil','2026-12-02'],['curated','2026-12-01']]){
+  const result=await ownedJobReceipts(req('',{headers:{cookie}}),env);
+  assert.equal(result.status,200);assert.equal((await result.json()).items[0].date,date);
+ }
+ assert.equal((await ownedJobReceipts(req('',{headers:{cookie:'unknown'}}),env)).status,401);
+});
