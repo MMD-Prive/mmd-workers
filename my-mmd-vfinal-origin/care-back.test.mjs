@@ -4,14 +4,14 @@ import {createHash,createHmac} from 'node:crypto';
 import {readCouponOwner} from '../member-pages-worker/src/member-app-api-runtime.js';
 import {readFileSync} from 'node:fs';
 import {Script} from 'node:vm';
-import {buildOrigin} from './build.mjs';
+import {buildCareBackCandidate} from './build.mjs';
 import {rollbackSnapshot} from './rollback.mjs';
 import {routeProductionNextLv} from '../member-dashboard-chat-worker/src/my-mmd-production-next-lv.js';
 import {readCareBackCoupons} from '../member-pages-worker/src/vfinal-care-back.js';
 import evidence from '../my-status-care-back-evidence-worker/index.mjs';
 import {CAMPAIGN, PHASE2_CONFIRMED_BEFORE_MS as cutoff} from '../scripts/care-back-phase2-premium-preview.mjs';
 
-const {release,files,skin} = buildOrigin();
+const {release,files,skin} = buildCareBackCandidate();
 // The production Gateway pin is sealed separately from buildOrigin's artifact fixture.
 const gatewayRelease = JSON.parse(readFileSync(new URL('../scripts/member-connection-release-20261215/retry/candidate-release.json', import.meta.url), 'utf8')).release;
 const base = 'https://mmdbkk.com';

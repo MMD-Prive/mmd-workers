@@ -9,7 +9,7 @@ on:
       - 'my-mmd-vfinal-origin/**'
       - 'member-dashboard-chat-worker/src/my-mmd-production-next-lv.js'
       - 'member-dashboard-chat-worker/test/my-mmd-previous-release-entry.test.mjs'
-      - 'scripts/member-connection-release-20261215/retry/candidate-release.json'
+      - 'scripts/member-connection-release-20261215/retry/**'
       - 'member-pages-worker/src/vfinal-care-back.js'
       - 'my-status-care-back-evidence-worker/index.mjs'
       - 'isolated-qa-staging-worker/next-lv/**'
@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3931 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/vfinal-entry-lock-113' && 'mmd-pr3931-ubuntu-ephemeral' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -30,8 +30,8 @@ jobs:
         with:
           node-version: '22'
       - name: Offline contracts
-        run: node --test my-mmd-vfinal-origin/build.test.mjs my-mmd-vfinal-origin/care-back.test.mjs member-dashboard-chat-worker/test/my-mmd-previous-release-entry.test.mjs
-      - name: Build from staging V Final
+        run: node --test my-mmd-vfinal-origin/build.test.mjs my-mmd-vfinal-origin/care-back.test.mjs my-mmd-vfinal-origin/profile-review.test.mjs scripts/vfinal-entry-lock/entry.test.mjs member-dashboard-chat-worker/test/my-mmd-previous-release-entry.test.mjs
+      - name: 'Reproduce approved V Final from #3515 and #3529'
         run: |
           set -o pipefail
           node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" | tee "$RUNNER_TEMP/vfinal-build.json"
@@ -48,7 +48,29 @@ jobs:
             cat "$RUNNER_TEMP/vfinal-lock.sha256"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # One PR only. Preserve the sealed CI archive on the disposable runner for local retrieval.
+      - name: Round-trip PR 3931 archive and record digests
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 3931 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/vfinal-entry-lock-113'
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$HOME/pr3931-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
+          test ! -e "$out"
+          tar -C "$RUNNER_TEMP/vfinal" -czf "$out" .
+          restored="$(mktemp -d)"
+          tar -C "$restored" -xzf "$out"
+          lock="$(cat "$RUNNER_TEMP/vfinal-lock.sha256")"
+          node my-mmd-vfinal-origin/artifact.mjs verify "$restored" "$GITHUB_SHA" "$lock"
+          digest="$(sha256sum "$out" | cut -d ' ' -f1)"
+          echo "Verified archive SHA256 $digest"
+          {
+            echo 'PR 3931 only. Verified extracted files. Archive for local review only.'
+            echo "Source $GITHUB_SHA"
+            echo "Archive SHA256 $digest"
+            echo "Lock SHA256 $lock"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 3931 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/vfinal-entry-lock-113') }}
         with:
           name: my-mmd-vfinal-origin-${{ github.run_id }}
           path: ${{ runner.temp }}/vfinal

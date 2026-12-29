@@ -1,0 +1,17 @@
+/* MY MMD V Final: Production overlay. Members never see the world switch, and the
+   photo label on the access/verify hero no longer sits over the heading. */
+#app .next-worlds{display:none!important}
+#app .next-access-photo>span{display:none!important}
+#app a.primary[data-vf-wish]{margin:20px 0 8px}
+/* SĪGIL Home round 2: booking card and booking dashboard (theme tokens from next-lv.css). */
+#app .vf-book,#app .vf-dash{margin:22px 0 6px;padding:20px 18px;border:1px solid var(--line);border-radius:18px;background:var(--panel)}
+#app .vf-book h2,#app .vf-dash h2{margin:6px 0 0;font-size:24px;line-height:1.25}
+#app .vf-book>p:not(.eyebrow){margin:6px 0 16px;color:var(--muted)}
+#app .vf-book a.primary{margin:0}
+#app .vf-dash{margin-top:14px;border-color:var(--gold)}
+#app .vf-dash-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#app .vf-dash-state{flex:none;padding:4px 10px;border:1px solid var(--gold);border-radius:999px;color:var(--gold);font-size:13px}
+#app .vf-dash-meta{margin:8px 0 0;color:var(--muted)}
+#app .vf-dash-todo{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;margin-top:12px;padding:0 14px;border-radius:12px;background:var(--accent);color:var(--on);text-decoration:none}
+#app .vf-dash-todo b{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+#app .vf-dash-more{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;margin-top:10px;padding:0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit}

@@ -46,6 +46,14 @@ function summarize(dir, pin, source) {
   assert.match(config, /^preview_urls = false$/m);
   assert.doesNotMatch(config, /^\s*(?:routes?\s*=|\[\[routes?\]\])/m);
   assert.ok(readFileSync(join(dir, 'release.mjs'), 'utf8').startsWith('export const RELEASE = ' + JSON.stringify(pin.release) + ';\n'));
+  // The build SHA changes per PR. All payload bytes must still match the
+  // independent #3529 composition lock, including the Worker and configuration.
+  const approved = readFileSync(new URL('../scripts/member-connection-release-20261215/retry/candidate/artifact-lock.json', import.meta.url));
+  assert.equal(hash(approved), '70d0c21e71197da96ce1f965f3ea3bba52f2b530cddf413dc02c1236d9857058');
+  const lock = JSON.parse(approved);
+  assert.equal(pin.release, lock.release);
+  assert.equal(pin.worker, lock.worker);
+  assert.deepEqual(files, lock.files, 'packaged files differ from approved V Final');
   return {release: pin.release, worker: pin.worker, source, files};
 }
 
