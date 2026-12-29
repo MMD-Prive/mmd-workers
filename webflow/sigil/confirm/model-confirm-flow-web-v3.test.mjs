@@ -42,11 +42,11 @@ function fixture(options = {}) {
     get pending() { return timers.size; } };
 }
 
-test('one web navigation preserves signed source history and unrelated state', () => {
+test('manual console navigation preserves signed source history and unrelated state', () => {
   const p = fixture({state:{other:42}, search:'?t=do-not-forward&lang=en&liff_env=published'});
   p.tick(); p.tick(); p.flush(); p.tick(); p.flush();
-  assert.deepEqual(p.navigations, ['/sigil/model/dashboard?handoff=job-confirmed&lang=en&liff_env=published']);
-  assert.equal(p.state.other,42); assert.equal(p.state.__mmdWebConfirmVisitedV3,true); assert.equal(p.markWrites,1);
+  assert.deepEqual(p.navigations, []);
+  assert.equal(p.state.other,42); assert.equal(p.state.__mmdWebConfirmVisitedV3,undefined); assert.equal(p.markWrites,0);
   assert.ok(!JSON.stringify(p.state).includes('do-not-forward'));
 });
 test('Back with restored history state never redirects again', () => {
@@ -55,11 +55,11 @@ test('Back with restored history state never redirects again', () => {
 });
 test('bfcache restoration cannot replay handoff', () => {
   const p=fixture(); p.flush(); p.event('pagehide'); p.event('pageshow',{persisted:true}); p.tick(); p.flush();
-  assert.equal(p.navigations.length,1); assert.equal(p.disconnects,1); assert.equal(p.observations,2);
+  assert.equal(p.navigations.length,0); assert.equal(p.disconnects,1); assert.equal(p.observations,2);
 });
-test('unconfirmed state remains in place until success is exposed', () => {
+test('unconfirmed state remains in place even after confirmation', () => {
   const p=fixture({hidden:true}); p.flush(); assert.equal(p.markWrites,0);
-  p.success.hidden=false; p.tick(); p.flush(); assert.equal(p.navigations.length,1);
+  p.success.hidden=false; p.tick(); p.flush(); assert.equal(p.navigations.length,0);
 });
 for (const option of ['historyThrows','stateThrows','historyNoop']) test(`${option}: retain manual recovery without automatic redirect`, () => {
   const p=fixture({[option]:true}); p.tick(); p.flush(); assert.equal(p.navigations.length,0);
@@ -80,7 +80,7 @@ test('path change before timeout does not navigate', () => {
   const p=fixture(); p.location.pathname='/member/kenji'; p.flush(); assert.equal(p.navigations.length,0);
 });
 test('duplicate script execution cannot schedule duplicate navigation', () => {
-  const p=fixture(); p.run(); p.flush(); assert.equal(p.navigations.length,1); assert.equal(p.markWrites,1);
+  const p=fixture(); p.run(); p.flush(); assert.equal(p.navigations.length,0); assert.equal(p.markWrites,0);
 });
 test('unrelated page or missing root has no effects', () => {
   for(const opts of [{path:'/sigil/confirm/job-confirmation'},{noRoot:true}]){
@@ -89,7 +89,7 @@ test('unrelated page or missing root has no effects', () => {
 });
 test('query context is bounded and never copies token, next, identity or amounts', () => {
   const p=fixture({search:'?lang=evil&liff_env=https://evil.test&t=secret&next=https://evil.test&amount=10&client_id=x'});
-  p.flush(); assert.equal(p.navigations[0],'/sigil/model/dashboard?handoff=job-confirmed');
+  p.flush(); assert.equal(p.navigations.length,0);
 });
 test('V2 missing-payout guard remains fail closed and warning updates are idempotent', () => {
   const p=fixture({amount:'',hidden:true}); p.tick(); p.tick();
