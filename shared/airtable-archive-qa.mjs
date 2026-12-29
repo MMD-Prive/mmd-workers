@@ -91,3 +91,81 @@ export function kenjiHistoryRetentionGate(tableId, row, nowMs=Date.now()) {
   else reasons.push("unsupported_table");
   return {delete_allowed:false, reasons};
 }
+
+// Read-only screening for a verified QA backup trial. Never changes the
+// retention gate. A matching inbox row stays live as the identity anchor.
+export function previewKenjiHistoryArchive({ai, inbox, matrix, inventory, nowMs} = {}) {
+  if (!Number.isFinite(nowMs) || ![ai,inbox,matrix].every(Array.isArray) ||
+      !Array.isArray(inventory?.ai) || !Array.isArray(inventory?.inbox) ||
+      !inventory.ai.length || !inventory.inbox.length || !matrix.length ||
+      inventory.complete!==true || new Set([...ai,...inbox].map(r=>r.id)).size!==ai.length+inbox.length ||
+      [...ai,...inbox].some(r=>!/^rec[A-Za-z0-9]{14}$/.test(r.id))) throw Error("history_inventory_incomplete");
+  const cutoff = nowMs - 30*86400000;
+  const counts = keys => {
+    const out=new Map();
+    for(const k of keys) out.set(k,(out.get(k)||0)+1);
+    return out;
+  };
+  const eventCounts=counts(inventory.ai), inboxCounts=counts(inventory.inbox);
+  const refs = new Set(matrix.flatMap(m=>[m.last_event_id,m.pending_reference]).filter(Boolean));
+  const sent = new Map(ai.map(r=>[r.fields.event_id,r]));
+  const sources = new Map(inbox.map(r=>[r.fields.inbox_id,r]));
+  const safeId = s=>typeof s==="string" && /^[A-Za-z0-9._:-]{3,120}$/.test(s);
+  const exactUser = s=>typeof s==="string" && /^U[a-f0-9]{32}$/i.test(s);
+  const old = s=>typeof s==="string" && Number.isFinite(Date.parse(s)) && Date.parse(s)<cutoff;
+  const linked = f=>["linked_member","linked_session","linked_payment","Canonical Client",
+    "MMD — Client Intelligence Evidence","MMD — LIFF Renewal Sessions","member_id",
+    "linked_session_id","linked_payment_ref","error_message","handoff_required","handoff_reason"]
+    .some(k=>Array.isArray(f[k])?f[k].length:Boolean(f[k]));
+  const payload = f=>{try{return typeof f.payload_json==="string"?JSON.parse(f.payload_json):f.payload_json;}catch{return null;}};
+  const held = (id,...keys)=>[id,"kai_line_"+id,"line_"+id,"line_outbound_"+id,...keys].some(k=>refs.has(k));
+  const decide = (row,isAI)=>{
+    const f=row.fields, p=payload(f);
+    if(!old(f.created_at))return "recent_or_undated";
+    if(!p||linked(f))return "linked_or_incomplete";
+    const id=isAI?String(f.event_id||"").slice(9):p.source_event_id;
+    if(!safeId(id)||held(id,row.id,f.inbox_id,f.event_id,f.linked_console_inbox_id))return "matrix_or_invalid_id";
+    if(isAI){
+      if(f.channel!=="LINE_OFC"||f.final_status!=="sent"||!["low","medium"].includes(f.risk_level)||
+          p.guard_blocked!==false||p.line_delivery_attempted!==true||p.line_delivery_succeeded!==true||
+          !Number.isInteger(p.line_delivery_status)||p.line_delivery_status<200||p.line_delivery_status>=300)
+        return "delivery_or_review";
+      if(f.event_id!=="kai_line_"+id||eventCounts.get(f.event_id)!==1||
+          f.linked_console_inbox_id!=="line_"+id||inboxCounts.get(f.linked_console_inbox_id)!==1)
+        return "unresolved_reference";
+      const src=sources.get(f.linked_console_inbox_id)?.fields;
+      if(!src||src.source!=="line"||src.line_id!==id||!old(src.created_at)||linked(src))return "source_held";
+      const original=payload(src);
+      if(!exactUser(src.line_user_id)||original?.source_user_id!==src.line_user_id||
+          original?.source_message_id!==id||[f.line_user_id,p.line_user_id,p.source_user_id,original.line_user_id]
+          .some(uid=>uid && uid!==src.line_user_id))return "owner_mismatch";
+    }else{
+      if(f.status!=="done"||f.source!=="line_oa"||f.inbox_id!=="line_outbound_"+id||
+          inboxCounts.get(f.inbox_id)!==1||f.line_id!=="outbound_"+id||!exactUser(f.line_user_id)||
+          [p.source_user_id,p.line_user_id].some(uid=>uid&&uid!==f.line_user_id)||
+          p.direction!=="outbound"||p.actual_sent!==true||p.delivery_status!=="sent"||
+          !old(p.sent_at)||!p.sent_text||p.sent_text!==f.admin_note)
+        return "inbox_not_confirmed";
+    }
+    // A single turn has two stored rows. Never count an isolated draft,
+    // a mismatched final reply or a held counterpart as a complete pair.
+    return "backup_review";
+  };
+  const screen=(rows,isAI)=>rows.map(row=>({id:row.id,reason:decide(row,isAI),delete_allowed:false}));
+  const results={ai:screen(ai,true),inbox:screen(inbox,false),delete_allowed:false};
+  const byId=new Map([...results.ai,...results.inbox].map(r=>[r.id,r]));
+  const pairs=new Set();
+  for(const row of inbox){
+    if(byId.get(row.id).reason!=="backup_review") continue;
+    const f=row.fields, event="kai_line_"+payload(f).source_event_id;
+    const reply=sent.get(event), a=reply?.fields;
+    if(!reply || byId.get(reply.id).reason!=="backup_review" ||
+        sources.get(a.linked_console_inbox_id)?.fields.line_user_id!==f.line_user_id ||
+        typeof a.generated_reply!=="string" || !a.generated_reply.trim() ||
+        a.generated_reply!==f.admin_note || pairs.has(reply.id)) continue;
+    pairs.add(reply.id);pairs.add(row.id);
+  }
+  for(const item of byId.values()) if(item.reason==="backup_review"&&!pairs.has(item.id))
+    item.reason="unverified_counterpart";
+  return results;
+}
