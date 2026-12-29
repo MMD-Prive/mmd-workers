@@ -47,6 +47,12 @@
     if(document.visibilityState!=='visible') discard();
     else if(current===id){discard();render()}
   });
+  // A user can switch accounts in a separate window while this tab remains
+  // visible. Remove receipt DOM on blur; re-check the owner on focus.
+  window.addEventListener('blur',discard);
+  window.addEventListener('focus',()=>{
+    if(document.visibilityState==='visible' && current===id){discard();render()}
+  });
   window.addEventListener('pagehide',discard);
   window.addEventListener('pageshow',event=>{
     if(event.persisted && current===id){discard();render()}
