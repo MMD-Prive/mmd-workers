@@ -255,3 +255,39 @@ test("30-day merged activity includes R2-only accounts, dedupes per owner, fails
   records=[];assert.deepEqual(await readCustomerActivity30d(f.env,now),before);
   f.objects.clear();assert.equal((await readCustomerActivity30d(f.env,now)).available,false);
 });
+
+import {previewKenjiHistoryArchive} from "../airtable-archive-qa.mjs";
+test("archive preview requires a matched final delivery, keeps source, Matrix and receipt gates",()=>{
+  const nowMs=Date.parse("2026-12-29T00:00:00Z"),t="2026-10-01T00:00:00Z";
+  function data(){
+    const input=inbox(100,"abc",t,"question"),reply=ai(101,"abc",t,"answer");
+    Object.assign(input.fields,{status:"new"});
+    Object.assign(reply.fields,{linked_console_inbox_id:"line_abc",risk_level:"medium",
+      payload_json:JSON.stringify({...JSON.parse(reply.fields.payload_json),guard_blocked:false})});
+    delete reply.fields.line_user_id;
+    const output={id:"rec00000000000102",fields:{inbox_id:"line_outbound_abc",created_at:t,line_id:"outbound_abc",
+      line_user_id:USER,status:"done",source:"line_oa",admin_note:"answer",payload_json:{direction:"outbound",
+      source_event_id:"abc",actual_sent:true,delivery_status:"sent",sent_at:t,sent_text:"answer"}}};
+    return {nowMs,ai:[reply],inbox:[input,output],matrix:[{last_event_id:"other"}],
+      inventory:{ai:["kai_line_abc"],inbox:["line_abc","line_outbound_abc"],complete:true}};
+  }
+  const report=previewKenjiHistoryArchive(data());
+  assert.equal(report.delete_allowed,false);
+  assert.deepEqual(report.ai.map(x=>x.reason),["backup_review"]);
+  assert.equal(report.inbox[1].reason,"backup_review");
+  assert.notEqual(report.inbox[0].reason,"backup_review");
+  assert.ok([...report.ai,...report.inbox].every(x=>x.delete_allowed===false));
+  assert.throws(()=>previewKenjiHistoryArchive({...data(),matrix:[]}),/inventory_incomplete/);
+  for(const change of [
+    x=>x.matrix[0].last_event_id="abc",x=>x.matrix[0].pending_reference="kai_line_abc",
+    x=>x.inventory.ai.push("kai_line_abc"),x=>x.inventory.inbox.push("line_abc"),
+    x=>x.inbox[0].fields.line_user_id=OTHER,x=>x.inbox[1].fields.line_user_id=OTHER,
+    x=>x.ai[0].fields.generated_reply="draft",x=>x.ai[0].fields.handoff_required=true,
+    x=>x.ai[0].fields.linked_payment_ref="held",x=>x.inbox[0].fields.linked_session=["ref"],
+    x=>x.ai[0].fields.payload_json="{}",x=>x.ai[0].fields.risk_level="high",
+    x=>x.inbox[1].fields.payload_json.actual_sent=false,x=>x.ai[0].fields.created_at="2026-11-29T00:00:00Z",
+    x=>x.inbox[1].fields.admin_note="changed",x=>x.ai[0].fields.line_user_id=OTHER]){
+    const input=data();change(input);const z=previewKenjiHistoryArchive(input);
+    assert.ok([...z.ai,...z.inbox].every(x=>x.reason!=="backup_review"));
+  }
+});
