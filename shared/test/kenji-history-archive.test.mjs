@@ -211,6 +211,8 @@ test("actual 30-day audience reader is unchanged after removing simulated old ro
   let active=[boundary,recent,other,old,future,fallback], fetchCount=0;
   f.env.AIRTABLE_HTTP.fetch=async req=>{fetchCount++;const u=new URL(req.url);assert.equal(u.pathname,"/v0/"+BASE+"/"+AI);assert.equal(u.searchParams.get("returnFieldsByFieldId"),"true");
     const offset=u.searchParams.get("offset");return Response.json(offset?{records:active.slice(3)}:{records:active.slice(0,3),offset:"page2"});};
+  f.env.KENJI_REPORT_ARCHIVE_USERS=[USER];
+  await f.seed({...archive(),inbox:[],ai:[]});
   const before=await readCustomerActivity30d(f.env,now);
   active=active.filter(x=>x!==old);
   const after=await readCustomerActivity30d(f.env,now);
@@ -239,4 +241,17 @@ test("full original field-ID snapshots recover 401 raw rows byte-exact; no Airta
   await assert.rejects(recoverKenjiOriginalsQa(f.env,receipt),/archive_object_missing_or_changed/);
   f.env.AIRTABLE_BASE_ID=f.env.MMD_AIRTABLE_ARCHIVE_QA_BASE_ID="appsV1ILPRfIjkaYg";
   await assert.rejects(backupKenjiOriginalsQa(f.env,AI,fields,records.slice(0,1)),/archive_qa_isolation_required/);
+});
+
+test("30-day merged activity includes R2-only accounts, dedupes per owner, fails closed on lost archive",async()=>{
+  const f=setup(), at="2026-12-27T00:00:00Z", now=Date.parse(at);
+  f.env.KENJI_REPORT_ARCHIVE_USERS=[USER,OTHER];
+  await f.seed({...archive(),inbox:[],ai:[ai(10,"same",at,"ok")]});
+  await f.seed({...archive(OTHER),inbox:[],ai:[ai(11,"same",at,"ok",true,OTHER)]},OTHER);
+  let records=[{id:"rec00000000000012",fields:{fldwQ7bkMtguRxqz7:at,fldll0EoyTHt0jHHP:USER,fldLKqJoqprDDM7t6:"kai_line_same"}}];
+  f.env.AIRTABLE_HTTP.fetch=async()=>Response.json({records});
+  const before=await readCustomerActivity30d(f.env,now);
+  assert.equal(before.events_30d,2);assert.equal(before.unique_contacts_30d,2);
+  records=[];assert.deepEqual(await readCustomerActivity30d(f.env,now),before);
+  f.objects.clear();assert.equal((await readCustomerActivity30d(f.env,now)).available,false);
 });
