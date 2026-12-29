@@ -70,6 +70,9 @@ test('only Kenji changes; pin drift refused',()=>{
   assert.throws(()=>compose(files),/drift/);
   for(const name of ['payment-evidence.mjs','liff2027-rc22-qa.mjs'])
     assert.throws(()=>compose({...base,[name]:base[name]+' '}),/drift/);
+  // v426 requires the exact whole bundle, not only its five dependencies.
+  if (Object.hasOwn(base,'kenji3919-qa.mjs'))
+    assert.throws(()=>compose({...base,'kenji3919-qa.mjs':base['kenji3919-qa.mjs']+' '}),/drift/);
 });
 test('Hiright QA-A: expired, review only; exercise RC22 reader, adapter and client',async()=>{
   const {env,calls,open}=fixture();

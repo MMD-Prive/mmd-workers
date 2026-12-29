@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {manifest,once,preflight,ready,owner,rehearse,verify} from './upload-only.mjs';
-import {pin,sha,assessBaseline} from './upload-only.mjs';
+import {pin,sha,assessBaseline,inheritanceMetadata} from './upload-only.mjs';
 // Neither full Worker belongs in Git. Run the contract checks even without artifacts.
 const m=manifest(),b=m.baseline,c=m.candidate,copy=structuredClone;
 const prefix='QA_V'+b.number;
@@ -9,6 +9,9 @@ const baseFile=process.env[prefix+'_BASE'],artifact=process.env[prefix+'_CANDIDA
 const exact=baseFile||artifact?test:test.skip;
 const read=path=>JSON.parse(readFileSync(path,'utf8'));
 import {readFileSync} from 'node:fs';
+import {mkdtempSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 const state={account:m.account,target:m.target,baseline:b};
 const id='11111111-1111-4111-8111-111111111111';
 const proof={actor:'mmdprive',event:'workflow_dispatch',ref:'refs/heads/main',attempt:1,
@@ -48,9 +51,59 @@ for(const k of Object.keys(proof))test('missing '+k,()=>assert.throws(()=>owner(
 exact('multipart: fixed asset binding, strict inheritance, exact bytes',async()=>{
  const f=rehearse(artifact),meta=JSON.parse(f.get('metadata')),actual={};
  assert.equal(meta.keep_assets,true);
- assert.deepEqual(meta.bindings,b.bindings.map(x=>x.type==='assets'?x:{name:x.name,type:'inherit',version_id:b.version}));
+ assert.deepEqual(meta.bindings,b.bindings.map(x=>x.type==='assets'?x:{name:x.name,type:'inherit'}));
  for(const [k,v] of f)if(k!=='metadata')actual[k]=sha(Buffer.from(await v.arrayBuffer()));
  assert.deepEqual(actual,{...b.modules,...m.delta});
+});
+test('script version inheritance has no unsupported version_id and rejects latest or traffic drift',()=>{
+ const fixture={...b,bindings:[...b.bindings,{name:'TEST_AI',type:'ai'},{name:'TEST_EMAIL',type:'send_email'}]};
+ const bindings=inheritanceMetadata(fixture);
+ assert.deepEqual(bindings.at(-2),{name:'TEST_AI',type:'inherit'});
+ assert.deepEqual(bindings.at(-1),{name:'TEST_EMAIL',type:'inherit'});
+ assert(bindings.every(x=>!Object.hasOwn(x,'version_id')));
+ assert.throws(()=>inheritanceMetadata({...fixture,latest:'other'}),/latest differs/);
+ assert.throws(()=>inheritanceMetadata({...fixture,versions:[{version_id:'other',percentage:100}]}),/traffic differs/);
+});
+test('mock strict inherit checks latest and traffic before and after, without network',async()=>{
+ const original={'entry3250.mjs':'entry','kenji-cta-qa.mjs':'kenji','blackcard-page.mjs':'black',
+  'hima-account-check.mjs':'hima','payment-evidence.mjs':'evidence'};
+ const code={...original,'entry3250.mjs':'new entry','kenji-cta-qa.mjs':'new kenji','owner-member-check.mjs':'owner'};
+ const hashes=x=>Object.fromEntries(Object.entries(x).map(([n,v])=>[n,sha(v)]));
+ const base={...b,modules:hashes(original),hash:pin(original)};
+ const bytes=Buffer.from(JSON.stringify(code));
+ const fake={...m,baseline:base,delta:hashes({'entry3250.mjs':code['entry3250.mjs'],
+   'kenji-cta-qa.mjs':code['kenji-cta-qa.mjs'],'owner-member-check.mjs':code['owner-member-check.mjs']}),
+   candidate:{...c,hash:pin(code),jsonSha256:sha(bytes),jsonBytes:bytes.length},
+   release_ready:true,asset_bytes_verified:true,static_asset_bytes:'VERIFIED',assets_version:base.version,live_asset_hashes:m.reference};
+ const serialized=JSON.stringify(fake),seal=sha(serialized);
+ const source=readFileSync(new URL('upload-only.mjs',import.meta.url),'utf8')
+   .replace("file('release-manifest.json')",JSON.stringify(serialized))
+   .replace('new URL(name,import.meta.url)','new URL(name,'+JSON.stringify(import.meta.url)+')')
+   .replace(proof.manifest,seal);
+ const mod=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const path=join(mkdtempSync(join(tmpdir(),'kenji-guard-')),'mock.json');
+ writeFileSync(path,bytes,{flag:'wx',mode:0o600});
+ const ownerProof={...proof,manifest:seal,hash:fake.candidate.hash,
+  approval_ref:'Per-3805-3812-v'+base.number+'-'+fake.candidate.hash+'-upload-only'};
+ const readback={...result,modules:hashes(code)};
+ for(const mode of ['ok','before-latest','before-traffic','second-latest','after-latest','after-traffic']){
+  let inspections=0,posts=0,reads=0;
+  const run=mod.once({inspect(){inspections++;const drift=mode==='before-latest'&&inspections===1||mode==='second-latest'&&inspections===2;
+    return {account:m.account,target:m.target,baseline:{...base,latest:drift?id:base.latest,
+     versions:mode==='before-traffic'&&inspections===1?[]:base.versions}}},
+   ownerEvidence(){return ownerProof},
+   postVersion(url,form,options){posts++;assert.match(url,/bindings_inherit=strict$/);
+    const meta=JSON.parse(form.get('metadata'));assert(meta.bindings.every(x=>!Object.hasOwn(x,'version_id')));
+    assert.deepEqual(options,{redirect:'error',retry:false});return id},
+   readVersionAndTraffic(){reads++;return {...readback,
+     latest:mode==='after-latest'?base.version:id,versions:mode==='after-traffic'?[]:base.versions}}
+  },path);
+  if(mode==='ok')assert.equal((await run()).traffic_changed,false);
+  else await assert.rejects(run());
+  await assert.rejects(run(),/no retry/);
+  assert.equal(posts,['ok','after-latest','after-traffic'].includes(mode)?1:0);
+  assert.equal(reads,['ok','after-latest','after-traffic'].includes(mode)?1:0);
+ }
 });
 test('readback never asserts static bytes',()=>assert.equal(verify(m,id,result).asset_bytes,'NOT_PROVEN'));
 for(const k of Object.keys(result))test('readback rejects '+k,()=>assert.throws(()=>verify(m,id,{...result,[k]:null})));
