@@ -32,10 +32,14 @@ for(const text of ['CARE BACK','Promotion','โปรเดือนนี้','
   const m=posts[0].messages[0];
   assert.equal(m.text.split('\n').at(-1),url);
   if(text!=='โปรสมาชิก'){
-    const [onePlusOne,premium]=m.text.split('\n\n');
+    const [onePlusOne,signup,premium]=m.text.split('\n\n');
     assert.match(onePlusOne,/ตรวจสิทธิ์โปร 1\+1 ถึง 31 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
     assert.match(onePlusOne,/สมัครก่อน 30 ก\.ย\. 2569 และยังไม่เคยได้รับสิทธิ์ 1\+1/);
-    assert.match(premium,/สมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ\.ย\. 2569 และยืนยันยอดภายใน 31 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
+    // Bonus must match shared/membership-promotion-policy.mjs: new Standard and new Premium +180 days.
+    assert.match(signup,/^สมัครใหม่ Standard หรือ Premium และชำระภายใน 31 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย รับเพิ่ม 180 วันครับ$/);
+    assert.doesNotMatch(signup,/90 วัน/);
+    assert.doesNotMatch(premium,/สมัครใหม่|180 วัน/);
+    assert.match(premium,/ต่ออายุ Premium ตั้งแต่ 27 พ\.ย\. 2569 และยืนยันยอดภายใน 31 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
     assert.match(premium,/90 วัน ครั้งเดียวต่อบัญชี/);
     assert.doesNotMatch(m.text,/10 ธ\.ค\./);
   }
