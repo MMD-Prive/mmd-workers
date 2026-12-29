@@ -256,7 +256,8 @@ export async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
   const qa = historyArchiveRequested(env);
   const eventField = "fldLKqJoqprDDM7t6";
   const fieldIds = Object.values(AI_MESSAGE_FIELDS);
-  if (qa) fieldIds.push(eventField);
+  const linkField = "fldvFSHjZQ5tLBLd4";
+  if (qa) fieldIds.push(eventField,linkField);
   const read = await readAirtableMetricRecords(env, tableId, fieldIds);
   if (!read.ok) return { available: false, state: "waiting", reason: read.reason };
 
@@ -283,19 +284,42 @@ export async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
       if (!duplicate) unique.push(row);
       return true;
     };
-    for (const row of rows) {
-      const owner = clean(row.fields?.[AI_MESSAGE_FIELDS.lineUserId],80);
-      if (!accept(row,owner,row.fields?.[eventField])) return waiting("archive_identity_conflict");
-    }
+    const archived = [], byEvent = new Map(), byRecord = new Map();
     for (const owner of roster) {
       const history = await readKenjiHistoryArchive(env,owner);
       if (history.status!=="ready") return waiting("archive_report_incomplete");
       for (const row of history.ai) {
-        const fields = {[AI_MESSAGE_FIELDS.createdAt]:row.fields.created_at,
-          [AI_MESSAGE_FIELDS.lineUserId]:owner};
-        if (!accept({id:row.id,createdTime:row.createdTime,fields},owner,row.fields.event_id))
-          return waiting("archive_identity_conflict");
+        const event = row.fields.event_id;
+        const item = {row,owner,event};
+        archived.push(item);
+        byEvent.set(event,byEvent.has(event) ? null : item);
+        byRecord.set(row.id,byRecord.has(row.id) ? null : item);
       }
+    }
+    for (const row of rows) {
+      const fields = row.fields || {}, event = fields[eventField];
+      let owner = clean(fields[AI_MESSAGE_FIELDS.lineUserId],80);
+      let current = row;
+      if (!owner && (byRecord.has(row.id) || byEvent.has(event))) {
+        const exact = byRecord.has(row.id);
+        const match = exact ? byRecord.get(row.id) : byEvent.get(event);
+        // A remapped record needs a unique event, original link and timestamp.
+        if (!match || match.event !== event || !parsedTime(fields[AI_MESSAGE_FIELDS.createdAt]) ||
+            parsedTime(fields[AI_MESSAGE_FIELDS.createdAt]) !== parsedTime(match.row.fields.created_at) ||
+            (fields[linkField] && match.row.fields.linked_console_inbox_id !== fields[linkField]) ||
+            (!exact && (!fields[linkField] || !/^kai_line_[A-Za-z0-9._:-]{3,120}$/.test(event) ||
+              fields[linkField] !== "line_" + event.slice(9))))
+          return waiting("archive_identity_conflict");
+        owner = match.owner;
+        current = {...row,fields:{...fields,[AI_MESSAGE_FIELDS.lineUserId]:owner}};
+      }
+      if (!accept(current,owner,event)) return waiting("archive_identity_conflict");
+    }
+    for (const {row,owner,event} of archived) {
+      const fields = {[AI_MESSAGE_FIELDS.createdAt]:row.fields.created_at,
+        [AI_MESSAGE_FIELDS.lineUserId]:owner};
+      if (!accept({id:row.id,createdTime:row.createdTime,fields},owner,event))
+        return waiting("archive_identity_conflict");
     }
     rows.length = 0;
     rows.push(...unique);
