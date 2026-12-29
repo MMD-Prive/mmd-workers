@@ -94,6 +94,14 @@ function readAccount(data, owner, limit = MAX_ROWS) {
   });
   return {status:"ready", inbox, ai:validateRows(resolved, owner, "ai", limit)};
 }
+// Matrix may still see the ownerless Airtable row during the archive overlap.
+// Reuse all archive validation, including delivery and identity checks.
+export function resolveKenjiMatrixReply(row, inbox, owner) {
+  try {
+    if (!/^U[0-9a-f]{32}$/i.test(owner) || row.fields.line_user_id || inbox.length !== 1) return null;
+    return readAccount({inbox, ai:[row]}, owner).ai[0] || null;
+  } catch (_) { return null; }
+}
 const empty = status => ({status, inbox: [], ai: []});
 export async function readKenjiHistoryArchive(env, lineUserId) {
   if (!historyArchiveRequested(env)) return empty("disabled");
