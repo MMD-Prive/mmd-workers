@@ -7,7 +7,7 @@ const release = 'd713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d4
 // authentication dispatch are untouched. The caller supplies its existing
 // production V Final gate; the receipt reader still verifies the owner.
 export function dispatchOwnedJobReceipts(request, env, vfinalEnabled) {
-  if (new URL(request.url).pathname !== path) return null;
+  if (![path,'/api/member/app/receipt-owner','/api/member/app/payment-center-read'].includes(new URL(request.url).pathname)) return null;
   if (vfinalEnabled !== true || env.MY_MMD_VFINAL_PREVIEW_RELEASE !== release) {
     return new Response(null, {status:404,headers:{'cache-control':'private, no-store'}});
   }

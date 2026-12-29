@@ -11,7 +11,7 @@ test('only the pinned enabled V Final may dispatch the receipt reader',async()=>
  }}};
  assert.equal(dispatchOwnedJobReceipts(req('/member/payments'),env,true),null);
  assert.equal(dispatchOwnedJobReceipts(req('/api/member/app/coupons'),env,true),null);
- const request=req('/api/member/app/owned-job-receipts',{headers:{cookie:'session=fixture'}});
+ const request=req('/api/member/app/owned-job-receipts',{headers:{cookie:'session=fixture','x-mmd-owner-binding':'a'.repeat(64)}});
  assert.equal((await dispatchOwnedJobReceipts(request,env,false)).status,404);
  assert.equal((await dispatchOwnedJobReceipts(request,{...env,MY_MMD_VFINAL_PREVIEW_RELEASE:'other'},true)).status,404);
  assert.equal(calls,0);

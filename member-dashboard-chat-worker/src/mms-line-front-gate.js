@@ -310,7 +310,7 @@ export default {
       const asset=ownedJobAsset(request,env,isProductionNextLvEnabled(request,env));
       if(asset)return asset;
     }
-    if (new URL(request.url).pathname === '/api/member/app/owned-job-receipts') {
+    if (['/api/member/app/owned-job-receipts','/api/member/app/receipt-owner','/api/member/app/payment-center-read'].includes(new URL(request.url).pathname)) {
       return dispatchOwnedJobReceipts(request, env, isProductionNextLvEnabled(request, env));
     }
     const fetchNextLv = pinnedNextLvFetch(env);

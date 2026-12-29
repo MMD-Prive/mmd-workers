@@ -1,11 +1,12 @@
-// The existing V Final menu keeps its payment entry and goes to the canonical center.
+// Keep the existing menu entry, and open the session-checked V Final center.
 export function linkVFinalPaymentCenter() {
   document.addEventListener('click', event=>{
     const target=event.target;
     if(!target || typeof target.closest!=='function')return;
-    const link=target.closest('a[href="/member/payments"]');
+    const link=target.closest('a[href="/member/payments"], [data-go="qa-payments"]');
     if(!link || !link.closest('[data-fold="work"]'))return;
-    event.preventDefault();location.assign('/my-mmd/payments');
+    if(typeof RT==='undefined'||RT.rt.session!=='ok'||!RT.PAGES['owned-job-receipts']||typeof go!=='function')return;
+    event.preventDefault();event.stopImmediatePropagation();go('owned-job-receipts',world);
   },true);
 }
 export const ownedJobLinkScript = `(${linkVFinalPaymentCenter.toString()})();`;
