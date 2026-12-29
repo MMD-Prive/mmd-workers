@@ -84,7 +84,7 @@ export async function isolatedStatus(env,line,premium,mode){
     {bonus_status:'review_required'})};`);
   src=replace(src,'const scoped={...env,AIRTABLE_API_KEY:env.QA_CARE_BACK_AIRTABLE_READ_TOKEN','const scoped={...env,QA_ISOLATED_STATUS:true,AIRTABLE_API_KEY:env.QA_CARE_BACK_AIRTABLE_READ_TOKEN');
   src+="\nimport { isProtectedPrivateMembership } from './shared/membership-promotion-policy.mjs';\n"+"\nasync function readCareBackBonus(env,key) {\n const review={bonus_status:'review_required',extension_days_requested:null};\n const client=KENJI_QA_EVIDENCE_CLIENTS[key];\n if(!client||env.AIRTABLE_BASE_ID!=='appWMYQHD183dn2wi'||!env.AIRTABLE_HTTP)return review;\n const opts={maxRecords:2,requireComplete:true,requireRecordsArray:true,signal:AbortSignal.timeout(7000)};\n const list=(table,filterByFormula)=>airtableList(env,table,{...opts,filterByFormula});\n const rows=await list('tblTH1LGJikBI0rly','AND({campaign_id}=\"6-years-care-back\",OR({matched_member_id}='+formulaString(key)+',{matched_client_id}='+formulaString(client)+'))');\n if(rows.length===0)return {...review,bonus_status:'no_matching_claim'};\n if(rows.length!==1)return review;\n const claim=rows[0], f=claim.fields, apps=f['MMD — Campaign Benefit Applications'];\n if(!isRecord(claim.id)||!f.claim_id||f.campaign_id!=='6-years-care-back'||f.matched_member_id!==key||\n    (f.matched_client_id&&f.matched_client_id!==client)||f.match_status!=='matched')return review;\n if(f.applied_at||f.new_membership_end_at)return {...review,bonus_status:'application_evidence_review'};\n if(!Array.isArray(apps)||apps.length!==1||!isRecord(apps[0]))return review;\n const records=await list('tblc2iGQJs2b9XpgA','AND({campaign_id}=\"6-years-care-back\",{benefit_type}=\"membership_extension\",{claim_id}='+formulaString(f.claim_id)+')');\n if(records.length!==1||records[0].id!==apps[0])return review;\n const a=records[0].fields,refs=a['Campaign Claim'];\n if(!Array.isArray(refs)||refs.length!==1||refs[0]!==claim.id||a.claim_id!==f.claim_id||a.campaign_id!==f.campaign_id||\n   a.benefit_type!=='membership_extension'||a.reversed_at)return review;\n const req=JSON.parse(a.before_json||'{}');\n if(req.policy!=='MY_MMD_EXISTING_MEMBER_VERIFY_1Y'||req.requested_extension_days!==365)return review;\n if(a.applied_at||a.status==='applied'||a.after_json)return {...review,bonus_status:'application_evidence_review'};\n if(f.claim_status==='benefit_approved'&&a.status==='pending'&&!a['MMD — Member Entitlements']?.length)\n   return {bonus_status:'approved_pending_application',extension_days_requested:365};\n return review;\n}\n\n// Protected tiers are never sold or converted to Premium. No threshold or price is assigned.\nfunction svipStatusReview(p){\n const verified=Number.isFinite(p?.eligible_service_spend_365d_thb)&&p.eligible_service_spend_365d_thb>=0&&\n   p.history_backfill_status==='reconciled'&&Number.isSafeInteger(p.completed_service_count)&&p.completed_service_count>0&&\n   ['unresolved_history_reviews','unqueued_legacy_history_count','private_history_candidate_count','amount_anomaly_count','missing_or_unverified_amount_count'].every(k=>p[k]===0);\n return {status:'review_required',reason:'svip_owner_review',service_spend_365_thb:verified?p.eligible_service_spend_365d_thb:null};\n}\n";
-  modules[key]=src;modules['index.mjs']=entry;
+  modules[key]=patchAppliedReader(src);modules['index.mjs']=entry;
 }
 export function patchGateway(modules,otp,state){
  let entry=modules['entry3250.mjs'],check=modules['kenji-check.mjs'];
@@ -104,5 +104,58 @@ export function patchGateway(modules,otp,state){
  check=replace(check,'if(!check)return render(id);',"if(!check)return u.searchParams.get('kenji_check')==='status'?renderStatus(id):render(id);");
  check=replace(check,'const data=JSON.parse(body);',"const data=JSON.parse(body);\n  if(r.headers.get('x-kenji-check')==='status'){step='status';return await statusCheck(e,data);}");
  modules['entry3250.mjs']=entry;
- modules['kenji-check.mjs']=check+'\n'+helpers+'\n'+state+'\n'+replace(adapter,'/* EXISTING_OTP */',original)+'\n'+ui;
+ modules['kenji-check.mjs']=patchAppliedGateway(check+'\n'+helpers+'\n'+state+'\n'+replace(adapter,'/* EXISTING_OTP */',original)+'\n'+ui);
+}
+
+// Existing isolated status flow only. Reuse the exact SVIP term selected by readQaStatus.
+// No extra reads of membership data and no changes to grant, auth or payment paths.
+export function patchAppliedReader(src) {
+  const svip = "expiresAt:bangkokDay(chosen.expire_at),source:'verified_registry'};if(Object.hasOwn(KENJI_QA_EVIDENCE_CLIENTS,key)){const outcome=await kenjiCareBackDryRun(env,line,key,view);";
+  src=replace(src,svip,svip.replace('key,view);','key,view,terms[0]);'));
+  src=replace(src,'export async function kenjiCareBackDryRun(env,line,key,member) {',
+    'export async function kenjiCareBackDryRun(env,line,key,member,term=null) {');
+  src=replace(src,'await readCareBackBonus(isolated,key).catch','await readCareBackBonus(isolated,key,term).catch');
+  src=replace(src,'async function readCareBackBonus(env,key) {','async function readCareBackBonus(env,key,term=null) {');
+  src=replace(src,"if(f.applied_at||f.new_membership_end_at)return {...review,bonus_status:'application_evidence_review'};",
+    "const recorded=!!(f.applied_at||f.new_membership_end_at||f.claim_status==='benefit_applied');");
+  return replace(src,"if(a.applied_at||a.status==='applied'||a.after_json)return {...review,bonus_status:'application_evidence_review'};",`
+ if(recorded||a.applied_at||a.status==='applied'||a.after_json||term?.fields?.benefit_applied_at){
+   const uncertain={bonus_status:'application_evidence_review',extension_days_requested:null};
+   const t=term?.fields;
+   const one=(links,id)=>Array.isArray(links)&&links.length===1&&links[0]===id;
+   if(!t||!isRecord(term.id)||!isRecord(records[0].id)||!one(t.client,client)||t.member_id!==key||
+      t.capability!=='svip'||t.access_status!=='active'||t.member_lifecycle_status!=='active'||
+      f.claim_status!=='benefit_applied'||f.review_status!=='approved'||f.approved_months!==12||
+      a.status!=='applied'||t.benefit_reversed_at||t.extension_months!==12||
+      !one(f['MMD — Member Entitlements'],term.id)||!one(a['MMD — Member Entitlements'],term.id)||
+      !one(t['Campaign Claim'],claim.id)||!one(t['Campaign Benefit Application'],records[0].id)||
+      t.campaign_code!==f.campaign_id||t.campaign_claim_id!==f.claim_id||t.benefit_application_id!==records[0].id||
+      a.idempotency_key!==[f.campaign_id,f.claim_id,a.benefit_type].join(':'))return uncertain;
+   let audit;
+   try{audit=JSON.parse(a.after_json)}catch{return uncertain}
+   const same=(v,...rest)=>validInstant(v)&&rest.every(x=>validInstant(x)&&Date.parse(x)===Date.parse(v));
+   if(!audit||audit.environment!=='Kenji QA'||audit.policy!==req.policy||audit.owner_review!=='approved'||
+      audit.extension_days!==365||audit.extension_months!==12||audit.payment_enabled!==false||
+      audit.claim_id!==f.claim_id||audit.campaign_id!==f.campaign_id||audit.idempotency_key!==a.idempotency_key||
+      !t.entitlement_id||audit.entitlement_id!==t.entitlement_id||
+      !same(f.applied_at,a.applied_at,t.benefit_applied_at,audit.applied_at)||
+      !same(t.expire_at,t.new_expire_at,f.new_membership_end_at,audit.new_expire_at)||
+      !same(t.previous_expire_at,audit.previous_expire_at)||
+      Date.parse(t.expire_at)-Date.parse(t.previous_expire_at)!==365*86400000)return uncertain;
+   return {bonus_status:'applied_365',extension_days_requested:null};
+ }`);
+}
+
+export function patchAppliedGateway(check) {
+  const marker="const bonus=({approved_pending_application:";
+  return replace(check,marker,`if(d.tier==='SVIP'&&care.bonus_status==='applied_365'&&care.bonus_grant_enabled===false&&
+      care.extension_days_requested===null&&d.state==='active'&&/^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test(d.expiresAt)){
+     const day=new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn',
+       {timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric'}).format(new Date(d.expiresAt+'T00:00:00+07:00'));
+     const spend=care.service_spend_365_thb==null?'ยังยืนยันไม่ได้':care.service_spend_365_thb+' บาท';
+     el.textContent='MY STATUS · SVIP · active · หมดอายุ '+day+'\\\\nได้รับโบนัส CARE BACK 365 วันแล้ว\\\\nยอดบริการ 365 วัน · '+spend;
+     btn.hidden=otp.hidden=true;
+     return;
+   }
+   `+marker);
 }
