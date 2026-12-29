@@ -1,4 +1,5 @@
 import { LIFF_RENEWAL_SESSION } from "./public-renewal.mjs";
+import { webMembershipOrder } from "./web-membership-order.mjs";
 // Presentation only: never supplies settlement, eligibility or payment purpose.
 export function paymentProofOpsSummary({ customer = {}, extraction = {}, intelligence = {}, copy }) {
   const clean = value => String(value ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 180);
@@ -26,6 +27,8 @@ export function receiptPurpose(stage, session, notes = "") {
   if (["membership", "member", "signup", "renewal", "member_renewal", "membership_fee"].includes(stage)) {
     if (stage === "signup") tags.add("signup");
     if (["renewal", "member_renewal"].includes(stage) || LIFF_RENEWAL_SESSION.test(session)) tags.add("renewal");
+    const web = webMembershipOrder(session);
+    if (web) tags.add(web.audience);
     const tag = /^source=line_liff;intent=(signup|renew|renewal);requested_stage=membership(?:;|$)/.exec(String(notes));
     if (tag) tags.add(tag[1] === "signup" ? "signup" : "renewal");
     return tags.size === 1 ? [...tags][0] : tags.size ? "conflict" : "";
