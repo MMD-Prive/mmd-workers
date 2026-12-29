@@ -25,9 +25,16 @@ test('center clears a previous account and ignores a late receipt on window swit
  requests[1]({ok:true,json:async()=>({ok:true,items:[row]})});
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(panel.children[1].children[0].textContent,/2026-01-02/);
+ for (const clearEvent of [win.storage,win.popstate,win.hashchange,events['mmd:liff:session-changing']]) {
+  clearEvent();assert.equal(panel.children.length,0);
+  win.focus();const next=requests.at(-1);
+  next({ok:true,json:async()=>({ok:true,items:[row]})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(panel.children[1].children[0].textContent,/2026-01-02/);
+ }
  doc.visibilityState='hidden';events.visibilitychange();assert.equal(panel.children.length,0);
- doc.visibilityState='visible';events.visibilitychange();assert.equal(requests.length,3);
- requests[2]({ok:false,status:401});await new Promise(resolve=>setImmediate(resolve));
+ doc.visibilityState='visible';events.visibilitychange();assert.equal(requests.length,7);
+ requests[6]({ok:false,status:401});await new Promise(resolve=>setImmediate(resolve));
  assert.equal(panel.children[1].textContent,'ยังอ่านรายการไม่ได้ กรุณาลองอีกครั้ง');
 });
 test('V Final payment entry opens the existing canonical center',()=>{

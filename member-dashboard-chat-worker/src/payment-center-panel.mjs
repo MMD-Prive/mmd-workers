@@ -2,7 +2,7 @@
 export function mountOwnedJobPanel() {
   if (!/^\/my-mmd\/payments\/?$/.test(location.pathname)) return;
   let epoch=0, controller=null, section=null;
-  const visible=()=>document.visibilityState==='visible' && document.hasFocus();
+  const visible=()=>document.visibilityState==='visible' && document.hasFocus() && /^\/my-mmd\/payments\/?$/.test(location.pathname);
   const money=n=>(n/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
   const node=(name,text)=>{const el=document.createElement(name);if(text!=null)el.textContent=text;return el};
   function clear(){epoch++;if(controller)controller.abort();controller=null;if(section)section.replaceChildren()}
@@ -39,6 +39,12 @@ export function mountOwnedJobPanel() {
   function lost(){clear()}
   function resume(){if(visible())void read()}
   window.addEventListener('blur',lost);window.addEventListener('focus',resume);
+  // Never carry a rendered receipt through same-document navigation or a
+  // cross-tab storage change. Re-open/focus the center to verify again.
+  window.addEventListener('popstate',lost);window.addEventListener('hashchange',lost);
+  window.addEventListener('storage',lost);
+  document.addEventListener('mmd:liff:session-changing',lost);
+  document.addEventListener('mmd:liff:member-ready',()=>{clear();resume()});
   window.addEventListener('pagehide',lost);window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resume();else lost()});
   // The existing center can re-render its main element during hydration.
