@@ -38,7 +38,12 @@ export async function isolatedStatus(env,line,premium,mode){
    if(request.method!=='GET'||url.origin!=='https://api.airtable.com'||
      !allowed.some(table=>url.pathname==='/v0/'+scoped.AIRTABLE_BASE_ID+'/'+table))throw Error('Outside QA');
    await new Promise(resolve=>setTimeout(resolve,220));
-   return env.AIRTABLE_HTTP?env.AIRTABLE_HTTP.fetch(request):fetch(request,{redirect:'error'});
+   // The pinned Worker runtime supports manual redirects. Never forward a bearer header.
+   const read=new Request(request.url,{method:'GET',headers:request.headers,signal:request.signal,redirect:'manual'});
+   const response=await (env.AIRTABLE_HTTP?env.AIRTABLE_HTTP.fetch(read):fetch(read));
+   if(response.status>=300&&response.status<400)throw Error('Unexpected QA provider redirect');
+   if(!response.ok)console.info('QA_STATUS_READ_V1 provider_'+response.status);
+   return response;
  }};
  let contact;
  if(svip){
