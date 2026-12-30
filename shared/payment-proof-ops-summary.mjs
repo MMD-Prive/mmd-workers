@@ -41,7 +41,7 @@ export function lineReceiptPurpose(analysis, context, alert) {
   const kind = analysis.payment_intelligence?.tracking_kind;
   const stage = selected?.payment_stage || analysis.canonical_payment?.payment_stage;
   const intent = /สมัครสมาชิก|\bsignup\b/i.test(context);
-  const renew = Boolean(analysis.links?.renewal) || /ต่ออายุ|\brenew(?:al)?\b/i.test(context);
+  const renew = Boolean(analysis.links?.renewal && kind !== "membership_signup") || /ต่ออายุ|\brenew(?:al)?\b/i.test(context);
   if (intent && renew) return "conflict";
   if (selected) {
     const value = receiptPurpose(stage || String(kind).replace(/^job_/, ""));
@@ -54,10 +54,11 @@ export function lineReceiptPurpose(analysis, context, alert) {
 }
 
 export function queuePurpose(item) {
-  const linked = item.match_flags?.linked_renewal_present ? "renewal" : "";
+  // Sign-ups and renewals share one LIFF table; the bill says which one this is.
+  const linked = item.match_flags?.linked_renewal_present && item.receipt_purpose !== "signup" ? "renewal" : "";
   const values = new Set([item.receipt_purpose, item.line_receipt_purpose, item.recorded_purpose, linked].filter(Boolean));
   const key = [...values][0];
-  if (values.size !== 1 || !Object.hasOwn(slipLabels, key) || item.customer_display_state !== "matched" ||
+  if (values.size !== 1 || !Object.hasOwn(slipLabels, key) || !["matched", ...(key === "signup" ? ["new_signup"] : [])].includes(item.customer_display_state) ||
       item.context_issues?.some(issue => /mismatch|ambiguous|cancelled|conflict/.test(issue) && issue !== "payment_amount_mismatch")) return "unresolved";
   if (["deposit", "final"].includes(key) && (!item.session_id || !item.receipt_job_linked)) return "unresolved";
   return key;

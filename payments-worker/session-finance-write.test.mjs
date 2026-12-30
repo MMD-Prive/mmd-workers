@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import vm from "node:vm";
 
 const source = readFileSync(new URL("./index.js", import.meta.url), "utf8");
 const reviewWrapperSource = readFileSync(new URL("./index.review-wrapper.js", import.meta.url), "utf8");
@@ -96,4 +97,24 @@ test("reviewed combined renewal keeps bank amount but awards Base Points from se
   assert.match(reviewWrapperSource, /amount_thb:\s*components\.points_eligible_amount_thb/);
   assert.match(reviewWrapperSource, /enforceSigilSessionServiceAmount\(env, body\.session_id, components\)/);
   assert.doesNotMatch(reviewWrapperSource, /amount_thb:\s*components\.customer_total_thb[\s\S]*awardBasePointsPhase1/);
+});
+
+test("receiving a deposit never replaces the payment reference the job was issued with", async () => {
+  const code = block("async function updateSessionFromPayment", "\nasync function ");
+  const run = async (fields) => {
+    let written = {};
+    const context = vm.createContext({
+      toStr: v => String(v ?? "").trim(),
+      compact: o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)),
+      findSessionBySessionId: async () => ({ id: "recJob", fields }),
+      getSessionsTable: () => "Sessions",
+      airtablePatch: async (_env, _table, _id, values) => { written = values; },
+    });
+    vm.runInContext(code + ";globalThis.run = updateSessionFromPayment", context);
+    await context.run({ AT_SESSIONS__PAYMENT_REF: "fldRef", AT_SESSIONS__PAYMENT_STATUS: "fldStatus" }, { session_id: "s", stage: "deposit", payment_ref: "pay_new" });
+    return written;
+  };
+  assert.equal((await run({ payment_ref: "pay_issued" })).fldRef, undefined);
+  assert.equal((await run({ payment_ref: "pay_issued" })).fldStatus, "partial");
+  assert.equal((await run({})).fldRef, "pay_new");
 });

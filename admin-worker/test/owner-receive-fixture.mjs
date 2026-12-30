@@ -7,6 +7,8 @@ function fixture() {
   const receipts = new Map();
   const env={LINE_SLIP_EVIDENCE:{
     async head(key){return receipts.get(key)||null},
+    async get(key){const r=receipts.get(key);return r?{...r,json:async()=>JSON.parse(r.value)}:null},
+    async delete(key){receipts.delete(key)},
     async put(key,value,options){
       if(options.onlyIf.etagDoesNotMatch!=="*")throw Error("missing_conditional_write");
       if(receipts.has(key))return null;

@@ -507,3 +507,17 @@ test('private custom service retains its name and role-specific rates', async ()
   assert.deepEqual((await read(customerToken,'customer')).billing.service_items.at(-1), {label:'บริการทดสอบ', amount_thb:500});
   assert.deepEqual((await read(modelToken,'model')).model_payout_breakdown.at(-1), {label:'บริการทดสอบ', amount_thb:200});
 });
+
+test("the balance is not requested while its slip would be refused, and is once the job is confirmed", async () => {
+  for (const [status, coordinator, open] of [["Pending", true, false], ["Confirmed", true, true], ["Pending", false, true]]) {
+    const session = sessionRecord({ [F.amountThb]: 13000, [F.customerAmountDueThb]: 4000, [F.sessionStatus]: status, [F.jobType]: "private:standard:pn", job_id: "job_test", Client: ["recClient000000Aa"], session_id: "sess_confirm_details_test",
+      [F.note]: '[SIGIL Pricing v1] {"full_price_thb":13000,"discount_thb":0,"net_price_thb":13000,"deposit_due_thb":4000}' });
+    const payment = paymentRecord({ [P.amountThb]: 4000, [P.paymentStage]: "deposit", [P.verificationStatus]: "verified", [P.paymentStatus]: "Paid" });
+    const { env, customerToken } = await envAndTokens({ session, payment, paymentType: "deposit" });
+    env.DOUBLE_MOMENT_CREDIT_READER = async () => ({ ok: true, session_id: "sess_confirm_details_test", client_record_id: "recClient000000Aa", job_id: "job_test", paid_credit_thb: 0, bonus_credit_thb: 0 });
+    if (coordinator) env.DOUBLE_MOMENT_COORDINATOR = {};
+    const data = await (await handleConfirmationDetails(post(customerToken, "customer"), env)).json();
+    assert.equal(data.payment?.stage, "final", JSON.stringify(data).slice(0, 300));
+    assert.equal(data.payment.accepting_payment !== false && Boolean(data.payment.liff_url), open, status);
+  }
+});

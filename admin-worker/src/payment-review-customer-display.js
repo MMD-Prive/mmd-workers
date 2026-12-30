@@ -5,7 +5,7 @@ const links = (fields, ...keys) => unique(keys.flatMap(key => Array.isArray(fiel
 const line = value => /^U[A-Za-z0-9_-]{20,80}$/.test(value || "") ? value : "";
 const label = value => typeof value === "string" ? value.trim().slice(0, 180) : "";
 
-export function paymentCustomerEvidence(item, proof, payment = {}) {
+export function paymentCustomerEvidence(item, proof, payment = {}, login = null) {
   const linkedManual = Boolean(item.client_record_id && (item.recorded_purpose || /^OWNER-LINE-\d{8}-[A-F0-9]{12}$/.test(item.proof_id)));
   if (!linkedManual && !["line_ofc", "web_pay"].includes(item.channel)) return null;
   let note;
@@ -15,9 +15,13 @@ export function paymentCustomerEvidence(item, proof, payment = {}) {
   return {
     clients: unique([...links(proof, "Client", "client"), ...links(payment, "Client", "client"), item.client_record_id]),
     members: unique([...links(proof, "Member", "member"), ...links(payment, "Member", "member")]),
-    line: fromLine,
+    line: fromLine && login && fromLine !== login.line ? "" : fromLine || login?.line || "",
+    // A first sign-up has no customer row until it is approved.
+    login: Boolean(login),
+    signup: Boolean(login && item.receipt_purpose === "signup"),
+    signupName: login?.name || "",
     unavailable: item.context_issues?.includes("review_context_unavailable"),
-    conflict: item.context_issues?.some(issue => [
+    conflict: Boolean(fromLine && login && fromLine !== login.line) || item.context_issues?.some(issue => [
       "canonical_payment_ambiguous", "canonical_client_link_ambiguous", "payment_context_mismatch",
     ].includes(issue)),
   };
@@ -64,6 +68,7 @@ export async function enrichPaymentCustomerDisplay(items, evidence, { list, clie
       const resolvedMembers = unique([...memberIds, ...lineMembers.map(row => row.id)]);
       if (resolvedClients.length > 1 || resolvedMembers.length > 1) return display(item, "conflict");
       const client = linkedClient || lineClients[0];
+      if (!client && evidence.signup && sender && !resolvedMembers.length) return display(item, "new_signup", label(evidence.signupName) || "สมัครใหม่ · ยืนยันบัญชี LINE แล้ว");
       if (!client) return display(item, "missing");
 
       const preferred = unique(aliases.filter(({ fields: f }) =>
@@ -79,6 +84,12 @@ export async function enrichPaymentCustomerDisplay(items, evidence, { list, clie
       const fields = client.fields || {};
       const name = preferred[0] || label(fields.mmd_client_name || fields["Client Name"] || fields.line_display_name);
       const member = line(client.fields?.line_user_id) === sender && sender ? linkedMember || lineMembers[0] : null;
+      // The bill was opened from this customer's own LINE login, so a missing nickname is not a missing customer.
+      if (evidence.login && !name) {
+        const known = linkedMember || lineMembers[0];
+        return display(item, "matched", label(known?.fields?.["Full Name"]) || "ลูกค้า LINE ที่ยืนยันแล้ว",
+          label(known?.fields?.["Membership Status"]) || null);
+      }
       const status = label(member?.fields?.["Membership Status"] || member?.fields?.membership_status);
       return display(item, "matched", name || null, status || null);
     });

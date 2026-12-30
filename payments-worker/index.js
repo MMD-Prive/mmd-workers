@@ -683,7 +683,9 @@ async function updateSessionFromPayment(env, payload) {
   const fields = compact({
     [toStr(env.AT_SESSIONS__PAYMENT_STATUS || "payment_status")]: nextPaymentStatus || undefined,
     [toStr(env.AT_SESSIONS__PAYMENT_REF || "payment_ref")]:
-      payload.stage === "deposit" && !toStr(session.fields?.[toStr(env.AT_SESSIONS__PAYMENT_REF || "payment_ref")])
+      // Read back by name: AT_SESSIONS__PAYMENT_REF holds a field id. Replacing the
+      // reference a job was issued with breaks the customer's and the model's links.
+      payload.stage === "deposit" && !toStr(session.fields?.[toStr(env.AT_SESSIONS__PAYMENT_REF || "payment_ref")] ?? session.fields?.payment_ref)
         ? payload.payment_ref
         : undefined,
   });
