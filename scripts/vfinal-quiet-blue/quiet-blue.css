@@ -1,0 +1,14 @@
+body[data-world="curated"] #app.next-lv > .next-mast {background:linear-gradient(110deg,#1e3042 0%,#263B50 68%,#30465a 100%);color:#F5F2EB;border-bottom:1px solid rgba(177,165,150,.65);box-shadow:0 4px 18px rgba(34,37,41,.14);padding-inline:16px}
+body[data-world="curated"] #app.next-lv .next-mast-right>span{color:#F5F2EB;opacity:.88;font-size:9px;letter-spacing:.18em}
+body[data-world="curated"] #app.next-lv .next-brand.is-mmd img{filter:brightness(0) invert(96%) sepia(5%) saturate(449%) hue-rotate(336deg) brightness(102%)}
+body[data-world="curated"] #app.next-lv > .next-mast + .rt-lang{background:rgba(245,242,235,.06);border:1px solid rgba(177,165,150,.58);border-radius:999px;padding:2px}
+body[data-world="curated"] #app.next-lv > .next-mast + .rt-lang button{color:rgba(245,242,235,.82)}
+body[data-world="curated"] #app.next-lv > .next-mast + .rt-lang button[aria-pressed="true"]{background:#F5F2EB;color:#263B50;border-radius:999px;box-shadow:0 1px 4px rgba(34,37,41,.18)}
+body[data-world="curated"] #app.next-lv .bottom-nav{position:fixed;left:50%;right:auto;bottom:0;transform:translateX(-50%);width:100%;max-width:600px;box-sizing:border-box;min-height:calc(76px + env(safe-area-inset-bottom,0px));padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:#263B50;border:0;border-top:1px solid #B1A596;border-radius:0;z-index:100;isolation:isolate}
+body[data-world="curated"] #app.next-lv .bottom-nav button{min-height:56px;color:#F5F2EB!important}
+body[data-world="curated"] #app.next-lv .bottom-nav button.active:before{background:#F5F2EB}
+body[data-world="curated"] #app.next-lv :is(.next-mast button,.rt-lang button,.bottom-nav button):focus-visible{outline:2px solid #F5F2EB;outline-offset:2px}
+@media(min-width:960px){body[data-world="curated"] #app.next-lv .bottom-nav{width:480px}}
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero>img{height:auto;aspect-ratio:2/3;object-fit:contain;object-position:center}
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero .next-hero-copy{margin-top:0;padding-top:18px;background:#222529}
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero::after{display:none}
