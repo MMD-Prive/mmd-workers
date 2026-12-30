@@ -1,3 +1,5 @@
+import { archiveQaContext, verifiedArchivePut } from "../../shared/airtable-archive-qa.mjs";
+
 const TRACE_TABLE_FALLBACK = "tblPpkRvqCoTKVlzj";
 const TRACE_RETENTION_DAYS = 7;
 const HASH_PREFIX_LENGTH = 24;
@@ -293,4 +295,67 @@ export async function handleKenjiLineWithIngressTrace({ request, env = {}, ctx =
 
   schedule(ctx, created.then((result) => completeIngressTrace(env, result, response)));
   return response;
+}
+
+
+// Existing hourly schedule uses this bounded QA-only retention pass.
+// Incomplete, non-200, malformed and incident-held (future expiry) traces
+// remain in Airtable. Every archived record is re-read before deletion.
+export async function archiveExpiredKenjiLineIngressTraces(env = {}, now = new Date()) {
+  const archive = archiveQaContext(env);
+  if (!archive) return { skipped: true, reason: "archive_qa_disabled", deleted: 0 };
+  const apiKey = text(env.AIRTABLE_API_KEY);
+  const table = traceTable(env);
+  if (!apiKey || !table || !Number.isFinite(now.getTime())) return { skipped: true, reason: "archive_config_missing", deleted: 0 };
+  const endpoint = `https://api.airtable.com/v0/${archive.baseId}/${encodeURIComponent(table)}`;
+  const auth = { authorization: `Bearer ${apiKey}` };
+  const request = async (url, init = {}) => {
+    const req = new Request(url, { ...init, headers: { ...auth, ...init.headers } });
+    const response = await env.AIRTABLE_HTTP.fetch(req);
+    if (!response.ok) throw new Error(`archive_trace_http_${response.status}`);
+    return response.json();
+  };
+  const eligible = record => {
+    const f = record?.fields || {};
+    return /^rec[a-zA-Z0-9]{14}$/.test(record?.id || "") &&
+      f.trace_status === "completed" && f.handler_status === 200 && !text(f.safe_error) &&
+      Number.isFinite(Date.parse(f.retention_expires_at)) && Date.parse(f.retention_expires_at) < now.getTime();
+  };
+  const canonical = r => JSON.stringify({ id: r.id, createdTime: r.createdTime,
+    fields: Object.fromEntries(Object.entries(r.fields || {}).sort(([a], [b]) => a.localeCompare(b))) });
+  const formula = `AND({trace_status}="completed",{handler_status}=200,NOT({safe_error}),{retention_expires_at},IS_BEFORE({retention_expires_at},DATETIME_PARSE("${now.toISOString()}")))`;
+  const list = new URL(endpoint);
+  list.searchParams.set("filterByFormula", formula);
+  list.searchParams.set("maxRecords", "50");
+  list.searchParams.set("pageSize", "50");
+  list.searchParams.set("sort[0][field]", "retention_expires_at");
+  list.searchParams.set("sort[0][direction]", "asc");
+  const result = await request(list);
+  const rows = result.records;
+  if (!Array.isArray(rows) || rows.length > 50 || !rows.every(eligible) ||
+      new Set(rows.map(row => row.id)).size !== rows.length) throw new Error("archive_trace_eligibility_mismatch");
+  if (!rows.length) return { archived: 0, deleted: 0 };
+  const key = await verifiedArchivePut(archive, `trace/${now.toISOString().slice(0,10)}/${crypto.randomUUID()}.json`,
+    { schema_version: 1, base_id: archive.baseId, table, cutoff: now.toISOString(), records: rows });
+  const readback = new URL(endpoint);
+  readback.searchParams.set("filterByFormula", `OR(${rows.map(row => `RECORD_ID()="${row.id}"`).join(",")})`);
+  readback.searchParams.set("pageSize", "50");
+  const current = (await request(readback)).records;
+  if (!Array.isArray(current) || current.length !== rows.length) throw new Error("archive_trace_changed");
+  const byId = new Map(current.map(row => [row.id, canonical(row)]));
+  if (!rows.every(row => byId.get(row.id) === canonical(row))) throw new Error("archive_trace_changed");
+  let deleted = 0;
+  for (let index = 0; index < rows.length; index += 10) {
+    const group = rows.slice(index, index + 10);
+    const url = new URL(endpoint);
+    for (const row of group) url.searchParams.append("records[]", row.id);
+    const receipt = (await request(url, { method: "DELETE" })).records;
+    if (!Array.isArray(receipt) || receipt.length !== group.length ||
+        new Set(receipt.map(row => row.id)).size !== group.length ||
+        !receipt.every(row => row.deleted === true && group.some(candidate => candidate.id === row.id))) {
+      throw new Error("archive_trace_delete_receipt_incomplete");
+    }
+    deleted += receipt.length;
+  }
+  return { archived: rows.length, deleted, archive_key: key };
 }

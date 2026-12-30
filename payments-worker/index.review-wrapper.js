@@ -1,3 +1,4 @@
+import { prepareWebMembershipIntent } from "./web-membership-intent.js";
 import { CARD_PATH, handleCard, cardWidget } from "./paypal-card.js";
 import { CURRENT_PROMOTIONS_PATH, handleCurrentPromotions } from "./membership-promotions-read.js";
 import {ownedJobHistory,jobReaderUrl} from './owned-job-history.js';
@@ -243,6 +244,10 @@ export default {
 
     if (isUnifiedPaymentIntentRequest(path, method)) {
       const intent = await request.clone().json().catch(() => null);
+      if (String(intent?.session_id || "").trim().startsWith("webmem_")) {
+        const web = await prepareWebMembershipIntent(request, env, intent);
+        return web.response || handleUnifiedPaymentIntent(web.request, env, (nextRequest) => phase1Worker.fetch(nextRequest, env, ctx));
+      }
       if (publicRenewalPackage(intent?.session_id)) {
         const error = await publicRenewalIntentProblem(env, intent);
         if (error) return Response.json({ ok: false, error }, { status: error.endsWith("_unavailable") ? 503 : 409 });

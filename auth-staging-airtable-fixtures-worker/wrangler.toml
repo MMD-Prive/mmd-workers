@@ -6,3 +6,19 @@ workers_dev = false
 [env.staging]
 name = "auth-staging-airtable-fixtures-worker-staging"
 workers_dev = false
+
+# PR #3924: private synthetic fixture only. No top-level/production binding.
+# Existing QA prefix: qa/app_auth_staging_fixture/. The live fixture remains GET-only
+# until candidate code is validated. Never substitute a real Airtable credential.
+[env.staging.vars]
+AIRTABLE_BASE_ID = "app_auth_staging_fixture"
+AIRTABLE_API_KEY = "synthetic-only"
+MMD_AIRTABLE_ARCHIVE_QA_BASE_ID = "app_auth_staging_fixture"
+MMD_AIRTABLE_ARCHIVE_MODE = "qa"
+KENJI_HISTORY_ARCHIVE_READ_MODE = "qa"
+KENJI_DELIVERY_RECEIPT_MODE = "qa"
+KENJI_ORIGINAL_RESTORE_MODE = "qa"
+
+[[env.staging.r2_buckets]]
+binding = "MMD_AIRTABLE_ARCHIVE"
+bucket_name = "mmd-airtable-archive"

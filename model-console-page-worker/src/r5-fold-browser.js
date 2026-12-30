@@ -138,7 +138,7 @@ function productionNavigation(html, url, session, model) {
   return html;
 }
 
-export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch) {
+export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch, onJob) {
   const url = new URL(inputUrl);
   url.pathname = url.pathname.replace(/\/+$/, "");
   if (!views.has(url.pathname)) return problem(url, 404, "not_found");
@@ -176,6 +176,7 @@ export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch)
     },
   }) };
   const rendered = await foldJobPage(new Request(url), {}, profileWorker);
+  if (rendered.ok && session && url.pathname === root + "/job") onJob?.(session);
   const html = productionNavigation(await rendered.text(), url, session, profile.data.model);
   return pageResponse(html, rendered.status, rendered.status === 200 ? (empty ? "empty" : "ready") : "not_found");
 }
@@ -208,6 +209,108 @@ function rewritePresentationPaths(parsed, paths) {
   }
 }
 
+// Private My Console only. Read the verified status, never payment amounts or slip data.
+function mountPrivatePayment(win, job, lang) {
+  if (job?.model_work_lane !== "private_model") return;
+  const doc = win.document;
+  const card = doc.querySelector('#sigil-model-console-v3[data-fold-side="sigil"]');
+  const summary = card?.querySelector(".smcv3-summary");
+  const id = job.session_id;
+  const matches = () => card?.isConnected && card.querySelector("[data-session-id]")?.textContent === id;
+  if (!summary || !matches() || summary.querySelector("[data-customer-payment]")) return;
+
+  const copy = lang === "en"
+    ? ["Customer payment", "Awaiting verification", "Deposit verified", "Paid in full", "Status unavailable"]
+    : lang === "zh"
+      ? ["客户付款", "等待核实", "定金已确认", "已付全款", "暂时无法查询"]
+      : ["การชำระเงินของลูกค้า", "รอยืนยันการชำระเงิน", "ชำระมัดจำแล้ว", "ชำระครบแล้ว", "ตรวจสอบสถานะไม่ได้"];
+  const row = doc.createElement("dl");
+  row.className = "fold-facts";
+  row.setAttribute("data-customer-payment", "");
+  const label = doc.createElement("dt");
+  label.textContent = copy[0];
+  const value = doc.createElement("dd");
+  value.setAttribute("role", "status");
+  value.setAttribute("aria-atomic", "true");
+  value.setAttribute("aria-label", copy[0]);
+  value.style.fontWeight = "600";
+  row.append(label, value);
+  summary.append(row);
+
+  function show(payment) {
+    const status = payment?.schema === "model_customer_payment_v1" &&
+      payment.source === "payments_verified_ledger" && payment.session_id === id
+      ? payment.status : null;
+    const text = status === "fully_paid" ? copy[3] : status === "deposit_paid" ? copy[2]
+      : status === "pending" ? copy[1] : copy[4];
+    if (value.textContent !== text) value.textContent = text;
+  }
+  show(job.customer_payment);
+  const url = new URL("/v1/model/session/current", win.location.origin);
+  url.searchParams.set("session_id", id);
+  let timer, request, stopped = false;
+  function pause() {
+    win.clearTimeout(timer);
+    request?.abort();
+    request = null;
+  }
+  function stop() {
+    stopped = true;
+    pause();
+    doc.removeEventListener("visibilitychange", resume);
+    win.removeEventListener("online", resume);
+    win.removeEventListener("offline", resume);
+    win.removeEventListener("pagehide", stop);
+  }
+  function schedule() {
+    if (!stopped && !doc.hidden && win.navigator.onLine !== false) {
+      timer = win.setTimeout(refresh, 30000);
+    }
+  }
+  async function refresh() {
+    if (stopped || request || doc.hidden) return;
+    if (!matches() || !row.isConnected) return stop();
+    const controller = new AbortController();
+    request = controller;
+    const deadline = win.setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await win.fetch(url.href, {
+        method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+        referrerPolicy: "no-referrer", headers: { Accept: "application/json" }, signal: controller.signal
+      });
+      const data = response.ok ? await response.json() : null;
+      if (request !== controller || stopped) return;
+      if (!matches() || !row.isConnected) return stop();
+      const next = data?.session;
+      if (controller.signal.aborted || !response.ok || data?.ok !== true || !validSession(next) ||
+          next.session_id !== id || next.model_work_lane !== "private_model") {
+        show(null);
+      } else {
+        show(next.customer_payment);
+      }
+    } catch {
+      if (request === controller && !stopped) show(null);
+    } finally {
+      win.clearTimeout(deadline);
+      if (request === controller) {
+        request = null;
+        schedule();
+      }
+    }
+  }
+  function resume() {
+    pause();
+    if (win.navigator.onLine === false) show(null);
+    else if (!doc.hidden) void refresh();
+  }
+  doc.addEventListener("visibilitychange", resume);
+  win.addEventListener("online", resume);
+  win.addEventListener("offline", resume);
+  win.addEventListener("pagehide", stop, { once: true });
+  if (win.navigator.onLine === false) show(null);
+  else schedule();
+}
+
 export async function bootProductionFold(win = globalThis.window) {
   const shell = win?.document?.querySelector("[data-r5-fold-shell]");
   if (!shell) return;
@@ -231,7 +334,8 @@ export async function bootProductionFold(win = globalThis.window) {
   win.addEventListener("pageshow", event => {
     if (event.persisted) win.location.reload();
   });
-  const response = await renderProductionFold(renderUrl, win.fetch.bind(win));
+  let currentJob;
+  const response = await renderProductionFold(renderUrl, win.fetch.bind(win), job => { currentJob = job; });
   const html = await response.text();
   if (leaving) return;
   const parsed = new win.DOMParser().parseFromString(html, "text/html");
@@ -257,6 +361,7 @@ export async function bootProductionFold(win = globalThis.window) {
   win.document.body.dataset.foldWorld = parsed.body.dataset.foldWorld;
   win.document.body.dataset.r5FoldState = response.headers.get("X-MMD-Fold-State");
   win.document.body.replaceChildren(...parsed.body.childNodes);
+  if (currentJob) mountPrivatePayment(win, currentJob, foldCopy(renderUrl.searchParams.get("lang")).lang);
   // DOMParser intentionally leaves scripts inert. Restart only the existing
   // approved opening animation after the rendered dashboard has been mounted.
   for (const script of scripts) {

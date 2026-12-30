@@ -1,5 +1,6 @@
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
 import { syncLineOfcFollowers } from "./line-ofc-follower-sync.mjs";
+import { archiveExpiredKenjiLineIngressTraces } from "./kenji-line-ingress-trace.mjs";
 
 const LINE_API = "https://api.line.me/v2/bot";
 const LINE_DATA_API = "https://api-data.line.me/v2/bot";
@@ -620,6 +621,12 @@ export async function handleMmdRichMenuScheduled(event, env, ctx) {
     return { ok: false, error: clean(error?.message || error) };
   });
   const richMenuSync = reconcileMmdRichMenus(env, now).catch(e => console.error("mmd_rich_menu_schedule_failed", clean(e?.message || e)));
-  const p = Promise.all([followerSync, richMenuSync]);
+  // Reuse the hourly job; no new cron. QA archive failures are observable
+  // but do not block LINE menus, payment notification or follower sync.
+  const retention = archiveExpiredKenjiLineIngressTraces(env, now).catch(() => {
+    console.error("kenji_ingress_archive_qa_failed");
+    return { ok: false, deleted: 0 };
+  });
+  const p = Promise.all([followerSync, richMenuSync, retention]);
   if (ctx?.waitUntil) ctx.waitUntil(p); else await p;
 }

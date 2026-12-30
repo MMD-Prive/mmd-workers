@@ -11,6 +11,7 @@ import { dispatchPaymentNotification, drainPaymentNotifications } from "../share
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { webMembershipClaimedName } from "../shared/web-membership-order.mjs";
 import { priceHasEnded } from "../shared/membership-promotions.mjs";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { paymentPrices } from "./membership-promotions-read.js";
@@ -383,7 +384,7 @@ export function paymentSnapshot(record, form = null) {
       String(persistedNotes).match(/(?:^|[;\n])\s*tip_recipient=(models|mmd_per)(?=\s*(?:[;\n]|$))/i)?.[1]),
     persisted_amount_thb: positive(firstValue(fields, ["amount_thb", "amount", "Amount", "Amount THB"])),
     customer_name: clean(firstValue(fields, ["client_name", "Client Name", "customer_name", "Customer Name"]), 180),
-    line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180),
+    line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180) || webMembershipClaimedName(persistedSession, persistedNotes),
     member_email: clean(firstValue(fields, ["member_email", "email", "Contact Email"]) || form?.get("member_email"), 320).toLowerCase(),
     package_code: code(firstValue(fields, ["package_code", "package", "Package Code"]) || form?.get("package_code")),
     payment_stage: code(rawStage) || "deposit",

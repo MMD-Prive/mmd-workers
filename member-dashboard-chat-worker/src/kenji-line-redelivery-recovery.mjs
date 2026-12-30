@@ -1,3 +1,4 @@
+import { deliveryReceiptQaRequested, handleKenjiDeliveryReceiptQaEvents } from "../../shared/kenji-delivery-receipt-qa.mjs";
 import { isKenjiAdultReviewEvent } from "./kenji-line-per-voice-cases.mjs";
 import { isRetiredCheckptsCommand } from "./checkpts-command.mjs";
 import { kenjiIntakeEventKey } from "./kenji-line-intake-receipt.mjs";
@@ -268,6 +269,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   const rawBody = await original.text();
   const signature = text(original.headers.get("x-line-signature"));
   if (!await verifyLineSignature(rawBody, signature, env.LINE_CHANNEL_SECRET)) {
+    if (deliveryReceiptQaRequested(env)) return json({ok:false,error:"invalid_signature"},401);
     return handleKenjiSeedLineRequest(request, withoutOwnerContextTest(env), ctx, legacyWorker);
   }
 
@@ -275,10 +277,12 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   try {
     body = JSON.parse(rawBody || "{}");
   } catch (_) {
+    if (deliveryReceiptQaRequested(env)) return json({ok:false,error:"invalid_json"},400);
     return handleKenjiSeedLineRequest(request, withoutOwnerContextTest(env), ctx, legacyWorker);
   }
 
   const events = Array.isArray(body?.events) ? body.events : [];
+  if (deliveryReceiptQaRequested(env)) return handleKenjiDeliveryReceiptQaEvents(env,events);
   if (restrictedReplyCategories(env)) {
     try { await revokeOtherMenu(env, events); }
     catch { return json({ok:false,error:"qa_revoke_failed"},503); }
