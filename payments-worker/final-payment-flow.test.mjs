@@ -417,3 +417,26 @@ test("a deposit job without agreed terms is not confirmed by a missing final int
   assert.equal(body.final_payment_confirmed, false);
   assert.equal(body.intent_exists, false);
 });
+
+test("a balance approved before the model arrives is a success and does not skip the meeting", async () => {
+  const h = harness();
+  await handleFinalPaymentFlow(request(FINAL_PAYMENT_ACTIVATE_PATH), h.env);
+  h.payment.fields[PAYMENT_IDS.status] = "Paid";
+  h.payment.fields[PAYMENT_IDS.verification] = "verified";
+  const approve = () => reconcileReviewedFinalPayment(new Request("https://sigil.mmdbkk.com/v1/internal/payments/reviewed-proof", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decision: "approved", payment_stage: "final", session_id: "sess_final_flow" }),
+  }), Response.json({ ok: true, payment_stage: "final" }), h.env);
+  for (const state of ["confirmed", "en_route"]) {
+    h.sessionByName.fields.status = state;
+    const early = await approve(), body = await early.json();
+    assert.equal(early.status, 200, JSON.stringify(body));
+    assert.equal(body.final_payment_lifecycle.waiting_for_arrival, true);
+    assert.equal(h.sessionByName.fields.status, state);
+  }
+  h.sessionByName.fields.status = "met_customer";
+  assert.equal((await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env)).status, 200);
+  assert.equal(h.sessionByName.fields.status, "final_payment_confirmed");
+  h.sessionByName.fields.status = "cancelled";
+  assert.equal((await approve()).status, 502, "a cancelled job still needs a person");
+});

@@ -3260,6 +3260,15 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
       normalizeSessionState(modelSessionStateFromRecord(reread.tables, savedRecord).state) !== transition.to) {
     return modelSessionJson({ ok: false, error: "completion_write_unconfirmed" }, 503);
   }
+  // Money approved before the meeting, or paid 100% up front, has no later approval to open
+  // "start work". Ask Payments once the model has met the customer; it moves the state itself.
+  if (action === "mark_met_customer" && !deferredCollection) {
+    const payment = await verifyStartWorkPaymentTruth(env, currentSession).catch(() => ({ ok: false }));
+    if (payment.ok) {
+      const fresh = await resolveModelSessionContext(req, env, body).catch(() => null);
+      if (fresh?.ok && fresh.session.id === savedRecord.id) savedRecord.fields = fresh.session.fields;
+    }
+  }
   const delivery = action === "confirm_separated"
     ? await modelCompletionNotices(env, savedRecord)
     : ["start_travel", "mark_nearby", "mark_arrived", "report_wrong_location"].includes(action)
