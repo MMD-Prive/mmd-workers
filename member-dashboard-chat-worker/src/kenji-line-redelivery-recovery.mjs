@@ -1,4 +1,5 @@
 import { deliveryReceiptQaRequested, handleKenjiDeliveryReceiptQaEvents } from "../../shared/kenji-delivery-receipt-qa.mjs";
+import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import { isKenjiAdultReviewEvent } from "./kenji-line-per-voice-cases.mjs";
 import { isRetiredCheckptsCommand } from "./checkpts-command.mjs";
 import { kenjiIntakeEventKey } from "./kenji-line-intake-receipt.mjs";
@@ -336,7 +337,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
     ? await hasCardCampaignContext(env, events[0])
     : false;
   const publicCategory = restrictedReplyCategories(env) && events.length === 1 &&
-    (isExplicitCategoryCommand(events[0], env) ||
+    (richMenuNavigation(events[0]) || isExplicitCategoryCommand(events[0], env) ||
       approvedCategoryReply(events[0], env, {ownerFaq:approvedPublicQa,careBackOctoberReply}));
   const exactEntry = isRetiredCheckptsCommand(singleEvent || {}) ||
     ["my_status", "models"].includes(entryTopicCommand(singleEvent || {}));

@@ -726,12 +726,16 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
   const events = Array.isArray(body?.events) ? body.events : [];
   if (deliveryReceiptQaRequested(env)) return handleKenjiDeliveryReceiptQaEvents(env,events);
   const intakeReceipts = new Map();
-  const legacyOutcome = await runLegacyShadow(request, env, ctx, legacyWorker, rawBody, events, intakeReceipts);
+  const menuTap = restrictedReplyCategories(env) && events.length === 1 && richMenuNavigation(events[0]);
+  const [legacyOutcome, menuRuntime] = await Promise.all([
+    runLegacyShadow(request, env, ctx, legacyWorker, rawBody, events, intakeReceipts),
+    menuTap ? requestKenjiRuntimeStatus(env) : null,
+  ]);
   if (!Array.isArray(legacyOutcome?.saved) || legacyOutcome.saved.length !== events.length) {
     return json({ ok: false, error: "line_intake_unavailable" }, 503);
   }
 
-  const runtime = await requestKenjiRuntimeStatus(env);
+  const runtime = menuRuntime ?? await requestKenjiRuntimeStatus(env);
   const controls = runtime.controls || {};
   const runtimeAllKill = runtime.ok !== true || controls.all_kenji_mutations === true;
   const runtimeLineKill = runtimeAllKill || controls.line_oa_auto_reply === true;
@@ -749,6 +753,10 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     const rawCardAction = event?.type === "message" && event?.message?.type === "text" &&
       resolveLineCardCampaignTrigger(event.message.text);
     const intakeReceipt = legacyOutcome.saved[index];
+    if (menuTap && (intakeReceipt?.deduped || intakeReceipt?.record_skipped || intakeReceipt?.replied)) {
+      saved.push({ok:true, type:event.type, replied:false, reply_source:"menu_intake_blocked"});
+      continue;
+    }
     if (rawCardAction || intakeReceipt?.campaign_event === true) {
       saved.push({ ok: true, type: text(event?.type), campaign_handled: true, replied: intakeReceipt?.replied === true });
       continue;

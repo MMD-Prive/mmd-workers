@@ -3260,10 +3260,15 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
   }
   const preparedEvents = prepareKenjiLineWebhookBatch(events, isolatedEvents);
   const commandIntake = env[CHECKPTS_INTAKE] === true;
+  // Single signed menu taps have no text to classify. The Seed owner checks
+  // both switches and takeover before sending. Keep the normal matrix writer.
+  const menuIntake = commandIntake && restrictedReplyCategories(env) &&
+    env[KENJI_LINE_INTAKE_RECEIPTS] && events.length === 1 &&
+    !isEnabled(env.LINE_AUTO_REPLY_ENABLED) && richMenuNavigation(events[0]);
   const pointsOnlyIntake = commandIntake && events.length > 0 && events.every(isCheckptsShortcut);
   // The signed Seed owner checks controls, identity and takeover before replying.
   // This private intake branch can only persist an inbound event; it cannot reply.
-  const runtimeStatus = pointsOnlyIntake ? { ok: false, controls: {} } : await requestKenjiRuntimeStatus(env);
+  const runtimeStatus = (menuIntake || pointsOnlyIntake) ? { ok: false, controls: {} } : await requestKenjiRuntimeStatus(env);
   const runtimeControls = runtimeStatus.controls || {};
   const runtimeAllKill = !runtimeStatus.ok || runtimeControls.all_kenji_mutations === true;
   const runtimeLineKill = runtimeAllKill || runtimeControls.line_oa_auto_reply === true;
@@ -3355,6 +3360,13 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
     const lineUserId = getLineUserId({ event });
     const modelIntent = resolveKenjiModelIntent(text);
     const inferredIntent = modelIntent.campaign_trigger ? "card_campaign_lead" : inferLineIntent(text, event);
+    // Persist the exact event in parallel with matrix lookup. No profile or
+    // knowledge fetch is needed for a fixed navigation action.
+    const menuReceipt = menuIntake && inferredIntent === "rich_menu_navigation"
+      ? syncLineEventAfterReply(env, rawEvent, inferredIntent, false, false, {
+          turn_aggregation: { source: "rich_menu", suppressed: false, aggregate_count: 1 },
+        }).catch(() => ({ skipped: true, reason: "airtable_sync_failed" }))
+      : null;
     const continuity = lineBrainEnabled
       ? await resolveKenjiLineContinuity({
           env,
@@ -3705,7 +3717,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       ? Promise.resolve({ skipped: true, reason: pricingMatrixSkipReason, deduped: true })
       : campaignEvent
       ? Promise.resolve(campaignLeadRecord || { skipped: true, reason: "campaign_lead_not_processed", deduped: false })
-      : syncLineEventAfterReply(env, rawEvent, intent, autoReplyEnabled, kenjiEnabled, historyMetadata);
+      : menuReceipt ?? syncLineEventAfterReply(env, rawEvent, intent, autoReplyEnabled, kenjiEnabled, historyMetadata);
     const historyAssessmentPromise = duplicatePricingEvent
       ? Promise.resolve({ skipped: true, reason: pricingMatrixSkipReason })
       : runKenjiFolderHistoryAssessment({ env, event: rawEvent }).catch(() => ({

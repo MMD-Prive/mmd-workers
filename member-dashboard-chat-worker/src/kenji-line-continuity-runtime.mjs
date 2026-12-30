@@ -1,3 +1,4 @@
+import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import {
   buildConversationMatrixV1,
   inferLiveTruthDomains,
@@ -324,6 +325,13 @@ export async function resolveKenjiLineContinuity({ env = {}, event = {}, current
     return { ...resolution, effective_intent: current, matrix, matrix_record_id: "", conversation_hash: "", client_record_id: "", identity_status: "unavailable", storage_status: "unavailable", available: false };
   }
 
+  // Overlap the read-only fallback only for the installed updates postback.
+  // The matrix retains priority. A speculative failure must not override its link.
+  const nav = richMenuNavigation(event);
+  const prefetch = nav?.menu === "private" && nav.button === 4 &&
+    (current === "approved_qa" || current === "rich_menu_navigation")
+    ? findClientRecordId(env, lineUserId).catch(() => ({ id: "", status: "unavailable" }))
+    : null;
   const conversationHash = await sha256Hex(`line_ofc:${lineUserId}`);
   const lookup = await findMatrix(env, conversationHash);
   if (!lookup.ok) {
@@ -346,7 +354,7 @@ export async function resolveKenjiLineContinuity({ env = {}, event = {}, current
   let clientRecordId = text(matrix?.client_record_id);
   let identityStatus = clientRecordId ? "linked" : "unlinked";
   if (!matrix || !clientRecordId || current === "membership_pricing") {
-    const identity = await findClientRecordId(env, lineUserId);
+    const identity = await (prefetch ?? findClientRecordId(env, lineUserId));
     const conflictingLink = Boolean(clientRecordId && identity.id && clientRecordId !== identity.id);
     clientRecordId = identity.id;
     identityStatus = conflictingLink ? "ambiguous" : identity.status;
