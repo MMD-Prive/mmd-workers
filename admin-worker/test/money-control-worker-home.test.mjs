@@ -387,3 +387,19 @@ test("separated payout images stay read-only outside receipt totals and scan req
     assert.equal(calls.length,1);
   }
 });
+
+test("Money Control owner receipt needs one exact proof_id, a confirm step and a read-back receipt", async () => {
+  const html = await handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments?proof_id=p1")).text();
+  assert.match(html, /params\.getAll\('proof_id'\)/);
+  assert.match(html, /proofIds\.length===1&&/);
+  assert.match(html, /id="owner-dialog"/);
+  assert.match(html, /ตรวจสอบก่อนรับเงิน/);
+  // owner_receive is sent only from the dialog confirm handler, never from the first button
+  const first = html.indexOf("ownerButton?.addEventListener('click'");
+  const confirm = html.indexOf("ownerConfirm?.addEventListener('click'");
+  assert.ok(first > 0 && confirm > first);
+  assert.doesNotMatch(html.slice(first, confirm), /bindingApi\('\/v1\/admin\/payments\/review'/);
+  assert.match(html.slice(confirm), /bindingApi\('\/v1\/admin\/payments\/review',\{action:plan\.action/);
+  assert.match(html, /membership_write_through|write\?\.status==='materialized'/);
+  assert.match(html, /ลิงก์ Proof ID ไม่ชัดเจน/);
+});

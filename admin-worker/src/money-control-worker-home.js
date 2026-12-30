@@ -141,6 +141,17 @@ const PAGE = `<!doctype html>
       html main #owner-approve{min-height:48px;width:100%;background:#e6c47e;color:#20190e;font-weight:700}
     html main #owner-approve[hidden]{display:none}
     #owner-note{overflow-wrap:anywhere}
+    #owner-dialog{width:min(396px,calc(100% - 32px));max-height:90dvh;overflow:auto;padding:20px;border:1px solid #55514b;border-radius:14px;background:#1c1c1f;color:#faf6ef;overflow-wrap:anywhere}
+    #owner-dialog::backdrop{background:rgba(0,0,0,.65)}
+    #owner-dialog:not([open]){display:none}
+    #owner-dialog h2{margin:4px 0;font-size:21px}
+    #owner-dialog button{width:100%;min-height:46px;margin-top:9px;border-radius:10px;padding:10px 12px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #ab956b;background:#2b2823;color:#ffe4ac}
+    #owner-dialog #owner-confirm{background:#ebca8c;color:#1b160e}
+    #owner-dialog button:disabled{opacity:.6;cursor:wait}
+    .owner-total{font-size:27px;font-weight:750;font-variant-numeric:tabular-nums}
+    .owner-table{margin:12px 0;display:grid;gap:0}.owner-table div{padding:7px 0;border-top:1px solid #55514b;display:flex;justify-content:space-between;gap:12px}
+    .owner-table dt{font-size:13px;color:#ded9d0}.owner-table dd{margin:0;max-width:65%;text-align:right;font-weight:600}
+    .owner-line{margin:8px 0;line-height:1.6;font-size:14px}.owner-line.alert{color:#ffb9b2}.owner-line.ok{color:#9feac5}
   </style>
 </head>
 <body><!-- Payment authority: payments-worker --><main>
@@ -150,7 +161,8 @@ const PAGE = `<!doctype html>
     <header class="detail-head"><div><h2 id="detail-title">รายละเอียดหลักฐาน</h2><p id="detail-note">ข้อมูลอ่านจากระบบหลังบ้าน · ไม่ใช่การยืนยันเงิน</p></div><a class="secondary" id="back-queue" href="/internal/admin/payments">กลับคิว</a></header>
     <nav class="detail-actions"><a id="continue-review" href="/internal/admin/payments?mmd_worker_view=existing">เปิดตรวจยอดและหลักฐาน</a></nav>
     <div class="review-layout"><div id="evidence-view" class="evidence" role="status" aria-live="polite">กำลังเปิดหลักฐาน… 0%</div><details><summary>รายละเอียดและเลขอ้างอิง</summary><dl id="detail-grid" class="detail-grid"></dl></details></div>
-    <section class="detail-cell"><p id="owner-note" role="status" aria-live="polite"></p><button type="button" id="owner-approve" hidden disabled>ยืนยันรับเงิน</button></section>
+    <section class="detail-cell"><div id="owner-receipt" role="status" aria-live="polite"></div><p id="owner-note" role="status" aria-live="polite"></p><button type="button" id="owner-approve" hidden disabled>ตรวจสอบก่อนรับเงิน</button></section>
+    <dialog id="owner-dialog" aria-labelledby="owner-title"><h2 id="owner-title">ยืนยันการรับเงิน</h2><div id="owner-check"></div><p class="owner-line alert">ยืนยันเมื่อเห็นยอดเข้าบัญชีจริงแล้วเท่านั้น</p><button type="button" id="owner-confirm" disabled>ยืนยันรับเงิน</button><button type="button" id="owner-back" autofocus>กลับไปตรวจสลิป</button></dialog>
     <section class="detail-actions" aria-label="อ่านข้อมูลสลิป"><button id="extract-slip" type="button">อ่านยอดและเวลาจากสลิปอีกครั้ง</button><p id="extract-status" role="status" aria-live="polite"></p></section>
     <details><summary>แจ้งปัญหาหรือบันทึกการปฏิเสธ</summary><section class="detail-actions" aria-label="บันทึกผลตรวจ"><label class="detail-cell" style="flex:1"><span>เหตุผลที่บันทึก</span><textarea id="decision-reason" rows="2" style="display:block;width:100%;margin-top:6px;padding:8px;border:1px solid #cbd7ca;border-radius:8px;font:inherit" placeholder="ระบุเหตุผลก่อนบันทึกปัญหาหรือปฏิเสธ"></textarea></label><button id="log-issue" type="button" class="secondary">บันทึกปัญหาข้อมูล</button><button id="reject-proof" type="button" class="secondary">ปฏิเสธหลักฐาน</button></section>
     <section id="decision-confirm" class="detail-cell" hidden><p id="decision-prompt"></p><div class="detail-actions"><button id="confirm-decision" type="button">ยืนยันบันทึก</button><button id="cancel-decision" type="button" class="secondary">กลับไปตรวจ</button></div></section>
@@ -181,7 +193,7 @@ const PAGE = `<!doctype html>
 <script>
 (()=>{
   ${PAYMENT_JOB_SUGGESTIONS_SCRIPT}
-  const params=new URL(location.href).searchParams,proofFocus=params.get('proof_id')||'',sessionFocus=params.get('session_id')||'';
+  const params=new URL(location.href).searchParams,proofIds=params.getAll('proof_id'),proofFocus=proofIds.length===1&&/^[A-Za-z0-9_-]{1,120}$/.test(proofIds[0])?proofIds[0]:'',sessionFocus=params.get('session_id')||'';
   if(proofFocus)document.body?.classList?.add('proof-focused');
   const status=document.getElementById('q-status'),list=document.getElementById('q-list'),search=document.getElementById('search');
   const detail=document.getElementById('proof-detail'),detailGrid=document.getElementById('detail-grid'),evidence=document.getElementById('evidence-view');
@@ -473,13 +485,26 @@ const PAGE = `<!doctype html>
     if(panel)panel.hidden=true;if(totals)totals.hidden=true;
     recent=null;loadState='loading';records=[];uploadPanel.hidden=true;status.dataset.kind='';status.textContent='กำลังค้นหาสลิป… 0%';list.replaceChildren();try{const queueUrl=new URL('/v1/admin/payments/review-queue',location.origin);queueUrl.searchParams.set('limit','100');queueUrl.searchParams.set('include_context','1');if(proofFocus)queueUrl.searchParams.set('proof_id',proofFocus);if(sessionFocus)queueUrl.searchParams.set('session_id',sessionFocus);const res=await fetch(queueUrl.pathname+queueUrl.search,{credentials:'include',cache:'no-store',headers:{accept:'application/json'}});const body=await res.json().catch(()=>null);if(version!==loadVersion)return;if(!res.ok||body?.ok!==true)throw new Error(res.status===401||res.status===403?'auth':body?.error||'queue_unavailable');const data=body?.data&&typeof body.data==='object'?body.data:body;if(!Array.isArray(data?.items)||(sessionFocus&&(data.scope!=='session'||data.session_id!==sessionFocus)))throw new Error('queue_incomplete');const separated=Array.isArray(data.separated_proofs)?data.separated_proofs:[];showSeparated(separated);const rows=data.items;records=rows.map(flattened);const stamp=Date.now();records.sort((a,b)=>{const av=Date.parse(pick(a,['received_at','created_at'])),bv=Date.parse(pick(b,['received_at','created_at']));return(Number.isNaN(bv)?-stamp:bv)-(Number.isNaN(av)?-stamp:av)});loadState='ready';facets();draw();if(!proofFocus&&!sessionFocus&&records.some(eligible))void loadHints(version);if(sessionFocus)status.textContent+=' · โหลดครบ 100%';
     if(!sessionFocus&&!proofFocus&&panel&&records.length)void scanQueue(version,5);
-    if(sessionFocus){document.getElementById('queue-scope').textContent='ค้นสลิปที่รอตรวจของงานนี้โดยตรง';document.getElementById('upload-job').textContent='งาน: '+sessionFocus;uploadPanel.hidden=false;}const focused=proofFocus&&records.find(r=>pick(r,['proof_id','id'])===proofFocus);if(focused)renderDetail(focused);else if(proofFocus&&separated.some(row=>row.proof_id===proofFocus)){status.textContent='แยกหลักฐานนี้ออกจากคิวรับเงินแล้ว'}else if(proofFocus){status.dataset.kind='';status.textContent='Proof ID ที่ระบุไม่อยู่ในคิว · อาจถูกตรวจแล้วหรือไม่อยู่ในรายการที่อ่านได้'}}catch(error){if(version!==loadVersion)return;loadState='error';records=[];list.replaceChildren();status.dataset.kind='error';status.textContent=error.message==='auth'?'เซสชันผู้ดูแลหมดอายุหรือไม่มีสิทธิ์ · เข้าสู่ระบบแล้วลองใหม่':error.message==='payment_session_missing'?'ไม่พบงานนี้ · กลับไปตรวจลิงก์จากรายการงาน':'โหลดสลิปไม่สำเร็จ · กดโหลดคิวล่าสุดเพื่อลองใหม่'}}
+    if(sessionFocus){document.getElementById('queue-scope').textContent='ค้นสลิปที่รอตรวจของงานนี้โดยตรง';document.getElementById('upload-job').textContent='งาน: '+sessionFocus;uploadPanel.hidden=false;}const focused=proofFocus&&records.find(r=>pick(r,['proof_id','id'])===proofFocus);if(focused)renderDetail(focused);else if(proofFocus&&separated.some(row=>row.proof_id===proofFocus)){status.textContent='แยกหลักฐานนี้ออกจากคิวรับเงินแล้ว'}else if(proofFocus){status.dataset.kind='';status.textContent='Proof ID ที่ระบุไม่อยู่ในคิว · อาจถูกตรวจแล้วหรือไม่อยู่ในรายการที่อ่านได้'}else if(proofIds.length){status.dataset.kind='error';status.textContent='ลิงก์ Proof ID ไม่ชัดเจน (ว่าง ซ้ำ หรือไม่ถูกต้อง) · ไม่เลือกสลิปให้ กรุณาเลือกจากคิวเอง'}}catch(error){if(version!==loadVersion)return;loadState='error';records=[];list.replaceChildren();status.dataset.kind='error';status.textContent=error.message==='auth'?'เซสชันผู้ดูแลหมดอายุหรือไม่มีสิทธิ์ · เข้าสู่ระบบแล้วลองใหม่':error.message==='payment_session_missing'?'ไม่พบงานนี้ · กลับไปตรวจลิงก์จากรายการงาน':'โหลดสลิปไม่สำเร็จ · กดโหลดคิวล่าสุดเพื่อลองใหม่'}}
   document.getElementById('upload-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('upload-submit'),message=document.getElementById('upload-status'),file=document.getElementById('upload-file').files[0];if(button.disabled||!sessionFocus||loadState!=='ready')return;if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){message.textContent='เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 10 MB';return}button.disabled=true;message.textContent='กำลังอัปโหลด… 0%';try{const form=new FormData();form.set('file',file);form.set('session_id',sessionFocus);form.set('source_channel',document.getElementById('upload-source').value);form.set('payment_stage',document.getElementById('upload-stage').value);const res=await fetch('/studio/api/payments/slip-intake',{method:'POST',credentials:'include',body:form});const body=await res.json().catch(()=>null);if(!res.ok||body?.ok!==true||!/^[-A-Za-z0-9_]{1,120}$/.test(body.proof_id||''))throw new Error('upload_failed');message.textContent=body.duplicate?'พบสลิปนี้ในระบบแล้ว · ไม่ได้สร้างซ้ำ':'อัปโหลดครบ 100% · รอตรวจ ยังไม่ยืนยันรับเงิน';const link=node('a','','เปิดตรวจสลิป');link.href=(typeof body.review_path==='string'&&/^\\/internal\\/admin\\/payments(?:\\/historical-backfill)?\\?proof_id=[A-Za-z0-9_-]+$/.test(body.review_path))?body.review_path:'/internal/admin/payments?proof_id='+encodeURIComponent(body.proof_id);message.append(link);await load()}catch{message.textContent='ยังยืนยันการอัปโหลดไม่ได้ หรือข้อมูลไม่ตรงงาน · ลองใหม่ด้วยภาพเดิม ระบบตรวจสลิปซ้ำให้'}finally{button.disabled=false}});
   document.getElementById('extract-slip').addEventListener('click',async()=>{const button=document.getElementById('extract-slip'),message=document.getElementById('extract-status');if(button.disabled||!proofFocus)return;button.disabled=true;suggestionVersion++;suggestionList.replaceChildren();suggestionAmount=0;bindingReset();suggestionStatus.textContent='รอผลอ่านสลิป';message.textContent='กำลังอ่านสลิป… 20%';try{const response=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({action:'extract_evidence',proof_id:proofFocus})});const data=await response.json();if(!response.ok||data?.ok!==true)throw Error(data?.error||'extraction_unavailable');const result=data.result||{};if(!(Number(result.amount_thb)>0))throw Error(data.extraction_error||'amount_not_found');for(const [key,label,value] of [['evidence_amount_thb','ยอดที่อ่านจากสลิป',money(result.amount_thb)],['paid_at','โอนเมื่อ',result.paid_at||'ยังอ่านเวลาไม่ได้']]){let cell=detailGrid.querySelector?.('[data-field="'+key+'"]');if(!cell){cell=node('div','detail-cell');cell.dataset.field=key;detailGrid.append(cell)}cell.replaceChildren(node('dt','',label),node('dd','',value))}message.textContent='อ่านครบ 100% · ยอด '+money(result.amount_thb)+(result.paid_at?' · เวลา '+result.paid_at:'')+' · ข้อมูลรอตรวจ ยังไม่ได้บันทึกหรือยืนยันเงินเข้า';void loadSuggestions(Number(result.amount_thb),result.paid_at||'');}catch(error){message.textContent='อ่านสลิปไม่สำเร็จ · '+error.message+' · ตรวจยอดจากภาพและเปิดหน้าตรวจรับเงินต่อ';}finally{button.disabled=false}});
   const ownerButton=document.getElementById('owner-approve'),ownerNote=document.getElementById('owner-note');
+  const ownerDialog=document.getElementById('owner-dialog'),ownerConfirm=document.getElementById('owner-confirm'),ownerCheck=document.getElementById('owner-check'),ownerReceipt=document.getElementById('owner-receipt');
   let ownerPlan=null,ownerVersion=0,ownerLocked=false;
+  const isMember=stage=>['membership','signup','renewal','member_renewal'].includes(stage);
+  function ownerRows(s,receipt){
+    const box=document.createDocumentFragment(),dl=node('dl','owner-table');
+    const rows=[['ลูกค้า',s.customer],['ประเภท',isMember(s.stage)?'สมาชิก':stageLabel(s.stage)],['แพ็กเกจ',s.package_code?String(s.package_code).toUpperCase():''],['งาน',s.session_id],['ผู้ให้บริการ',s.model],['วันที่นัด',s.job_date],['Payment ref',(receipt&&receipt.payment_ref)||s.payment_ref],['Proof ID',proofFocus],['เลขบันทึก',receipt&&receipt.audit_event_id]];
+    for(const [label,value] of rows){if(!value)continue;const row=node('div');row.append(node('dt','',label),node('dd','',String(value)));dl.append(row)}
+    box.append(node('div','owner-total',money(s.amount)),dl);
+    if(!receipt&&s.remaining!=null)box.append(node('p','owner-line','คงเหลือหลังรับ '+(s.remaining===s.amount?'0 บาท':money(s.remaining-s.amount))));
+    if(!receipt&&s.limited_check)box.append(node('p','owner-line alert','ตรวจสลิปซ้ำได้ไม่ครบ กรุณาตรวจรายการซ้ำเอง'));
+    return box;
+  }
   function clearOwner(){
     ownerVersion++;ownerPlan=null;
+    if(ownerDialog&&ownerDialog.open)ownerDialog.close();
+    if(ownerConfirm)ownerConfirm.disabled=true;
     if(ownerButton){ownerButton.hidden=true;ownerButton.disabled=true;}
     if(ownerNote&&!ownerLocked)ownerNote.textContent='';
   }
@@ -492,19 +517,16 @@ const PAGE = `<!doctype html>
       const {summary:s}=await bindingApi('/v1/admin/payments/review',{action:'owner_preview',proof_id:proofFocus,selection});
       if(version!==ownerVersion||ownerLocked)return;
       const row=records.find(r=>proofKey(r)===proofFocus);
-      if(!row||Number(row.evidence_amount_thb)!==s.amount||
+      if(!row||!s||!s.customer||!Number.isFinite(s.amount)||s.amount<=0||Number(row.evidence_amount_thb)!==s.amount||
+        (s.proof_id&&s.proof_id!==proofFocus)||
         (selection && (s.session_id!==selection.session_id||s.stage!==selection.payment_stage))||
         (!selection && row.payment_ref && s.payment_ref!==row.payment_ref)||
         (!selection && row.session_id && row.session_id!==s.session_id)){
         ownerNote.textContent='ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่';return;
       }
-      const stage=s.stage==='membership'?'สมาชิก':stageLabel(s.stage);
-      ownerPlan={action:'owner_receive',proof_id:proofFocus,selection,snapshot:s.snapshot};
-      ownerNote.textContent=[s.customer,stage,s.package_code,s.session_id,s.model,s.job_date,s.payment_ref,s.paid_at,
-        s.remaining!=null?'คงเหลือหลังรับ '+(s.remaining===s.amount?'0 บาท':money(s.remaining-s.amount)):'',
-        s.limited_check?'หลักฐานตรวจซ้ำไม่ครบ โปรดตรวจรายการซ้ำเอง':'',
-        'กดเมื่อเห็นเงินเข้าบัญชีจริงแล้ว'].filter(Boolean).join(' · ');
-      ownerButton.textContent=(selection?'ผูกงานและรับ ':'ยืนยันรับ ')+money(s.amount);
+      ownerPlan={action:'owner_receive',proof_id:proofFocus,selection,snapshot:s.snapshot,summary:s};
+      ownerNote.textContent='ตรวจยอดเงินเข้าบัญชีก่อนกดยืนยัน';
+      ownerButton.textContent=selection?'ตรวจสอบก่อนผูกงานและรับเงิน':'ตรวจสอบก่อนรับเงิน';
       ownerButton.hidden=false;ownerButton.disabled=false;
       if(selection)ownerButton.scrollIntoView?.({block:'center'});
     }catch(e){
@@ -515,29 +537,53 @@ const PAGE = `<!doctype html>
         'รอตรวจเงินเข้า · เปิดตรวจยอดและหลักฐาน':'ตรวจข้อมูลไม่ครบ เลือกงานหรือเปิดตรวจยอดและหลักฐาน';
     }
   }
-  ownerButton?.addEventListener('click',async()=>{
-    if(!ownerPlan||ownerLocked||bindingBusy||bindingRequest||decisionBusy||pendingDecision||decisionRequest)return;
-    if(ownerPlan.selection && (ownerPlan.selection.session_id!==bindEl('job').value ||
-        ownerPlan.selection.payment_stage!==bindEl('stage').value)){clearOwner();return;}
+  function ownerBlocked(){return ownerLocked||bindingBusy||bindingRequest||decisionBusy||pendingDecision||decisionRequest}
+  function ownerSelectionStale(plan){return plan.selection&&(plan.selection.session_id!==bindEl('job').value||plan.selection.payment_stage!==bindEl('stage').value)}
+  ownerButton?.addEventListener('click',()=>{
+    if(!ownerPlan||ownerDialog.open||ownerBlocked())return;
+    if(ownerSelectionStale(ownerPlan)){clearOwner();return;}
+    ownerCheck.replaceChildren(ownerRows(ownerPlan.summary,null));
+    ownerConfirm.textContent=ownerPlan.selection?'ยืนยันผูกงานและรับเงิน':'ยืนยันรับเงิน';
+    ownerConfirm.disabled=false;ownerDialog.showModal();
+  });
+  document.getElementById('owner-back')?.addEventListener('click',()=>{ownerConfirm.disabled=true;if(ownerDialog.open)ownerDialog.close()});
+  ownerDialog?.addEventListener('cancel',()=>{ownerConfirm.disabled=true});
+  function showOwnerReceipt(r,plan){
+    const s=plan.summary,write=r.membership_write_through;
+    ownerReceipt.replaceChildren(node('h3','owner-title',r.idempotent||r.duplicate||r.money_truth_already_changed?'รับเงินไว้แล้ว':'รับเงินแล้ว'),ownerRows(s,r));
+    if(isMember(s.stage)||isMember(r.payment_stage)||r.manual_membership_review_required||write){
+      const granted=write?.status==='materialized'||(r.entitlement_materialized===true&&!write?.status);
+      const manual=r.manual_membership_review_required||write?.manual_reconciliation_required;
+      if(granted&&!manual){
+        const date=write?.expire_at||r.membership_expire_at;
+        const until=date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'}).format(new Date(date)):'';
+        ownerReceipt.append(node('p','owner-line ok',[write?.action==='renewal'?'ต่ออายุสมาชิกแล้ว':'ยืนยันสิทธิ์สมาชิกแล้ว',write?.package_code?String(write.package_code).toUpperCase():'',until?'ถึง '+until:''].filter(Boolean).join(' · ')));
+      }else ownerReceipt.append(node('p','owner-line alert','ระบบยังไม่ยืนยันสิทธิ์สมาชิก กรุณาตรวจสิทธิ์ก่อนแจ้งลูกค้า'));
+    }
+    if(r.audit_write_failed||r.manual_audit_required)ownerReceipt.append(node('p','owner-line alert','ต้องตรวจบันทึกประวัติ ห้ามรับเงินซ้ำ'));
+  }
+  ownerConfirm?.addEventListener('click',async()=>{
     const plan=ownerPlan;
-    ownerLocked=true;ownerVersion++;ownerButton.disabled=true;
+    if(!plan||!ownerDialog.open||ownerBlocked())return;
+    if(ownerSelectionStale(plan)){clearOwner();return;}
+    ownerLocked=true;ownerVersion++;ownerConfirm.disabled=true;ownerDialog.close();ownerButton.disabled=true;ownerButton.hidden=true;
     for(const id of ['log-issue','reject-proof','binding-save','binding-preview','binding-jobs','binding-stage','binding-job','extract-slip','refresh']){
       const el=document.getElementById(id);if(el)el.disabled=true;
     }
     ownerNote.textContent='กำลังตรวจยอดล่าสุดและบันทึก…';
     try{
-      const r=await bindingApi('/v1/admin/payments/review',plan);
+      const r=await bindingApi('/v1/admin/payments/review',{action:plan.action,proof_id:plan.proof_id,selection:plan.selection,snapshot:plan.snapshot});
       if(r.proof_id!==proofFocus||r.decision!=='approve'||r.authority!=='payments-worker'||
+        (plan.summary.payment_ref&&r.payment_ref&&r.payment_ref!==plan.summary.payment_ref)||
         !(r.money_truth_changed===true||r.money_truth_already_changed===true))throw Error('unconfirmed');
-      ownerNote.textContent=(r.idempotent||r.duplicate?'รับเงินไว้แล้ว':'รับเงินแล้ว')+
-        (r.manual_membership_review_required?' · ต้องตรวจสิทธิ์สมาชิก':'')+
-        (r.audit_write_failed?' · ต้องตรวจบันทึกประวัติ':'')+' · '+(r.payment_ref||proofFocus);
-      ownerButton.hidden=true;
+      ownerNote.textContent='';
+      showOwnerReceipt(r,plan);
+      ownerReceipt.scrollIntoView?.({block:'center'});
     }catch(e){
       ownerNote.textContent=e.message==='owner_receipt_reconcile'?'มีคำขอรับเงินแล้ว ตรวจประวัติรายการก่อน ห้ามลงยอดซ้ำ':
         e.message==='owner_snapshot_changed'?'ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่':
         'ยังยืนยันผลไม่ได้ ตรวจสถานะรายการเดิมก่อน ห้ามลงยอดซ้ำ';
-      ownerButton.textContent='โหลดสถานะล่าสุด';
+      ownerButton.textContent='โหลดสถานะล่าสุด';ownerButton.hidden=false;
       ownerButton.disabled=false;
       ownerButton.addEventListener('click',()=>location.reload(),{once:true});
     }
