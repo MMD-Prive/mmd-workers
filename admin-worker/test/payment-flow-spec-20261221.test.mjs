@@ -155,3 +155,42 @@ test("bank credit receives only an exact slip and an exact bill, and is off by d
     if (status === "already_received") assert.equal(r.differences[0].field, "amount_thb");
   }
 });
+
+function webSplit() {
+  const f = combined();
+  Object.assign(f.proof.fields, {
+    channel: "web", amount_thb: 3000, payment: ["recJob"], payment_ref: "pay_job",
+    note: "schema=mmd_web_payment_proof_v1;r2_key=payment-proofs/test.png;evidence_sha256=" + "b".repeat(64) + ";free_text=ignored"
+  });
+  const original = f.deps.list;
+  const bills = [{ id: "recMembership", fields: { payment_stage: "membership", session_id: "login_session",
+    "Payment Status": "Pending", Amount: 1199, "Payment Reference": "pay_member" } }];
+  f.deps.list = async (table, args) => table === "Payments" ? bills : table === "Logins" ?
+    [{ id: "recLogin", fields: { line_user_id: "U1", payment_intent_session_id: "login_session" } }] : original(table, args);
+  return { ...f, bills };
+}
+test("web split keeps one private image on both parts and links the membership bill only to its child", async () => {
+  const f = webSplit();
+  await f.split();
+  assert.equal((await f.split()).idempotent, true);
+  assert.equal(f.proofs.length, 2);
+  for (const { fields } of f.proofs) {
+    const note = JSON.parse(fields.note);
+    assert.equal(note.r2_key, "payment-proofs/test.png");
+    assert.equal(note.evidence_sha256, "b".repeat(64));
+    assert.equal(note.free_text, undefined);
+  }
+  assert.deepEqual(f.proofs.map(({ fields: p }) => [p.payment, p.payment_ref, p["MMD — LIFF Renewal Sessions"]]),
+    [[["recJob"], "pay_job", undefined], [["recMembership"], "pay_member", ["recLogin"]]]);
+});
+test("ambiguous, mismatched and missing membership bills cannot split a web proof", async () => {
+  for (const change of [f => f.bills.push({ ...f.bills[0], id: "recOther" }),
+    f => f.bills[0].fields.Amount = 1198, f => f.bills[0].fields.session_id = "other",
+    f => f.bills[0].fields["Payment Reference"] = ""]) {
+    const f = webSplit();
+    change(f);
+    const before = structuredClone(f.proofs);
+    await assert.rejects(f.split(), /transfer_split_membership_/);
+    assert.deepEqual(f.proofs, before);
+  }
+});
