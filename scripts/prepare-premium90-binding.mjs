@@ -1,0 +1,53 @@
+// Offline fragment only. Not a runnable Wrangler configuration or migration.
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { PREMIUM90_CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
+
+const historyPin = process.env.PREMIUM90_HOLDS_SHA256;
+export function prepareBinding(directory) {
+  const raw = readFileSync(resolve(directory,'premium90-linked-holds.json'),'utf8');
+  if (createHash('sha256').update(raw).digest('hex') !== historyPin) throw Error('history_pin_mismatch');
+  const index = JSON.parse(raw);
+  if (index.mode !== 'deny_only' || index.coverageComplete !== false ||
+      index.campaign !== PREMIUM90_CAMPAIGN) throw Error('history_policy_mismatch');
+  const db = new DatabaseSync(resolve(directory,'premium90.sqlite'),{readOnly:true});
+  try {
+    db.exec('PRAGMA query_only=ON; BEGIN');
+    if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
+        db.prepare('SELECT pin FROM premium90_history WHERE singleton=1').get()?.pin !== historyPin)
+      throw Error('ledger_mismatch');
+    const find = db.prepare('SELECT 1 FROM premium90_holds WHERE hash=? AND account_hash=? AND kind=? AND reason=?');
+    const prior = [], pending = [];
+    for (const row of index.holds) {
+      if (row.hashes.length !== 4 || !['member','record','term','payment'].every((kind,i)=>
+        find.get(row.hashes[i],row.hashes[0],kind,row.reason))) throw Error('alias_mismatch');
+      if (row.reason==='legacy_plus90') prior.push(row);
+      else if (['linked_member_incomplete_history','renewal_missing_session'].includes(row.reason)) pending.push(row);
+      else throw Error('unknown_reason');
+    }
+    const aliases=db.prepare('SELECT COUNT(*) n FROM premium90_holds').get().n;
+    if (prior.length!==1 || pending.length!==3 || aliases!==16 ||
+        db.prepare('SELECT 1 FROM premium90_terms LIMIT 1').get() ||
+        db.prepare('SELECT 1 FROM premium90_grants LIMIT 1').get()) throw Error('unexpected_ledger_state');
+    return {
+      local_only:true, release_ready:false, automatic_grants:false,
+      admin:{services:[{binding:'PREMIUM90_RENEWALS',service:'payments-worker',entrypoint:'Premium90Renewals'}]},
+      payments:{
+        durable_objects:{bindings:[{name:'PREMIUM90_LEDGER',class_name:'Premium90Ledger'}]},
+        migration_plan:{new_sqlite_classes:['Premium90Ledger'],tag:null},
+        vars:{PREMIUM90_ENABLED:'false',PREMIUM90_MODE:'review_only',PREMIUM90_HOLDS_SHA256:historyPin},
+        required_private_inputs:['PREMIUM90_HOLDS','PREMIUM90_ACTIVATED_AT']
+      },
+      history:{aliases,prior:prior.length,pending:pending.length,grants:0,coverageComplete:false},
+      // Only opaque aliases may be staged later; no terms or grant inserts.
+      privateGroups:{prior,pending},privateIndex:raw
+    };
+  } finally {db.close()}
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const {privateGroups,privateIndex,...summary}=prepareBinding(process.argv[2]);
+  console.log(JSON.stringify(summary,null,2));
+}
