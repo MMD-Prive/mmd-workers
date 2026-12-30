@@ -80,7 +80,7 @@ test('activation workflow keeps owner approval, exact SHA and default mode prote
  assert.match(text,/default: approval_boundary_only/);assert.match(text,/environment: member-pages-code-only-owner/);
  assert.match(text,/inputs\.approved_sha == github\.sha/);assert.match(text,/if: inputs.execution_mode == 'renewal-activation'\n\s+env:/);
  assert.match(text,/node scripts\/member-pages-renewal-activation.mjs --execute-approved/);
- assert.deepEqual([...text.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),Array(17).fill('CLOUDFLARE_API_TOKEN'));
+ assert.deepEqual([...text.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),Array(19).fill('CLOUDFLARE_API_TOKEN'));
  const urgent=text.split(/^  line-urgent-release:$/m)[1].split(/^  [\w-]+:$/m)[0];
  assert.match(urgent,/needs: \[production-approval, line-urgent-contracts\]/);
  assert.match(urgent,/environment: member-pages-code-only-owner/);

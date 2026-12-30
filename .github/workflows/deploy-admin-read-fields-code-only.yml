@@ -5,24 +5,36 @@ on:
     paths:
       - 'scripts/admin-read-fields-*'
       - 'scripts/admin-line-urgent-*'
+      - 'scripts/admin-two-model-*'
       - 'scripts/admin-line-signup-approval-*'
       - 'scripts/admin-current-session-code-only*'
       - '.github/workflows/deploy-admin-read-fields-code-only.yml'
   workflow_dispatch:
     inputs:
       stage:
-        description: 'phase1 first; read-fields only after the owner has confirmed the old VIP, SVIP and Black Card customers'
+        description: 'phase1 first; two-models after payments-worker and the member pages carry it; read-fields only after the owner has confirmed the old VIP, SVIP and Black Card customers'
         type: choice
         required: true
         default: phase1
         options:
           - phase1
+          - two-models
           - read-fields
       old_levels_confirmed:
         description: 'read-fields only: the owner has confirmed the old VIP, SVIP and Black Card customers'
         type: boolean
         required: true
         default: false
+      two_model_services_released:
+        description: 'two-models only: payments-worker and the member pages already carry two-model jobs'
+        type: boolean
+        required: true
+        default: false
+      active_sha256:
+        description: 'Only for the last of two-models and read-fields: bundle_sha256 from the latest release receipt'
+        type: string
+        required: false
+        default: ''
       expected_version:
         description: 'Active admin-worker version UUID from the latest release receipt'
         type: string
@@ -97,6 +109,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_STAGE: ${{ inputs.stage }}
           OLD_LEVELS_CONFIRMED: ${{ inputs.old_levels_confirmed }}
+          TWO_MODEL_SERVICES_RELEASED: ${{ inputs.two_model_services_released }}
+          ACTIVE_SHA256: ${{ inputs.active_sha256 }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
           EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
           PRODUCTION_APPROVED: ${{ inputs.production_approved }}
