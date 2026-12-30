@@ -10,7 +10,7 @@ export function restrictedReplyCategories(env = {}) {
 // General Care Back questions only. Anything about one person's rights, money, coupons,
 // bookings or a refusal is left unanswered for the owner, as before.
 const careBackName = /care[\s_-]*back(?![a-z])|แคร์\s*แบ็?[คก]/i;
-const careBackPrivate = /https?:|www\.|สลิป|(?:โอน|ชำระ|จ่าย).{0,12}(?:แล้ว|เรียบร้อย)|คืนเงิน|refund|ของ(?:ผม|ฉัน|ดิฉัน|หนู|เรา|พี่)|ได้(?:รับ)?สิทธิ์(?!\s*อะไร)|สิทธิ์.{0,30}(?:ไหม|มั้ย|มั๊ย|ป่าว|เปล่า|หรือยัง|รึยัง)|(?:ผม|ฉัน|หนู|เรา|พี่).{0,40}(?:ได้ไหม|ได้มั้ย|ได้มั๊ย|ได้อะไร|ได้กี่|สิทธิ์)|เข้าเกณฑ์|ย้อนหลัง|black\s*card|(?<![a-z])s?vip(?![a-z])|คูปอง|โค้ด|coupon|code|ส่วนลด|อวยพร|wish|จอง|นัด|คิว|ยกเลิก|ไม่สนใจ|ไม่เอา|ไม่ต่อ|ไม่ต้อง|หยุดส่ง|เลิกส่ง/i;
+const careBackPrivate = /https?:|www\.|สลิป|(?:โอน|ชำระ|จ่าย)[\s\S]*(?:แล้ว|เรียบร้อย)|คืนเงิน|refund|ของ(?:ผม|ฉัน|ดิฉัน|หนู|เรา|พี่)|ได้(?:รับ)?สิทธิ์(?!\s*อะไร)|สิทธิ์.{0,30}(?:ไหม|มั้ย|มั๊ย|ป่าว|เปล่า|หรือยัง|รึยัง)|(?:ผม|ฉัน|หนู|เรา|พี่).{0,40}(?:ได้ไหม|ได้มั้ย|ได้มั๊ย|ได้อะไร|ได้กี่|สิทธิ์)|เข้าเกณฑ์|ย้อนหลัง|black\s*card|(?<![a-z])s?vip(?![a-z])|คูปอง|โค้ด|coupon|code|ส่วนลด|อวยพร|wish|จอง|นัด|คิว|ยกเลิก|ไม่สนใจ|ไม่เอา|ไม่ต่อ|ไม่ต้อง|หยุดส่ง|เลิกส่ง/i;
 const careBackAsk = /[?？]|ไหม|มั้ย|มั๊ย|ยังไง|ไง|อย่างไร|อะไร|เท่าไ|กี่|เมื่อไ|วันไหน|ถึงวัน|หมดเขต|บ้าง|คือ|สนใจ|อยาก|ขอ(?!บ)|รายละเอียด|เงื่อนไข|โปร|ต่อ|สมัคร|how|what|when/i;
 function careBackQuestion(event, env) {
   if (!restrictedReplyCategories(env) || ![true,'true'].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) ||

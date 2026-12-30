@@ -13,7 +13,7 @@ async function chat(text,{time=now,io={},config={},matrix={}}={}){
     send:async(g,t,a,b)=>{assert.equal(categoryReplyTransportAllowed(g,t,a,b),true);sent.push({a,b});return {ok:true,status:200};},...io});
   return {...r,sent};
 }
-const asks=['care back','CARE BACK ครับ','แคร์แบค','แคร์แบ็คค่ะ','Care Back ต่อยังไงครับ','สนใจ care back','care back คืออะไร','care-back ถึงวันไหนคะ','โปรแคร์แบคมีอะไรบ้าง','ขอรายละเอียด Care Back หน่อย','ผมอยากต่อ care back ครับ','care back ได้สิทธิ์อะไรบ้าง','ต่ออายุ care back ยังไง','what is care back?','สมัครใหม่ได้ care back ไหม','เช็กสิทธิ์ care back ยังไงครับ'];
+const asks=['care back','CARE BACK ครับ','แคร์แบค','แคร์แบ็คค่ะ','Care Back ต่อยังไงครับ','สนใจ care back','care back คืออะไร','care-back ถึงวันไหนคะ','โปรแคร์แบคมีอะไรบ้าง','ขอรายละเอียด Care Back หน่อย','ผมอยากต่อ care back ครับ','care back ได้สิทธิ์อะไรบ้าง','ต่ออายุ care back ยังไง','what is care back?','สมัครใหม่ได้ care back ไหม','เช็กสิทธิ์ care back ยังไงครับ','care back ต้องโอนเงินยังไงครับ'];
 for(const text of asks)test('answers: '+text,async()=>{
   assert.equal(isExplicitCategoryCommand(event(text),env),true);
   const {sent}=await chat(text);
@@ -24,7 +24,7 @@ for(const text of asks)test('answers: '+text,async()=>{
   assert.ok(sent[0].a.length<=1600);
   assert.doesNotMatch(sent[0].a,/ได้รับสิทธิ์แล้ว|ยืนยันแล้ว/);
 });
-for(const text of ['care back ผมได้สิทธิ์ไหม','care back ของผมหมดเมื่อไหร่','โอนเงิน care back แล้วครับ','โอนไปแล้วนะครับ care back','ส่งสลิป care back','ชำระเงินแล้ว care back ได้กี่วัน','จ่ายไปแล้ว care back ต้องทำอะไรต่อ','ขอคืนเงิน care back','คูปอง care back ใช้ยังไง','จองน้องใช้ care back ได้ไหม','ไม่สนใจ care back','ขอบคุณสำหรับ care back','VIP ได้ care back ไหม','สิทธิ์ care back เข้าหรือยัง','หนูต่อ care back ได้ไหม','https://mmdbkk.com/promotion/6-years-care-back/ คืออะไร','care background check คืออะไร','care back '+'ยังไง'.repeat(60)])test('left for the owner: '+text.slice(0,40),async()=>{
+for(const text of ['care back ผมได้สิทธิ์ไหม','care back ของผมหมดเมื่อไหร่','โอนเงิน care back แล้วครับ','โอนไปแล้วนะครับ care back','ส่งสลิป care back','โอนเงินสำหรับต่ออายุ care back แล้ว ต้องทำอะไรต่อครับ','จ่ายค่าต่ออายุสมาชิก care back เรียบร้อยแล้ว ต้องรออะไร','ชำระเงินแล้ว care back ได้กี่วัน','จ่ายไปแล้ว care back ต้องทำอะไรต่อ','ขอคืนเงิน care back','คูปอง care back ใช้ยังไง','จองน้องใช้ care back ได้ไหม','ไม่สนใจ care back','ขอบคุณสำหรับ care back','VIP ได้ care back ไหม','สิทธิ์ care back เข้าหรือยัง','หนูต่อ care back ได้ไหม','https://mmdbkk.com/promotion/6-years-care-back/ คืออะไร','care background check คืออะไร','care back '+'ยังไง'.repeat(60)])test('left for the owner: '+text.slice(0,40),async()=>{
   assert.equal(isExplicitCategoryCommand(event(text),env),false);
   assert.equal((await chat(text)).sent.length,0);
 });
