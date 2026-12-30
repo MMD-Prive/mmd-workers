@@ -275,7 +275,9 @@ test('release manifest pins reviewed sources, denies grants and keeps rollback s
   assert.deepEqual(m.compatibility_flags,[]);
   assert.deepEqual([m.rollback.preserve_namespace,m.rollback.delete_classes,m.rollback.replay_payments],[true,false,false]);
   assert.equal(m.baselines['payments-worker'].id,versionId);
-  assert.equal(m.baselines['admin-worker'].version,1860);
+  const admin=m.baselines['admin-worker'];
+  assert.deepEqual([admin.version,admin.id,admin.bytes,admin.sha256,admin.change],
+    [1866,'47857619-7476-4d68-9279-f718c300104e',9438326,'46ee5c21463c8604b4cca800a467b02ccec675f4bb93cbb7f542da1712705183','binding_only']);
   const pins={...m.source.sha256,...m.test_sha256};
   for(const path of ['shared/premium90-digest.mjs','shared/care-back-premium-plan.mjs',
     'payments-worker/care-back-premium90-rpc.mjs','payments-worker/care-back-verified-renewal.mjs'])

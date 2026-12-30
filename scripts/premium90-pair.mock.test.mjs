@@ -1,4 +1,4 @@
-// Offline only. Supply ADMIN_V1860_PATH and PREMIUM90_V459_PATH from the verified exports.
+// Offline only. Supply ADMIN_V1866_PATH and PREMIUM90_V459_PATH from the verified exports.
 import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -9,10 +9,10 @@ import {pathToFileURL} from 'node:url';
 import {registerHooks} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 
-if(!process.env.PREMIUM90_V459_PATH && !process.env.ADMIN_V1860_PATH){
+if(!process.env.PREMIUM90_V459_PATH && !process.env.ADMIN_V1866_PATH){
   test.skip('local pair mock requires both private baseline exports',()=>{});
 }else{
-assert.ok(process.env.PREMIUM90_V459_PATH && process.env.ADMIN_V1860_PATH);
+assert.ok(process.env.PREMIUM90_V459_PATH && process.env.ADMIN_V1866_PATH);
 globalThis.fetch = async () => { throw Error('offline'); };
 const file = name => pathToFileURL(resolve(name)).href;
 const baseManifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
@@ -36,14 +36,15 @@ const failed=new DatabaseSync(dbPath,{readOnly:true});
 assert.equal(failed.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'premium90_%'").get().n,0);
 failed.close();
 open().close();
-const {prepareBinding}=await import(file('scripts/prepare-premium90-binding.mjs'));
+const {prepareBinding,verifyAdminBinding}=await import(file('scripts/prepare-premium90-binding.mjs'));
 const plan=prepareBinding(dir);
 const rpc=plan.admin.services[0];
 // Reuse the isolated payment rig; expose test helpers in memory without editing either Worker.
 const suite=file('scripts/premium90-v459.test.mjs');
-const adminUrl=file(process.env.ADMIN_V1860_PATH);
+const adminUrl=file(process.env.ADMIN_V1866_PATH);
 const bundle=readFileSync(new URL(adminUrl));
-assert.equal(sha(bundle),'a28ee7690d28ce49e7338effdcf42e0894fb185b367ebb4167ee0a0086aa660e');
+verifyAdminBinding(baseManifest,bundle);
+assert.deepEqual(plan.admin,baseManifest.proposed_delta.admin);
 assert.ok(bundle.includes('await dispatchCareBackRenewal(env.PREMIUM90_RENEWALS, approval, payload, audit2)'));
 assert.ok(bundle.includes('membership_write_through: safeMembershipWriteThrough(payload.membership_write_through)'));
 const hook=registerHooks({load(url,ctx,next){
@@ -61,6 +62,22 @@ const liveAdmin=await import(adminUrl);
 const suiteExports=await import(suite);
 const {rig,memberId}=suiteExports;
 hook.deregister();
+test('Admin v1866 rejects wrong bytes, version and RPC; preserves commitReview',()=>{
+  const changed=Buffer.from(bundle);
+  changed[0]^=1;
+  assert.throws(()=>verifyAdminBinding(baseManifest,changed),/admin_baseline_mismatch/);
+  const wrong=structuredClone(baseManifest);
+  wrong.baselines['admin-worker'].version=1867;
+  assert.throws(()=>verifyAdminBinding(wrong,bundle),/admin_baseline_mismatch/);
+  const rpcDrift=structuredClone(baseManifest);
+  rpcDrift.proposed_delta.admin.services[0].entrypoint='other';
+  assert.throws(()=>verifyAdminBinding(rpcDrift,bundle),/admin_rpc_mismatch/);
+  const review=bundle.toString().match(/^async function commitReview\([\s\S]*?^\}/m)[0];
+  assert.equal(sha(review),'fda21a6063385f20d03e1bf3259457a0512b3081c9f624d483029e20fa0b7df6');
+  assert.ok(review.includes('await web3969Close(') && review.includes('await web3969('));
+  assert.equal(review.split('await dispatchCareBackRenewal(').length,2);
+});
+
 
 test('workerd: Web Crypto review, rollback and reconnect without flags',{skip:!process.env.WORKERD_BIN},async t=>{
   const {checkConnector}=await import('./premium90-recovery.mjs');
@@ -90,7 +107,7 @@ test('digest failure cannot create a review slot or grant',async t=>{
   assert.equal(pending(),0);
   assert.equal(count(),0);
 });
-test('Admin v1860 full module supplies the actual receipt and dispatch functions',()=>{
+test('Admin v1866 full module supplies the actual receipt and dispatch functions',()=>{
   assert.equal(typeof liveAdmin.default.fetch,'function');
   for(const key of ['dispatchCareBackRenewal','safeMembershipWriteThrough']){
     assert.equal(typeof liveAdmin[key],'function');

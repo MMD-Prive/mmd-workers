@@ -23,18 +23,18 @@
       "shared/membership-promotion-policy.mjs": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25",
       "shared/membership-promotions.mjs": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649",
       "scripts/compose-premium90-v459.mjs": "7a2d29aae387c451feaac357ae874eadfb28d02a3c8bc7854c9551f7edac3255",
-      "scripts/prepare-premium90-binding.mjs": "304ddbeeb42d283e1b153f8a0ab354b43b58b7915282a4d3b2d2c65a1000bfab",
+      "scripts/prepare-premium90-binding.mjs": "49cb1d3851b656a85ab2b4e2885beee36784d4b68e5b87a9d20dea830edf1857",
       "scripts/premium90-local-ledger.mjs": "5472feab0273efbcda23b29cef29dd312cb949bf6fced2cc29d5546e8a036af5",
       "shared/premium90-digest.mjs": "95be2c65a3a577ab53f69bb4a8089d5fe185898181aa477a5699cd2222dd0873"
     }
   },
   "baselines": {
     "admin-worker": {
-      "version": 1860,
-      "id": "4e750b89-c8e9-4d08-a237-f4cd7eba5705",
+      "version": 1866,
+      "id": "47857619-7476-4d68-9279-f718c300104e",
       "entry": "admin-login-hero-worker.js",
-      "bytes": 9415161,
-      "sha256": "a28ee7690d28ce49e7338effdcf42e0894fb185b367ebb4167ee0a0086aa660e",
+      "bytes": 9438326,
+      "sha256": "46ee5c21463c8604b4cca800a467b02ccec675f4bb93cbb7f542da1712705183",
       "change": "binding_only"
     },
     "payments-worker": {
@@ -104,7 +104,7 @@
   },
   "evidence": {
     "scope": "local_node_sqlite_workerd_mock",
-    "passed": 33,
+    "passed": 34,
     "skipped": 0,
     "cloudflare_migration_verified": false,
     "hosted_e2e_verified": false
@@ -122,9 +122,9 @@
   "compatibility_flags": [],
   "test_sha256": {
     "scripts/care-back-phase2-premium-rehearsal.mjs": "e85d315cb09b8c725b03ff5a8ae154017e287cfaf548374c0f9df4ee87c19cc3",
-    "scripts/premium90-v459.test.mjs": "01e70886ab78ffdf8b570916b00b90ed8ff22efa3e64d3dae5b4a8516cf00eb1",
-    "scripts/premium90-recovery.mjs": "2e72c2c83fc5a8c8174050d506ef382a349cfb1347560856067b892ef01e39f2",
-    "scripts/premium90-pair.mock.test.mjs": "ac18565fc1364c2759da8355a32948740d55d44809f9e24220f344c36cbcce33",
+    "scripts/premium90-v459.test.mjs": "296b47abbec78e790329726fb726c03300185c3410f7e30128b568656d01dbe7",
+    "scripts/premium90-recovery.mjs": "de4416d1a762461545c1e662be33d9b426fa6e3cf7615a4c3ad109b1becb8879",
+    "scripts/premium90-pair.mock.test.mjs": "d9aa198fc478454db9bfe9d47edb77407ff55a1b930f14065a895c56acd369d5",
     "scripts/care-back-phase2-premium-evidence.mjs": "56da92134788c0676f611399b7c7ee9dfa551b7655915407fb02bb501746cd97"
   }
 }

@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync,mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-const {ADMIN_V1860_PATH,PREMIUM90_V459_PATH,WORKERD_BIN}=process.env;
+const {ADMIN_V1866_PATH,PREMIUM90_V459_PATH,WORKERD_BIN}=process.env;
 const manifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.deepEqual([manifest.local_only,manifest.release_ready,manifest.automatic_grants,manifest.model,manifest.send],
@@ -14,7 +14,9 @@ function base(name,path,version,pin){
   assert.deepEqual([ref.version,ref.sha256,source.length,sha(source)],[version,pin,ref.bytes,pin]);
   return source;
 }
-const admin=base('admin-worker',ADMIN_V1860_PATH,1860,'a28ee7690d28ce49e7338effdcf42e0894fb185b367ebb4167ee0a0086aa660e');
+import {verifyAdminBinding} from './prepare-premium90-binding.mjs';
+const admin=readFileSync(ADMIN_V1866_PATH);
+verifyAdminBinding(manifest,admin);
 const pay=base('payments-worker',PREMIUM90_V459_PATH,459,'66d79cd72e008e52d0d0982c8b78ca79eca0995d9abea04f6fc69b9111967b48');
 const after=Buffer.concat([pay,Buffer.from(`
 import { DurableObject as RecoveryDO, WorkerEntrypoint as RecoveryRPC } from "cloudflare:workers";

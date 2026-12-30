@@ -7,6 +7,20 @@ import { pathToFileURL } from 'node:url';
 import { PREMIUM90_CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
 
 const historyPin = process.env.PREMIUM90_HOLDS_SHA256;
+// Admin is binding-only: never rewrite the deployed review handler.
+export function verifyAdminBinding(manifest, bundle) {
+  const ref = manifest.baselines['admin-worker'];
+  if (ref.version !== 1866 || ref.id !== '47857619-7476-4d68-9279-f718c300104e' ||
+      ref.entry !== 'admin-login-hero-worker.js' || ref.change !== 'binding_only' ||
+      ref.bytes !== 9438326 || ref.sha256 !== '46ee5c21463c8604b4cca800a467b02ccec675f4bb93cbb7f542da1712705183' ||
+      bundle.length !== ref.bytes || createHash('sha256').update(bundle).digest('hex') !== ref.sha256)
+    throw Error('admin_baseline_mismatch');
+  const services = manifest.proposed_delta.admin.services;
+  if (services.length !== 1 || services[0].binding !== 'PREMIUM90_RENEWALS' ||
+      services[0].service !== 'payments-worker' || services[0].entrypoint !== 'Premium90Renewals')
+    throw Error('admin_rpc_mismatch');
+}
+
 export function prepareBinding(directory) {
   const raw = readFileSync(resolve(directory,'premium90-linked-holds.json'),'utf8');
   if (createHash('sha256').update(raw).digest('hex') !== historyPin) throw Error('history_pin_mismatch');
