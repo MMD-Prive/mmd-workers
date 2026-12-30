@@ -56,7 +56,7 @@ test('reconciliation still requires exact item, fingerprint and verified readbac
 });
 test('configured Member entrypoint retains live artifact and migration/class exports',async t=>{
  const bytes=fs.readFileSync(path.join(root,'member-pages-worker/live-baseline/member-pages-worker.js'));
- // Exact candidate artifact from 06ecd133ab56ac5af8112f9c4b53cd15bd2898f2; release approval remains separate.
+ // Pin the integrated renewal artifact, and ensure it is actually bundled by the configured entrypoint.
  assert.ok(Object.keys(bundle.metafile.inputs).some(input=>path.resolve(input)===path.join(root,'member-pages-worker/live-baseline/member-pages-worker.js')));
  assert.equal(createHash('sha256').update(bytes).digest('hex'),'d845de256c14e5dd32cbd685f7cfc00ceeb5df47f7f031af8fd2af0476c66ac8');
  assert.deepEqual(config.migrations.map(m=>m.tag),['v1-care-back-birthday-wish','v2-private-preview-gate','v3-remembered-login-device','v5-customer-request-mutation','v6-customer-request-quota']);
