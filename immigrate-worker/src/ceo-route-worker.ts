@@ -1,4 +1,4 @@
-import { handleMoneyControlWorkerHome } from "../../admin-worker/src/money-control-worker-home.js";
+import { handleMoneyControlWorkerHome } from "./ceo-payment-slip-inbox.mjs";
 const CEO_ROOT = "/internal/ceo";
 const CEO_DASHBOARD = "/internal/ceo/dashboard";
 const WEBFLOW_ORIGIN = "https://mmdprive.webflow.io";
