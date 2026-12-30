@@ -1,3 +1,4 @@
+import { deliveryReceiptQaRequested, handleKenjiDeliveryReceiptQaEvents } from "../../shared/kenji-delivery-receipt-qa.mjs";
 import {canReviewJobs} from './owned-job-history.mjs';
 import {oaMembershipMessage} from './kenji-oa-membership.mjs';
 import { isKenjiPerVoiceEvent, kenjiPerVoiceCaseDecision } from "./kenji-line-per-voice-cases.mjs";
@@ -722,7 +723,8 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     return json({ ok: false, error: "invalid_json" }, 400);
   }
 
-  const events = Array.isArray(body.events) ? body.events : [];
+  const events = Array.isArray(body?.events) ? body.events : [];
+  if (deliveryReceiptQaRequested(env)) return handleKenjiDeliveryReceiptQaEvents(env,events);
   const intakeReceipts = new Map();
   const legacyOutcome = await runLegacyShadow(request, env, ctx, legacyWorker, rawBody, events, intakeReceipts);
   if (!Array.isArray(legacyOutcome?.saved) || legacyOutcome.saved.length !== events.length) {
