@@ -402,4 +402,6 @@ test("Money Control owner receipt needs one exact proof_id, a confirm step and a
   assert.match(html.slice(confirm), /bindingApi\('\/v1\/admin\/payments\/review',\{action:plan\.action/);
   assert.match(html, /membership_write_through|write\?\.status==='materialized'/);
   assert.match(html, /ลิงก์ Proof ID ไม่ชัดเจน/);
+  assert.match(html, /wanted!==got/);
+  assert.match(html, /ไม่ตรงกับที่ตรวจ/);
 });

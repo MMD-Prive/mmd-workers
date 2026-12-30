@@ -554,7 +554,10 @@ const PAGE = `<!doctype html>
     if(isMember(s.stage)||isMember(r.payment_stage)||r.manual_membership_review_required||write){
       const granted=write?.status==='materialized'||(r.entitlement_materialized===true&&!write?.status);
       const manual=r.manual_membership_review_required||write?.manual_reconciliation_required;
-      if(granted&&!manual){
+      const wanted=s.package_code?String(s.package_code).toLowerCase():'',got=write?.package_code?String(write.package_code).toLowerCase():'';
+      if(granted&&!manual&&wanted&&got&&wanted!==got){
+        ownerReceipt.append(node('p','owner-line alert','แพ็กเกจที่ระบบให้ ('+got.toUpperCase()+') ไม่ตรงกับที่ตรวจ ('+wanted.toUpperCase()+') กรุณาตรวจสิทธิ์ก่อนแจ้งลูกค้า'));
+      }else if(granted&&!manual){
         const date=write?.expire_at||r.membership_expire_at;
         const until=date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'}).format(new Date(date)):'';
         ownerReceipt.append(node('p','owner-line ok',[write?.action==='renewal'?'ต่ออายุสมาชิกแล้ว':'ยืนยันสิทธิ์สมาชิกแล้ว',write?.package_code?String(write.package_code).toUpperCase():'',until?'ถึง '+until:''].filter(Boolean).join(' · ')));
