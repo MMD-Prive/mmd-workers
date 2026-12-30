@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { bootProductionFold } from "../src/r5-fold-browser.js";
+
+const id = "sess_private_QA";
+const flush = () => new Promise(resolve => setImmediate(resolve));
+async function fixture(t, lane = "private_model", lang = "th", path = "/job") {
+  const dom = new JSDOM('<main data-r5-fold-shell></main>', {
+    url: "https://mmdbkk.com/sigil/model/console/fold" + path + "?session_id=" + id + "&lang=" + lang,
+    pretendToBeVisual: true
+  });
+  const w = dom.window, doc = w.document;
+  t.after(() => { w.dispatchEvent(new w.Event("pagehide")); w.close(); });
+  const payment = { schema: "model_customer_payment_v1", source: "payments_verified_ledger",
+    session_id: id, status: "pending", amount_thb: 987654, payment_ref: "PAYMENT_SECRET" };
+  const job = { session_id: id, model_work_lane: lane, payout_terms: { money_lane: lane },
+    normalized_state: "confirmed", state: "confirmed", allowed_actions: ["start_travel"],
+    job_type: "Studio QA", job_date: "2026-12-29", pay_model_thb: 2500, customer_payment: payment };
+  const reads = [], timers = new Map();
+  let seq = 0, http = 200, stall;
+  w.setTimeout = (fn, ms) => { timers.set(++seq, { fn, ms }); return seq; };
+  w.clearTimeout = n => timers.delete(n);
+  w.fetch = async (raw, options) => {
+    const url = new URL(raw, w.location.href);
+    if (url.pathname === "/v1/model/profile") return Response.json({ ok: true, model: { id: "recTest", working_name: "Test" } });
+    if (url.pathname !== "/v1/model/session/current") throw Error("unexpected path");
+    reads.push({ url, options });
+    if (stall) return stall;
+    return Response.json({ ok: http === 200, session: job }, { status: http });
+  };
+  await bootProductionFold(w);
+  const query = s => doc.querySelector(s);
+  const status = () => query("[data-customer-payment] dd")?.textContent;
+  const tick = async () => {
+    const found = [...timers].find(([, x]) => x.ms === 30000);
+    assert.ok(found, "missing payment timer");
+    timers.delete(found[0]); await found[1].fn();
+  };
+  const hide = hidden => {
+    Object.defineProperty(doc, "hidden", { configurable: true, value: hidden });
+    doc.dispatchEvent(new w.Event("visibilitychange"));
+  };
+  return { w, doc, reads, payment, job, timers, query, status, tick, hide,
+    fail(code) { http = code; }, hold(promise) { stall = promise; } };
+}
+
+test("Private follows verified status without changing job, ETA or customer amount visibility", async t => {
+  const x = await fixture(t);
+  const title = x.query("[data-stage-title]"), stage = title.textContent;
+  const field = x.doc.createElement("input");
+  x.query("[data-view=work]").append(field);
+  field.value = "23"; field.focus();
+  assert.equal(x.status(), "รอยืนยันการชำระเงิน");
+  for (const [key, expected] of [["deposit_paid","ชำระมัดจำแล้ว"],["fully_paid","ชำระครบแล้ว"],["pending","รอยืนยันการชำระเงิน"]]) {
+    x.payment.status = key; await x.tick();
+    assert.equal(x.status(), expected);
+    assert.equal(x.query("[data-stage-title]"), title);
+    assert.equal(title.textContent, stage);
+    assert.equal(x.doc.activeElement, field); assert.equal(field.value, "23");
+    assert.doesNotMatch(x.doc.body.innerHTML, /987,?654|PAYMENT_SECRET/);
+  }
+  assert.equal(x.reads.length, 4);
+  for (const {url, options} of x.reads.slice(1)) {
+    assert.equal(url.href, "https://mmdbkk.com/v1/model/session/current?session_id=" + id);
+    assert.equal(options.method, "GET"); assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "same-origin"); assert.equal(options.body, undefined);
+  }
+});
+test("Public has no payment row or payment timer", async t => {
+  const x = await fixture(t,"public_model");
+  assert.equal(x.status(), undefined);
+  assert.equal([...x.timers.values()].some(x => x.ms === 30000), false);
+});
+test("Private dashboard remains unchanged", async t => {
+  const x = await fixture(t,"private_model","th","");
+  assert.equal(x.status(), undefined);
+});
+test("Wrong job or lane, missing authority and untrusted fields cannot signal paid", async t => {
+  const x = await fixture(t);
+  x.payment.status = "fully_paid";
+  for (const [part, key, value] of [[x.job,"session_id","other"],[x.payment,"session_id","other"],
+    [x.job,"model_work_lane","public_model"],[x.payment,"source","slip"],[x.payment,"schema","unknown"],
+    [x.payment,"status","987654 <img>"],[x.job,"customer_payment",null]]) {
+    const saved = part[key]; part[key] = value; await x.tick();
+    assert.equal(x.status(), "ตรวจสอบสถานะไม่ได้"); part[key] = saved;
+  }
+  await x.tick(); assert.equal(x.status(), "ชำระครบแล้ว");
+  for (const code of [401,403,404,503]) {
+    x.fail(code); await x.tick(); assert.equal(x.status(), "ตรวจสอบสถานะไม่ได้");
+  }
+  x.fail(200); await x.tick(); assert.equal(x.status(),"ชำระครบแล้ว");
+});
+test("Background stops reads and a stale response cannot replace the newer status", async t => {
+  const x = await fixture(t);
+  let release;
+  x.hold(new Promise(r => {release = r;}));
+  const old = x.tick();
+  x.hide(true);
+  assert.equal(x.reads.at(-1).options.signal.aborted,true);
+  assert.ok(![...x.timers.values()].some(x => x.ms === 30000));
+  x.hold(null); x.payment.status = "deposit_paid"; x.hide(false); await flush();
+  assert.equal(x.status(),"ชำระมัดจำแล้ว");
+  x.payment.status = "fully_paid"; release(Response.json({ok:true,session:x.job})); await old;
+  assert.equal(x.status(),"ชำระมัดจำแล้ว");
+  x.w.dispatchEvent(new x.w.Event("pagehide"));
+  assert.ok(![...x.timers.values()].some(x => x.ms === 30000));
+});
+for (const [lang, label] of [["en","Paid in full"],["zh","已付全款"]]) {
+  test("Verified label in " + lang, async t => {
+    const x = await fixture(t,"private_model",lang);
+    x.payment.status = "fully_paid"; await x.tick(); assert.equal(x.status(),label);
+  });
+}
