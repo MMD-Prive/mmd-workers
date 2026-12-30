@@ -47,6 +47,14 @@ export function patchHandoff(source){
   if(sha256(source)!==BASE_PIN || !source.includes("ROOT+'/post-payment-check'"))throw Error('Kenji QA v444 baseline mismatch');
   return source;
 }
+export const MENU_PIN='a15ccd1748b15f58959313463bb6aeb751ab786e3dbd7c3e42d126fb6063e37f';
+export function patchMenu(source,route){
+  if(sha256(source)!==MENU_PIN)throw Error('QA menu drift');
+  if(route!=='https://liff.line.me/2012247942-w3oDpgpB/?intent=status&view=home&section=updates')throw Error('Wrong Next LV route');
+  const anchor="<h1>Rich Menu</h1><nav>";
+  if(source.split(anchor).length!==2)throw Error('Ambiguous menu');
+  return source.replace(anchor,anchor+'<a href="'+route.replaceAll('&','&amp;')+'"><small>Private</small> PRIVÉ UPDATE ↗</a>').replace('ทั้ง 7 ปุ่ม','Rich Menu');
+}
 export async function compose(input,output,repoRoot,version){
   if(version!==BASE_VERSION)throw Error('Active QA version mismatch');
   patchHandoff(await readFile(join(input,'kenji-membership-signup.mjs'),'utf8'));
@@ -67,6 +75,14 @@ export async function compose(input,output,repoRoot,version){
     const after=sha256(body);
     if(before!==after)manifest.modules[name]={before,after,bytes:Buffer.byteLength(body)};
   }
+  // Generate the link from the same trusted request path as the QA navigation test.
+  const {resolveRichMenuNavigation}=await import('../../../member-dashboard-chat-worker/src/rich-menu-navigation-reply.mjs');
+  const event={type:'postback',postback:{data:'mmd_action=rich_menu&menu=private&button=4'}};
+  const qaRequest=new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/line-menu');
+  const reply=await resolveRichMenuNavigation(event,{qaRequest});
+  const menu='qa-menu-links.mjs';
+  changes[menu]=patchMenu(await readFile(join(input,menu),'utf8'),reply.cta_route);
+  manifest.modules[menu]={before:MENU_PIN,after:sha256(changes[menu]),bytes:Buffer.byteLength(changes[menu])};
   await mkdir(output,{recursive:false});
   for(const name of Object.keys(manifest.modules)){
     const p=join(output,name);await mkdir(dirname(p),{recursive:true});await writeFile(p,changes[name],{flag:'wx'});

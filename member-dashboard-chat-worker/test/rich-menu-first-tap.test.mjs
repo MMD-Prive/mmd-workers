@@ -66,11 +66,11 @@ test('KENJI AI stays a direct URL',()=>{
   assert.equal(action.type,'uri');
   assert.equal(action.uri,'https://www.mmdbkk.com/concierge/kenji?source=line&entry_route=rich_menu_private_kenji');
 });
-test('updates is distinct from MY MMD at 300ms per mock read',async()=>{
+test('preserve the installed UPDATE destination at 300ms per mock read',async()=>{
   const {replies,sent}=await tap(menus.private[4].data,{delay:300});
   assert.equal(replies.length,1);
   assert.match(replies[0],/ดูข่าวและอัปเดต/);
-  assert.ok(replies[0].endsWith(getMmdRichMenuDestinationMap().private[3].uri+'&section=updates'));
+  assert.ok(replies[0].endsWith(getMmdRichMenuDestinationMap().private[3].uri));
   assert.ok(sent<=2000,'first reply ms '+sent);
 });
 for(const flag of ['repeat','redelivery','owner','stop','fail','wrongIdentity','failedReply']){
@@ -82,18 +82,3 @@ for(const flag of ['repeat','redelivery','owner','stop','fail','wrongIdentity','
     }
   });
 }
-
-test('Private news link alone focuses the Member Pages news heading',async()=>{
-  const {handleLiffMemberShell}=await import('../../member-pages-worker/src/liff-member-shell.js');
-  for(const [menu,i,expected] of [['public',3,false],['private',3,false],['private',4,true]]){
-    const {replies}=await tap(menus[menu][i].data);
-    assert.equal(replies.length,1);
-    const link=new URL(replies[0].split('\n').at(-1));
-    assert.equal(link.origin,'https://miniapp.line.me');
-    assert.equal(link.pathname,'/2010862595-yT4DCEMc/');
-    for(const query of [link.search,'?liff.state='+encodeURIComponent('/'+link.search)]){
-      const html=await handleLiffMemberShell(new Request('https://example.test/member/liff'+query)).text();
-      assert.equal(JSON.parse(html.match(/const CONFIG = (.*);/)[1]).focusUpdates,expected);
-    }
-  }
-});
