@@ -1,4 +1,5 @@
-import currentWorker from "./my-mmd-runtime-index.js";
+import currentWorker, { readEntitlementSnapshot } from "./my-mmd-runtime-index.js";
+import { withRequestReads } from "../../shared/airtable-request-reads.mjs";
 import { chatContactBlocker } from "./signup-chat-contact.js";
 import {
   fastTrustHasCanonicalClient,
@@ -34,8 +35,13 @@ export default {
     }
     const eligible = request.method === "POST" && (path === STATUS_PATH || path === PROFILE_PATH);
     if (!eligible) return currentWorker.fetch(request, env, ctx);
+    // The resolver and the checks below look up the same rows for this one LINE account.
+    const inspected = request.clone().json().catch(() => null);
+    // A profile always needs the entitlement rows after the resolver, so they are asked together
+    // with its first read. That read only happens after the resolver has accepted the caller.
+    env = withRequestReads(env, path === PROFILE_PATH ? async reads =>
+      readEntitlementSnapshot(reads, { line_user_id: canonicalLineId((await inspected)?.line_user_id) }) : undefined);
 
-    const inspectRequest = request.clone();
     const firstResponse = await currentWorker.fetch(request, env, ctx);
     const firstPayload = await jsonPayload(firstResponse);
     if (!firstResponse.ok || firstPayload?.ok !== true || typeof firstPayload?.data?.member_exists !== "boolean") {
@@ -47,7 +53,7 @@ export default {
     const currentStatus = currentProfile?.customer_360?.member?.membership_status || currentProfile?.membership_status;
     if (snapshot?.member_blocked === true || ["blocked", "suspended", "revoked", "expired", "under_review", "pending_review"].includes(currentStatus)) return firstResponse;
 
-    const body = await inspectRequest.json().catch(() => null);
+    const body = await inspected;
     const lineUserId = canonicalLineId(body?.line_user_id);
     if (!lineUserId) return withRecoveryHeader(firstResponse, "invalid_line_identity");
 

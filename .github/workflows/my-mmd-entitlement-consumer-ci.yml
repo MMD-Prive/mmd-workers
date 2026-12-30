@@ -57,7 +57,7 @@ jobs:
       - name: Wrangler entrypoint contract
         run: |
           grep -F 'main = "src/my-mmd-line-identity-bridge.js"' auth-worker/wrangler.toml
-          grep -F 'import currentWorker from "./my-mmd-runtime-index.js"' auth-worker/src/my-mmd-line-identity-bridge.js
+          grep -E '^import currentWorker(, \{ readEntitlementSnapshot \})? from "\./my-mmd-runtime-index\.js";$' auth-worker/src/my-mmd-line-identity-bridge.js
           grep -F 'crons = ["7 * * * *"]' auth-worker/wrangler.toml
           grep -F 'LIFECYCLE_RECONCILIATION_ENABLED = "true"' auth-worker/wrangler.toml
           grep -F 'LIFECYCLE_RECONCILIATION_APPLY_ENABLED = "false"' auth-worker/wrangler.toml
