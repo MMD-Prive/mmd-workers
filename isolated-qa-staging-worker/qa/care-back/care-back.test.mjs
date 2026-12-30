@@ -102,14 +102,14 @@ test('refuse expired, unauthorised, ambiguous, non-QA, write and owner-selector 
   assert.equal(net.mock.callCount(),0);
 });
 
-const id='member-a', ref='signup-a';
+const id='member-a', ref='payment-a';
 const before='2028-12-01T00:00:00.000Z',after='2029-03-01T00:00:00.000Z';
 function example(confirmed,applied=false) {
   return {accountChecked:true,memberId:id,accountExpiry:(applied?after:before).slice(0,10),
     onePlusOne:{signupDate:'2026-09-29',grantState:applied?'applied':'absent'},
     premium90:{memberId:id,memberState:'premium',evidenceSourcesReady:true,historyComplete:true,
       grantState:applied?'applied':'absent',evidence:[{memberId:id,paymentRef:ref,tier:'premium',
-        action:'signup',disposition:'confirmed',authoritative:true,provenPaidLowerBoundAt:'2026-12-01T00:00:00Z',
+        action:applied?'signup':'renewal',disposition:'confirmed',authoritative:true,provenPaidLowerBoundAt:'2026-12-01T00:00:00Z',
         earliestProvenConfirmedAt:new Date(confirmed).toISOString()}],
       entitlement:{memberId:id,id:'term',paymentRef:ref,tier:'premium',uniqueCurrentTerm:true,
         revision:'2',expireAt:applied?after:before},
@@ -130,6 +130,30 @@ test('#3525 uses Bangkok midnight, includes Dec 14–31 and preserves the origin
   assert.equal(assessCare(x,id,cutoff-2).premium90,'review');
   x.onePlusOne.grantState='unknown';
   assert.equal(assessCare(x,id,cutoff-1).onePlusOne,'review');
+});
+test('new signups never qualify, even with a qualifying renewal on another term',()=>{
+  const x=example(cutoff-1);
+  const [paid]=x.premium90.evidence;
+  paid.action='signup';
+  assert.equal(assessCare(x,id,cutoff-1).premium90,'review');
+  x.premium90.evidence.push({...paid,action:'renewal',paymentRef:'other'});
+  assert.equal(assessCare(x,id,cutoff-1).premium90,'review');
+  x.premium90.receipt=example(cutoff-1,true).premium90.receipt;
+  assert.equal(assessCare(x,id,cutoff-1).premium90,'review');
+});
+test('paid renewal and historical signup receipts both require exact evidence',()=>{
+  for(const action of ['signup','renewal']){
+    const x=example(cutoff-1,true);
+    x.premium90.evidence[0].action=action;
+    assert.equal(assessCare(x,id,cutoff).premium90,'applied');
+    for(const change of [{tier:'standard'},{disposition:'reversed'},
+      {earliestProvenConfirmedAt:new Date(cutoff).toISOString()},
+      {provenPaidLowerBoundAt:'2026-11-31T00:00:00Z'}]){
+      const copy=structuredClone(x);
+      Object.assign(copy.premium90.evidence[0],change);
+      assert.equal(assessCare(copy,id,cutoff).premium90,'review');
+    }
+  }
 });
 test('existing grants remain after midnight, verified expiry comes only from the matching paid term',()=>{
   const x=example(cutoff-1,true);
@@ -438,7 +462,7 @@ test('V Final keeps Wallet and separates the eligible 1+1 from verified Premium 
     const res=await vfinalCoupons(req(),linkedEvidence(row),async()=>qaOwner,async()=>null);
     assert.equal(res.status,200);
     const data=(await res.json()).data;
-    assert.doesNotMatch(JSON.stringify(data),/member-a|signup-a|CART99|paymentRef|entitlementId|accountKey|receiptId/);
+    assert.doesNotMatch(JSON.stringify(data),/member-a|signup-a|payment-a|CART99|paymentRef|entitlementId|accountKey|receiptId/);
     return data.coupons;
   };
   const expected=await read();
@@ -466,7 +490,7 @@ test('Coupons and MY STATUS share the receipt expiry, never infer it from the ti
   assert.match(issued.reference,/^cb90-[a-f0-9]{64}$/);
   assert.equal(issued.issuedAt,new Date(cutoff-1).toISOString());
   assert.equal((await read())[0].reference,issued.reference);
-  assert.doesNotMatch(JSON.stringify(issued),/member-a|signup-a|paymentRef|entitlementId/);
+  assert.doesNotMatch(JSON.stringify(issued),/member-a|signup-a|payment-a|paymentRef|entitlementId/);
   delete row.premium90.receipt;
   const [pending]=await read();
   assert.equal(pending.state,'review_required');
