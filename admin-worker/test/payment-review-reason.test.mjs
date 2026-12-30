@@ -14,6 +14,9 @@ const blank={
   "empty":"", "spaces":" ".repeat(10), "tabs and newlines":"\t\n\t\n\t\n",
   "no-break spaces":"\u00a0".repeat(6), "ideographic spaces":"\u3000".repeat(6),
   "control characters":"\u0001".repeat(6), "zero-width spaces":"\u200b".repeat(6),
+  "variation selectors":"\ufe0f".repeat(6),
+  "combining grapheme joiners":"\u034f".repeat(6),
+  "Hangul fillers":"\u3164".repeat(6),
   "zero-width joiners and direction marks":"\u200d\u200e\u200f\u2060\ufeff\u200d",
   "invisible padding around short text":"\u200b\u200bab\u0001\u0001",
 };
@@ -28,7 +31,7 @@ for(const decision of ["approve","issue","reject"]){
 }
 for(const decision of ["approve","issue","reject"]){
   test(`${decision}: real Thai and short reasons still pass the reason check`,async()=>{
-    for(const reason of ["สลิปไม่ตรงยอด","ยอดเงินเข้าแล้ว","ab cd","ยอดไม่ตรง\u200b"]){
+    for(const reason of ["สลิปไม่ตรงยอด","ยอดเงินเข้าแล้ว","ab cd","ยอดไม่ตรง\u200b","รับคำ","ยืน\u034fยัน\uFE0Fแล้ว"]){
       const f=fixture();const r=await review(f,reason,decision);
       assert.notEqual(r.body.error,"admin_reason_required",`${decision} ${JSON.stringify(reason)}`);
     }

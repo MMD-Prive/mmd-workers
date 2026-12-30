@@ -509,8 +509,8 @@ async function commitReview(request, env, actor) {
   const operatorContext = parseOperatorPaymentContext(body);
   if (!new Set(["approve", "issue", "reject"]).has(decision)) throw httpError(400, "invalid_review_decision");
   if (!proofId) throw httpError(400, "proof_id_required");
-  // Count only visible text: control and format characters (zero-width, direction marks) don't make a reason.
-  const visibleReason = reason.replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim();
+  // Exclude invisible padding only for validation. Preserve Thai marks and the original audit text.
+  const visibleReason = reason.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim();
   if (visibleReason.length < 5) throw httpError(400, "admin_reason_required");
   if (!idempotencyKey) throw httpError(400, "idempotency_key_required");
 
