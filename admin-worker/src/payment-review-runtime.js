@@ -25,7 +25,7 @@ import { dispatchApprovedJobLinks, sendPendingSlipAlert } from "./payment-approv
 import { notifyMembershipApproved } from "./membership-line-notice.js";
 import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
 import { matchBankCredit } from "./bank-credit-receipt.js";
-import { splitTransfer } from "./payment-transfer-split.js";
+import { splitTransfer, evidenceNote as parseNote } from "./payment-transfer-split.js";
 import { awaitsBill, liffMembershipBills } from "./liff-membership-bill.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
@@ -1674,22 +1674,6 @@ const CUSTOMER_SELECTABLE_METHODS = new Set(["promptpay", "bank_transfer", "payp
 export function customerSelectedMethod(fields) {
   const value = String(parseNote(fields?.note).customer_selected_method || "").trim().toLowerCase();
   return CUSTOMER_SELECTABLE_METHODS.has(value) ? value : "";
-}
-
-function parseNote(value) {
-  const parsed = parseJson(value);
-  if (Object.keys(parsed).length) return parsed;
-  // Web intake writes a bounded semicolon metadata envelope, LINE writes JSON.
-  // Only consume the known envelope; never treat free-form customer text as keys.
-  const raw = clean(value);
-  if (!/^schema=mmd_(?:web|shop)_payment_proof_v1(?:;|$)/.test(raw)) return {};
-  const note = {};
-  for (const part of raw.split(";")) {
-    const match = /^\s*(schema|r2_key|evidence_sha256|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
-    if (!match || Object.hasOwn(note, match[1])) continue;
-    note[match[1]] = match[2];
-  }
-  return note;
 }
 
 function parseJson(value) {
