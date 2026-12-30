@@ -1,4 +1,4 @@
-// Refresh only the existing isolated signup diagnostic. No route or live payment changes.
+// Version-pinned Kenji QA changes only. Never applies to a Production Worker.
 import {createHash} from 'node:crypto';
 import {readFile,writeFile,mkdir,realpath} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
@@ -55,7 +55,75 @@ export function patchMenu(source,route){
   if(source.split(anchor).length!==2)throw Error('Ambiguous menu');
   return source.replace(anchor,anchor+'<a href="'+route.replaceAll('&','&amp;')+'"><small>Private</small> PRIVÉ UPDATE ↗</a>').replace('ทั้ง 7 ปุ่ม','Rich Menu');
 }
-export async function compose(input,output,repoRoot,version){
+// Delta for #3942 only. v445 already includes the v444 -> v445 payment and menu work.
+export const NEWS_BASE='edad25c2-91d8-4f07-8b35-9181dcb0ceab';
+const NEWS_PIN='c3bc1cd81d16b8910f81392cae7e587b7da104d2c4d1f5831ceb016f50f5ee0e';
+
+// A display preference, consumed only after the existing account/tier confirmation.
+// Never derive an arbitrary navigation target or an access decision from it.
+export function resumeNews(url, started, marker, now) {
+  const q=url.searchParams;
+  const age=now-Number(started);
+  if(!started || marker!==started || !(age>=0 && age<600000)) return false;
+  if(url.pathname!=='/member/liff' || url.hash || !q.get('code') || !q.get('state')) return false;
+  const expected={intent:'status',return_to:'/my-mmd/entry',view:'home',section:'updates'};
+  const transport=['code','state','liffClientId','liffRedirectUri','friendship_status_changed','lineAppVersion'];
+  return Object.entries(expected).every(([key,val])=>q.get(key)===val) &&
+    [...q.keys()].every(k=>q.getAll(k).length===1 && (Object.hasOwn(expected,k) || transport.includes(k)));
+}
+
+export function patchNews(source) {
+  if(sha256(source)!==NEWS_PIN) throw Error('v445 LINE shell drift');
+  function edit(anchor,value){
+    if(source.split(anchor).length!==2) throw Error('unexpected LINE shell anchor: '+anchor);
+    source=source.replace(anchor,()=>value);
+  }
+  const start='window.sessionStorage.setItem(switchKey, String(Date.now()));';
+  edit(start,`const startedAt = String(Date.now());
+      window.sessionStorage.setItem(switchKey, startedAt);
+      if (config.focusUpdates) window.sessionStorage.setItem(switchKey + ":news", startedAt);
+      else window.sessionStorage.removeItem(switchKey + ":news");`);
+  const callback='const callbackUrl = new URL(window.location.href);';
+  edit(callback,`${callback}
+  ${resumeNews.toString()}
+  let returnToNews = false;
+  if (confirmSwitch) try {
+    const marker = window.sessionStorage.getItem(switchKey + ":news");
+    window.sessionStorage.removeItem(switchKey + ":news");
+    returnToNews = resumeNews(callbackUrl, window.sessionStorage.getItem(switchKey), marker, Date.now());
+  } catch { returnToNews = false; }`);
+  edit('proceed.onclick=()=>{if(live())openVerifiedHome()};',`proceed.onclick=()=>{
+          if (!live()) return;
+          if (returnToNews) config.focusUpdates = true;
+          openVerifiedHome();
+        };`);
+  edit('if (config.entryPath === "/my-mmd/entry" && !config.switching) {',`if (config.focusUpdates) {
+      link.searchParams.set("view", "home");
+      link.searchParams.set("section", "updates");
+    } else if (config.entryPath === "/my-mmd/entry" && !config.switching) {`);
+  edit('freshIdentity: vfinalParity ||', 'freshIdentity: vfinalParity || (!commerceReturn && wantsUpdates(request)) ||');
+  edit('/?intent=status${vfinalParity ?', '/?intent=status${!commerceReturn && !vfinalParity && !switching && wantsUpdates(request) ? "&amp;view=home&amp;section=updates" : ""}${vfinalParity ?');
+  return source;
+}
+
+async function composeNews(input,output){
+  const name='liff-home-return-shell.mjs';
+  const body=patchNews(await readFile(join(input,name),'utf8'));
+  const manifest={worker:TARGET,base_version:NEWS_BASE,modules:{
+    [name]:{before:NEWS_PIN,after:sha256(body),bytes:Buffer.byteLength(body)}
+  }};
+  await mkdir(output,{recursive:false});
+  await writeFile(join(output,name),body,{flag:'wx'});
+  await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+  return manifest;
+}
+
+export async function compose(input,output,repoRoot,version,scope='signup'){
+  if(scope==='news'){
+    if(version!==NEWS_BASE) throw Error('Active news QA version mismatch');
+    return composeNews(input,output);
+  }
+  if(scope!=='signup') throw Error('Unknown QA scope');
   if(version!==BASE_VERSION)throw Error('Active QA version mismatch');
   patchHandoff(await readFile(join(input,'kenji-membership-signup.mjs'),'utf8'));
   const changes={};
@@ -91,7 +159,7 @@ export async function compose(input,output,repoRoot,version){
   return manifest;
 }
 if(process.argv[1]&&await realpath(resolve(process.argv[1])).catch(()=>null)===fileURLToPath(import.meta.url)){
-  const [,,input,output,repoRoot,version]=process.argv;
-  if(!input||!output||!repoRoot||!version)throw Error('usage: node compose-3943.mjs <v444-export> <new-delta-directory> <candidate-repo-root> <active-version-id>');
-  console.log(JSON.stringify(await compose(resolve(input),resolve(output),resolve(repoRoot),version),null,2));
+  const [,,input,output,repoRoot,version,scope]=process.argv;
+  if(!input||!output||!repoRoot||!version)throw Error('usage: node compose-3943.mjs <v444-or-v445-export> <new-delta-directory> <candidate-repo-root> <active-version-id> [news]');
+  console.log(JSON.stringify(await compose(resolve(input),resolve(output),resolve(repoRoot),version,scope),null,2));
 }

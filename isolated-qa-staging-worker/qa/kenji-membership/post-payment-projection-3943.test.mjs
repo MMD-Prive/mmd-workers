@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CANDIDATE_SHA,runSignup22PostPaymentCheck} from './post-payment-projection-3943.mjs';
-import {patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose} from './compose-3943.mjs';
+import {resumeNews,NEWS_BASE,patchNews,patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose} from './compose-3943.mjs';
 
 test('QA adapter uses exact reviewed-proof write-through on four existing synthetic paid entitlements, with no external fetch',async()=>{
   const oldFetch=globalThis.fetch;
@@ -26,6 +26,12 @@ test('QA adapter uses exact reviewed-proof write-through on four existing synthe
     }
   }finally{globalThis.fetch=oldFetch;}
 });
+
+test('news delta requires explicit scope and matching QA version',async()=>{
+  await assert.rejects(compose('','','',NEWS_BASE),/version mismatch/);
+  await assert.rejects(compose('','','',BASE_VERSION,'news'),/version mismatch/);
+  await assert.rejects(compose('','','',NEWS_BASE,'unknown'),/Unknown QA scope/);
+});
 test('QA overlay rejects baseline drift and pins source dependencies',()=>{
   assert.equal(BASE_VERSION,'f8b23b2f-09b0-48ec-96f8-c30676d0225b');
   assert.equal(CANDIDATE_SHA,SOURCE_SHA);
@@ -35,4 +41,21 @@ test('QA overlay rejects baseline drift and pins source dependencies',()=>{
 
 test('reject a drifted deployment before reading or writing files',async()=>{
   await assert.rejects(compose('','','','stale'),/version mismatch/);
+});
+
+test('v445 news return only for the same pending chooser and exact news callback',()=>{
+  const path='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/liff';
+  const fields='?intent=status&return_to=%2Fmy-mmd%2Fentry&view=home&section=updates';
+  const query=fields+'&code=example&state=example';
+  const resume=(q,marker='1000',now=1100)=>resumeNews(new URL(path+q),'1000',marker,now);
+  assert.equal(resume(query),true);
+  assert.equal(resume(query+'&liffClientId=example'),true);
+  for(const q of [fields,query.replace('updates','other'),query.replace('home','overview'),
+    query.replace('intent=status','intent=renew'),query.replace('entry','other'),query.replace('code=','error='),
+    ...['&campaign=x','&next=x','&section=updates','&return_to=x','&liff.state=x','&error=x','#bad'].map(s=>query+s)]){
+    assert.equal(resume(q),false,q);
+  }
+  for(const [marker,now] of [[null,1100],['2000',1100],['1000',601000],['1000',999]]) assert.equal(resume(query,marker,now),false);
+  assert.equal(NEWS_BASE,'edad25c2-91d8-4f07-8b35-9181dcb0ceab');
+  assert.throws(()=>patchNews('other'),/drift/);
 });
