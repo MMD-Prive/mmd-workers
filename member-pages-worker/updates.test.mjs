@@ -1,38 +1,26 @@
-import {handleLiffMemberShell as render} from './src/liff-member-shell.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
+import {getMmdRichMenuActionMap, getMmdRichMenuDestinationMap} from '../member-dashboard-chat-worker/src/mmd-rich-menu-scheduled-runtime.mjs';
+import {resolveRichMenuNavigation} from '../member-dashboard-chat-worker/src/rich-menu-navigation-reply.mjs';
 
-const home='intent=status&view=home', updates=home+'&section=updates';
-const nested=q=>'liff.state='+encodeURIComponent('/?'+q);
-const cases=[[home,false],[updates,true],[nested(updates),true],
-  [updates+'&'+nested(updates),true],[updates+'&'+nested('view=jobs'),false],
-  [updates+'&section=updates',false],[updates+'&'+nested('section=other'),false],
-  ['intent=status&view=jobs&section=updates',false],
-  ...['next','return_to','campaign','ref','promo_code','booking_scope'].flatMap(k=>
-    [[updates+'&'+k+'=x',false],[updates+'&'+nested(k+'=x'),false]])];
-for(const [query,expected] of cases) test('news entry '+query,async()=>{
-  const html=await render(new Request('https://example.test/member/liff?'+query)).text();
-  const CONFIG=JSON.parse(html.match(/const CONFIG = (.*);/)[1]);
-  assert.equal(CONFIG.focusUpdates,expected);
-  assert.match(html,/id="digital-news-title"/);
-  const fn=html.match(/function focusUpdatesOnce\(\) \{[\s\S]*?\n  \}/)[0];
-  let count=0, active=true;
-  const timers=[],win=new EventTarget();
-  const title={getClientRects:()=>[{}],scrollIntoView(options){
-    assert.equal(options.block,'center'); count++;
-  }};
-  const ctx=vm.createContext({CONFIG,updatesFocused:false,profileReady:false,appEntered:false,
-    profileGeneration:1,AbortController,window:win,digitalHomeReady:Promise.resolve(),
-    requestAnimationFrame:fn=>fn(),setTimeout:fn=>timers.push(fn),
-    document:{getElementById:id=>id==='home'?{getAttribute:()=>String(active)}:
-      id==='digital-news-title'?title:{open:true}}});
-  vm.runInContext(fn+';focusUpdatesOnce();profileReady=true;focusUpdatesOnce()',ctx);
-  assert.equal(count,0);
-  vm.runInContext('appEntered=true;focusUpdatesOnce();focusUpdatesOnce()',ctx);
-  assert.equal(count,Number(expected));
-  win.dispatchEvent(new Event('touchstart'));
-  for(const fn of timers) fn();
-  await Promise.resolve();
-  assert.equal(count,Number(expected));
+const tap = (button=4) => ({type:'postback',postback:{data:getMmdRichMenuActionMap().private[button].data}});
+const qaRequest = new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/entry');
+test('Next LV news uses only the approved QA LIFF via the isolated menu',async()=>{
+  const reply = await resolveRichMenuNavigation(tap(),{qaRequest});
+  assert.equal(reply.cta_route,'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&view=home&section=updates');
+  assert.ok(reply.text.endsWith(reply.cta_route));
+  const url = new URL(reply.cta_route);
+  assert.deepEqual([...url.searchParams], [['intent','status'],['view','home'],['section','updates']]);
+  const home = await resolveRichMenuNavigation(tap(3),{qaRequest});
+  assert.equal(home.cta_route,getMmdRichMenuDestinationMap().private[3].uri);
+});
+test('customer link stays unchanged and postbacks cannot opt into QA',async()=>{
+  for(const req of [undefined,new Request('https://mmdbkk.com/?section=updates'),new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev.example.org/')]){
+    const reply = await resolveRichMenuNavigation(tap(),{qaRequest:req});
+    assert.equal(reply.cta_route,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=home');
+  }
+  for(const suffix of ['&section=updates','&button=4','&qaRequest=1','&return_to=external']){
+    const event=tap();event.postback.data+=suffix;
+    assert.equal(await resolveRichMenuNavigation(event,{qaRequest}),null);
+  }
 });

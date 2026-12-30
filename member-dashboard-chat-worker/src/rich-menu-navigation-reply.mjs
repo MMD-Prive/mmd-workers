@@ -32,11 +32,16 @@ export function richMenuNavigation(event = {}) {
   return { menu, button, action };
 }
 
-export async function resolveRichMenuNavigation(event, { getContext } = {}) {
+// Only the isolated adapter can supply its own Request. Never derive this from LINE postback data.
+export async function resolveRichMenuNavigation(event, { getContext, qaRequest } = {}) {
   const navigation = richMenuNavigation(event);
   if (!navigation) return null;
   const { menu, button, action } = navigation;
   let route = action.uri, copy = COPY[menu][button], verified = false;
+  if (menu === "private" && button === 4 && qaRequest instanceof Request &&
+      new URL(qaRequest.url).origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev") {
+    route = "https://liff.line.me/2012247942-w3oDpgpB/?intent=status&view=home&section=updates";
+  }
   const needsPrivateTruth = menu === "private" && [1, 2].includes(button);
   if (needsPrivateTruth) {
     let context;

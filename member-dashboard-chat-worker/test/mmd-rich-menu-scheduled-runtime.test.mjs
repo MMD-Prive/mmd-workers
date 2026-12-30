@@ -155,7 +155,7 @@ test("MMD 3-level Rich Menu actions match the canonical customer labels", () => 
     { type: "uri", label: "MODEL CARDS", uri: "https://mmdbkk.com/sigil/booking?mode=search&scope=private&source=line&entry_route=rich_menu_model_cards" },
     { type: "uri", label: "BOOKING", uri: "https://mmdbkk.com/sigil/booking?mode=booking&scope=private&source=line&entry_route=rich_menu_private_booking" },
     { type: "uri", label: "MY MMD", uri: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=home" },
-    { type: "uri", label: "PRIVE UPDATE", uri: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=home&section=updates" },
+    { type: "uri", label: "PRIVE UPDATE", uri: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=home" },
     { type: "postback", label: "SUPPORT", data: "mmd_action=kenji_ai&entry=support&audience=private&source=private_rich_menu" },
   ]);
 });

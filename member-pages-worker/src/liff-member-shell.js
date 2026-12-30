@@ -47,23 +47,10 @@ export function handleLiffMemberShell(request, env = {}) {
   // LINE can deliver the entry query inside liff.state on the first redirect.
   const stateValue = url.searchParams.get("liff.state") || url.searchParams.get("liff_state") || "";
   const state = new URLSearchParams(stateValue.includes("?") ? stateValue.slice(stateValue.indexOf("?") + 1) : stateValue);
-  // Validate both layers before merging LIFF redirect parameters.
-  const layers = [url.searchParams, state];
-  function matchesEntry(key, expected) {
-    const values = layers.flatMap(params => params.getAll(key));
-    return values.length > 0 && values.every(value => value === expected) &&
-      layers.every(params => params.getAll(key).length <= 1);
-  }
-  const focusUpdates = matchesEntry("intent", "status") && matchesEntry("view", "home") &&
-    matchesEntry("section", "updates") &&
-    url.searchParams.getAll("liff.state").length + url.searchParams.getAll("liff_state").length <= 1 &&
-    !layers.some(params => ["campaign", "next", "return_to", "ref", "promo_code", "booking_model", "booking_scope"].some(key => params.has(key)) ||
-      params.getAll("liff_intent").some(value => value !== "status"));
-  for (const key of ["intent", "liff_intent", "campaign", "view", "section", "lang", "booking_model", "booking_scope"]) {
+  for (const key of ["intent", "liff_intent", "campaign", "view", "lang", "booking_model", "booking_scope"]) {
     if (!url.searchParams.has(key) && state.has(key)) url.searchParams.set(key, state.get(key));
   }
   const config = {
-    focusUpdates,
     returnTo: !normalizeCampaign(url.searchParams.get("campaign")) &&
       ["status", "unknown"].includes(normalizeIntent(url.searchParams.get("intent") || url.searchParams.get("liff_intent")))
       ? resolveEmsAlbumReturnTarget(url.searchParams, state) : "",
@@ -589,32 +576,6 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   // Initialize session-bound state before the first profile bootstrap below.
   let memberApiChain = Promise.resolve();
   let profileReady = false;
-  let updatesFocused = false;
-  function focusUpdatesOnce() {
-    if (!CONFIG.focusUpdates || updatesFocused || !profileReady || !appEntered) return;
-    const news = document.getElementById("digital-news-disclosure");
-    if (!news?.open || document.getElementById("home")?.getAttribute("data-active") !== "true") return;
-    updatesFocused = true;
-    const title = document.getElementById("digital-news-title") || news;
-    const generation = profileGeneration;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    const stop = () => controller.abort();
-    for (const event of ["touchstart", "wheel", "pointerdown", "keydown"]) {
-      window.addEventListener(event, stop, { passive: true, signal });
-    }
-    function align() {
-      if (signal.aborted) return;
-      if (!profileReady || generation !== profileGeneration || !news.open ||
-          document.getElementById("home")?.getAttribute("data-active") !== "true") return stop();
-      if (title.getClientRects().length) title.scrollIntoView({ block: "center", behavior: "instant" });
-    }
-    const schedule = () => requestAnimationFrame(() => requestAnimationFrame(align));
-    schedule();
-    for (const delay of [300, 950, 1800]) setTimeout(schedule, delay);
-    digitalHomeReady.then(schedule, stop);
-    setTimeout(stop, 15000);
-  }
   let currentMemberRef = "";
   let profileGeneration = 0;
   const secondaryReads = new Map();
@@ -729,7 +690,6 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
         appEntered = true;
         document.body.classList.add("app-entered");
         introContinue.setAttribute("aria-expanded", "true");
-        focusUpdatesOnce();
         void hydrateMemberHome();
         void readSignupCatalog();
         return;
@@ -1959,7 +1919,6 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     void loadDigitalUpdates();
     if (CONFIG.intent === "promo") showView("care", false);
     else showView(CONFIG.intent === "renew" ? "package" : (CONFIG.view || "home"), false);
-    focusUpdatesOnce();
     if (CONFIG.intent === "renew") loadRenewalCard();
     if (CONFIG.intent === "promo" && CONFIG.campaign === "double_moment") {
       document.getElementById("care-back-content").hidden = true;

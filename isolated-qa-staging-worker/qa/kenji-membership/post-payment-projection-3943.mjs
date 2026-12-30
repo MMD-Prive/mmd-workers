@@ -5,7 +5,7 @@ import { reconcileReviewedMembershipEntitlement } from '../../../payments-worker
 import { syncLiffSignupMaterialization } from '../../../payments-worker/liff-proof-projection.mjs';
 import { resolveMemberEntitlements } from '../../../auth-worker/src/member-entitlement-resolver.js';
 
-export const CANDIDATE_SHA = '5a74921258869efa2d5f96b54f476e0fd7bbc3e3';
+export const CANDIDATE_SHA = 'f8e030f0b678d7035221797232658002b1dfbc17';
 const PACKAGES = Object.freeze({
   mmd_member: { amount:690, years:1, bonus:0, capability:'public_member', level:'public', label:'MMD Member' },
   elite: { amount:4990, years:2, bonus:0, capability:'public_member', level:'public', label:'Elite Membership' },
