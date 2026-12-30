@@ -1,0 +1,13 @@
+body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-home-hero > img {
+  content: url("./_sigil-new-year-2027.png");
+  height: auto;
+  aspect-ratio: 2 / 3;
+  object-fit: contain;
+  object-position: center;
+}
+body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-home-hero .next-hero-copy {
+  margin-top: 0;
+  padding-top: 18px;
+  background: #100e0c;
+}
+body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-home-hero::after { display: none }
