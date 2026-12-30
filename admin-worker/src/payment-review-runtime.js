@@ -13,6 +13,7 @@ import { correctPaymentEvidence } from "./payment-evidence-correction.js";
 import { extractSlip } from "./historical-slip-backfill-runtime.js";
 import { inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
 import { publicRenewalPackage } from "../../shared/public-renewal.mjs";
+import { webMembershipEmail, webMembershipOrder } from "../../shared/web-membership-order.mjs";
 import { liffPaidPackage } from "../../shared/liff-signup-package.mjs";
 import {
   hasOperatorPaymentContext,
@@ -763,6 +764,16 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     if (memberEmail && memberEmail !== canonicalEmail) throw httpError(409, "canonical_member_email_mismatch");
     redCardMember = { member_record_id: row.id, member_id: stableId };
     memberEmail = canonicalEmail;
+  }
+  // A web membership bill carries only the email the customer typed. It is used when exactly one
+  // member has it, so an unknown customer stops here and no money is recorded without rights.
+  if (paymentStage === "membership" && !memberEmail && paymentRecord && webMembershipOrder(sessionId)?.package_code === packageCode) {
+    const typed = webMembershipEmail(sessionId, originalPayment.Notes || originalPayment.notes);
+    const found = typed ? await airtableList(env, membersTable(env), {
+      filterByFormula: `LOWER({Contact Email})='${formulaValue(typed)}'`, maxRecords: 2,
+    }) : [];
+    if (found.length !== 1) throw httpError(409, found.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
+    memberEmail = typed;
   }
   if (paymentStage === "membership" && !memberEmail && paymentRecord) {
     const renewalIds = uniqueStrings(linkedRecordIds(fields["MMD — LIFF Renewal Sessions"]));

@@ -24,6 +24,14 @@ export function webMembershipContact(input) {
 const noteStart = order => `source=web_care_back;intent=${order.audience};requested_stage=membership;official_verify_required=true`;
 export const isWebMembershipNote = (order, notes) => String(notes ?? "").startsWith(noteStart(order) + ";");
 
+// The email the customer typed on a bill this gate wrote. It finds a member; it never proves who paid.
+export function webMembershipEmail(sessionId, notes) {
+  const order = webMembershipOrder(sessionId);
+  if (!order || !isWebMembershipNote(order, notes)) return "";
+  const email = /;customer_email=([^;]+)/.exec(String(notes))?.[1]?.trim().toLowerCase() || "";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : "";
+}
+
 // "Typed by the customer" stays in the label so nobody reads it as a matched account.
 export function webMembershipClaimedName(sessionId, notes) {
   const order = webMembershipOrder(sessionId);

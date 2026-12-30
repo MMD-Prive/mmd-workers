@@ -1,5 +1,6 @@
 import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
+import { isWebMembershipNote, webMembershipClaimedName, webMembershipOrder } from "../../shared/web-membership-order.mjs";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -123,6 +124,9 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     if (serviceStages.has(stage) && !session) issues.push("canonical_session_context_missing");
     if (linkedSessions.length > 1 || (session && linkedSessions.length === 1 && linkedSessions[0] !== session.id)) issues.push("payment_context_mismatch");
     const status = text(p["Payment Status"] || p.status).toLowerCase();
+    const notes = p.Notes || p.notes || p.fldjsZIKoJPawlb2u;
+    const webOrder = webMembershipOrder(sessionId);
+    const webBill = stage === "membership" && webOrder && isWebMembershipNote(webOrder, notes) ? webOrder : null;
     const settlementRecovery = ["paid", "verified", "approved"].includes(status);
     if (["cancelled", "canceled", "rejected", "void", "failed", "refunded"].includes(status)) issues.push("payment_not_pending");
     if (["cancelled", "canceled", "rejected", "void"].includes(text(s["Session Status"] || s.status).toLowerCase())) issues.push("session_cancelled");
@@ -133,7 +137,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       customer_aliases: [...new Set([item.customer_name, text(s.client_name)].filter(Boolean))],
       model_record_id: ids(s["Canonical Model"]).length === 1 ? ids(s["Canonical Model"])[0] : null,
       model_name: text(s.model_name),
-      receipt_purpose: receiptPurpose(stage, sessionId, p.Notes || p.notes || p.fldjsZIKoJPawlb2u),
+      receipt_purpose: receiptPurpose(stage, sessionId, notes),
+      ...(webBill ? { membership_bill: webBill.audience, claimed_customer: webMembershipClaimedName(sessionId, notes) } : {}),
       receipt_job_linked: Boolean(session),
       job_type: text(s.job_type),
       job_date: text(s.job_date),

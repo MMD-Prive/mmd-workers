@@ -130,6 +130,9 @@ const PAGE = `<!doctype html>
     #slip-totals{padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));gap:8px}
     #slip-totals button{display:grid;gap:4px;text-align:left;min-width:0;overflow-wrap:anywhere}
     #slip-totals small{font-size:13px}
+    .slip-type{padding:16px}.slip-type h3{margin:0 0 10px}.slip-type p{margin:10px 0 0}
+    .slip-type-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .slip-type-choices button{min-height:48px}.slip-type-choices button[aria-pressed=true]{outline:3px solid #ffe0a5;outline-offset:-4px}
     #slip-totals button[data-key=unresolved],#slip-totals p{grid-column:1/-1}
     #slip-totals p{margin:0;font-size:13px}
     @layer adminNight{
@@ -160,6 +163,7 @@ const PAGE = `<!doctype html>
   <section id="proof-detail" class="detail" aria-label="รายละเอียดหลักฐาน" hidden>
     <header class="detail-head"><div><h2 id="detail-title">รายละเอียดหลักฐาน</h2><p id="detail-note">ข้อมูลอ่านจากระบบหลังบ้าน · ไม่ใช่การยืนยันเงิน</p></div><a class="secondary" id="back-queue" href="/internal/admin/payments">กลับคิว</a></header>
     <nav class="detail-actions"><a id="continue-review" href="/internal/admin/payments?mmd_worker_view=existing">เปิดตรวจยอดและหลักฐาน</a></nav>
+    <section id="slip-type" class="slip-type" aria-label="ประเภทของสลิป" hidden><h3>สลิปนี้เป็นค่าอะไร</h3><div class="slip-type-choices"><button id="type-member" type="button" aria-pressed="false">ค่าสมาชิก</button><button id="type-job" type="button" aria-pressed="false">ค่า Job</button></div><p id="type-help" hidden>ค่าสมาชิกไม่ต้องผูกกับงาน กด “เปิดตรวจยอดและหลักฐาน” ด้านบนเพื่อเลือกสมาชิกและแพ็กเกจ</p></section>
     <div class="review-layout"><div id="evidence-view" class="evidence" role="status" aria-live="polite">กำลังเปิดหลักฐาน… 0%</div><details><summary>รายละเอียดและเลขอ้างอิง</summary><dl id="detail-grid" class="detail-grid"></dl></details></div>
     <section class="detail-cell"><div id="owner-receipt" role="status" aria-live="polite"></div><p id="owner-note" role="status" aria-live="polite"></p><button type="button" id="owner-approve" hidden disabled>ตรวจสอบก่อนรับเงิน</button></section>
     <dialog id="owner-dialog" aria-labelledby="owner-title"><h2 id="owner-title">ยืนยันการรับเงิน</h2><div id="owner-check"></div><p class="owner-line alert">ยืนยันเมื่อเห็นยอดเข้าบัญชีจริงแล้วเท่านั้น</p><button type="button" id="owner-confirm" disabled>ยืนยันรับเงิน</button><button type="button" id="owner-back" autofocus>กลับไปตรวจสลิป</button></dialog>
@@ -391,7 +395,7 @@ const PAGE = `<!doctype html>
   function customerDisplay(r){
     if(r.customer_display_state==='conflict')return 'ข้อมูลลูกค้าขัดกัน';
     if(r.customer_display_state==='unavailable')return 'อ่านข้อมูลลูกค้าไม่ได้';
-    if(r.customer_display_state==='missing')return 'ยังไม่ผูกลูกค้า';
+    if(r.customer_display_state==='missing')return r.membership_bill?'ยังไม่พบสมาชิก · '+(r.claimed_customer||'ลูกค้าไม่ได้กรอกชื่อ'):'ยังไม่ผูกลูกค้า';
     if(r.customer_display_state==='matched')return r.verified_customer_display||'ผูกลูกค้าแล้ว · ยังไม่มีชื่อ';
     return pick(r,['client_display','per_rename','remembered_name','client_name','customer_name'])||'ยังไม่ผูกลูกค้า';
   }
@@ -419,10 +423,18 @@ const PAGE = `<!doctype html>
     const secondary=[r.verified_membership_status,pick(r,['proof_id','id']),pick(r,['payment_ref'])].filter(Boolean).join(' · ');who.append(node('small','',secondary||'ไม่มีเลขอ้างอิง'));const amount=node('span','q-amount','สลิป: '+money(pick(r,['evidence_amount_thb','proof_amount_thb','amount_thb','amount'])));const expected=pick(r,['expected_amount_thb','expected_amount']);const meta=node('span','q-meta',[Number(expected)>0?'คาดไว้: '+money(expected):'',pick(r,['session_id','job_ref','session_ref','job_id']),transferTime(r)].filter(Boolean).join(' · '));const act=node('span','open','เปิดตรวจ →');const statusText=pick(r,['status','proof_status']);if(r.session_binding?.duplicate_of_proof_id)act.append(node('span','badge duplicate',' หลักฐานซ้ำ'));if(statusText)act.append(node('span','badge review',' '+(statusText==='pending'?'รอตรวจ':statusText)));e.append(who,amount,meta,act);return e}
   const detailFields=[['เลขหลักฐาน',['proof_id']],['สถานะ',['status','proof_status']],['ประเภทเงิน',['payment_stage','stage']],['ยอดในหลักฐาน',['evidence_amount_thb','proof_amount_thb','amount_thb','amount']],['ยอดที่คาด',['expected_amount_thb','expected_amount']],['ลูกค้า',[]],['สถานะสมาชิก',['verified_membership_status']],['โมเดล',['model_name']],['วันที่งาน',['job_date']],['เวลาเริ่ม',['start_time']],['ประเภทงาน',['job_type']],['งาน / Session',['session_id','job_ref','session_ref','job_id']],['Payment Reference',['payment_ref']],['ช่องทางรับ',['source_channel','channel','source']],['โอนเมื่อ',['paid_at','transfer_at']],['รับเมื่อ',['received_at','created_at']],['การอ่านหลักฐาน',['extraction_status','ocr_status']],['ประเด็นตรวจ',['extraction_issues','issues']]];
   let evidenceUrl='',evidenceRequest=0,pendingDecision=null,decisionRequest=null,decisionBusy=false;
+  // Slips without a bill number: the reviewer says what the money is for before picking a job.
+  function chooseType(type){
+    for(const id of ['job-bind','job-suggest']){const section=document.getElementById(id);if(section&&!document.getElementById('slip-type').hidden)section.hidden=type!=='job'}
+    for(const [id,value] of [['type-member','member'],['type-job','job']])document.getElementById(id).setAttribute?.('aria-pressed',String(type===value));
+    document.getElementById('type-help').hidden=type!=='member';
+  }
+  for(const [id,value] of [['type-member','member'],['type-job','job']])document.getElementById(id)?.addEventListener('click',()=>chooseType(value));
   function renderDetail(r){detail.hidden=false;detailGrid.replaceChildren();const pid=pick(r,['proof_id','id']);const kind=categoryOf(r), member=['signup','renewal'].includes(kind);
     for(const id of ['job-bind','job-suggest']){const section=document.getElementById(id);if(section)section.hidden=member||Boolean(r.session_binding?.bound)}
+    const typePicker=document.getElementById('slip-type');if(typePicker){typePicker.hidden=member||Boolean(r.session_binding?.bound||r.payment_ref||r.session_id);chooseType(typePicker.hidden?'job':'')}
     document.getElementById('detail-title').textContent=customerDisplay(r)+' · '+money(r.evidence_amount_thb).replace(' บาท',' บาท');
-    document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint].filter(Boolean).join(' · ');
+    document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint,r.matched_by_email?'จับคู่จากอีเมลที่ลูกค้ากรอก':''].filter(Boolean).join(' · ');
     document.getElementById('extract-slip').hidden=r.has_private_image===false;
     const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
     if(label==='ยอดที่คาด'&&!Number(value))continue;if(label==='สถานะ'&&value==='pending')value='รอตรวจ';if(label==='ช่องทางรับ')value=channel(r);
