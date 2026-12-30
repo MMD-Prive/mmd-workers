@@ -326,6 +326,9 @@ function statusRecovery(data) {
     screen.actions.some(a => a?.id === 'recovery_evidence' && a.method === 'POST' && a.endpoint === endpoint);
   page(6, allowed ? 'กรอกข้อมูลที่เคยใช้สมัคร 1–2 อย่าง เพื่อให้เปอร์ตรวจบัญชีเดิมครับ ไม่ต้องสมัครหรือชำระเงินซ้ำ'
     : 'ยังตรวจสอบสิทธิ์ไม่ได้ครับ กรุณายืนยัน LINE อีกครั้ง ไม่ต้องสมัครหรือชำระเงินซ้ำ');
+  const heroPhoto = document.querySelector('#art .hero img'), oldPhoto = heroPhoto.src;
+  heroPhoto.onerror = () => { heroPhoto.onerror = null; heroPhoto.style.objectPosition = ''; heroPhoto.src = oldPhoto };
+  heroPhoto.style.objectPosition = '50% 8%'; heroPhoto.src = asset('assets/hero/my-status-hiro.webp');
   if (!allowed) {
     action('ยืนยัน LINE อีกครั้ง', verify);
     offerOtherLine();

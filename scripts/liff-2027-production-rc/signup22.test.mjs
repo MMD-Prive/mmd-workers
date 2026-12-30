@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { composeStatusRecovery22, buildPresentation, compose, invert, ANCHOR, DISPATCH, CATALOG_ANCHOR, CATALOG_DISPATCH, ASSET_NAMES } from './compose-signup22.mjs';
+import { composeStatusRecovery22, buildPresentation, compose, invert, ANCHOR, DISPATCH, CATALOG_ANCHOR, CATALOG_DISPATCH, ASSET_NAMES, LOCAL_ASSETS } from './compose-signup22.mjs';
 
 const built = await buildPresentation();
 const shellHeaders = (extra = {}) => ({ 'cache-control': 'no-store, no-cache, must-revalidate, max-age=0', 'x-content-type-options': 'nosniff', ...extra });
@@ -21,7 +21,7 @@ test('injected code and client allow only LINE start and explicit recovery submi
 });
 
 test('asset subset is the signup, renewal and status scope only, not the whole assets22 bundle', () => {
-  assert.deepEqual(built.assetReceipt.map((a) => a.name), ASSET_NAMES);
+  assert.deepEqual(built.assetReceipt.map((a) => a.name), [...ASSET_NAMES, ...Object.keys(LOCAL_ASSETS)]);
   assert.ok(built.assetReceipt.every((a) => !/payment|promptpay|bank|card-payment|proof|review|checkout|expired|confirmed/.test(a.name)));
   assert.deepEqual(Object.keys(built.heroes).sort(), ['02-public', '03-private', '04-public', '07-private', '08-private', '08-public']);
   assert.match(built.heroes['02-public'], /6b23a4f6bbaf6095bf54eb06_liff-2027-hero-02-public-membership\.webp$/);
@@ -383,6 +383,24 @@ test('pending status stays on scene 6, requires a server-authorized action and b
     assert.deepEqual(c.calls.map(x=>x[1]), ['/member/api/liff/start']);
     assert.doesNotMatch(c.$('main').textContent,/สมัครสมาชิก|สมาชิก Public/);
   }
+});
+test('only the two unresolved status screens show the HIRO photo; a failed load restores the drawn scene', async () => {
+  const hiro = 'signup22_asset=assets%2Fhero%2Fmy-status-hiro.webp';
+  for (const start of [pending, { member_resolved: true }]) {
+    const c = await client({ mode: 'status', start: pendingStart(start), membership: { status: 200, body: { ok: true, data: { levelVerified: false } } } });
+    const photo = c.$('#art .hero img');
+    assert.equal(c.step(), 6);
+    assert.ok(photo.src.includes(hiro));
+    assert.equal(photo.style.objectPosition, '50% 8%');
+    photo.onerror();
+    assert.ok(photo.src.includes('assets%2Fhero%2Fpublic-recovery.webp'));
+    assert.equal(photo.style.objectPosition, '');
+  }
+  const verified = await client({ mode: 'status', start: pendingStart({ member_resolved: true }) });
+  assert.equal(verified.step(), 5);
+  assert.ok(!verified.$('#art .hero img').src.includes(hiro));
+  const pendingReview = await client({ mode: 'status', start: pendingStart({ member_resolved: false, pending_identity: true, identity_recovery: { state: 'review_required', merge_request_id: 'IMR-' + 'A'.repeat(20) } }) });
+  assert.ok(!pendingReview.$('#art .hero img').src.includes(hiro));
 });
 test('recovery validates 1–2 fields and submits once, without granting membership', async () => {
   const ref = 'IMR-' + 'A'.repeat(20);
