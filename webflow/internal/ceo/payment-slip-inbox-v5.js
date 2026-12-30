@@ -40,6 +40,8 @@
   let filter = 'all';
   let query = '';
   let selected = null;
+  let missingProof = '';
+  let deepLinkDone = false;
 
   const live = document.getElementById('psi-live');
   const list = document.getElementById('psi-list');
@@ -149,6 +151,7 @@
     list.querySelectorAll('.psi-item').forEach((button) => {
       button.onclick = () => {
         selected = button.dataset.id;
+        missingProof = '';
         render();
         renderDetail();
       };
@@ -320,12 +323,21 @@
         throw error;
       }
       items = Array.isArray(payload.items) ? payload.items : [];
-      setLive('LIVE · UNIFIED PAYMENT QUEUE', 'is-live');
       if (selected && !items.some((entry) => id(entry) === selected)) selected = null;
+      // A proof_id deep link means "this exact slip". If it is not in the queue
+      // never fall back to another customer's slip: show nothing actionable.
       const wanted = new URLSearchParams(window.location.search).get('proof_id');
-      if (!selected && wanted && items.some((entry) => id(entry) === wanted)) selected = wanted;
-      if (!selected && items[0]) selected = id(items[0]);
+      if (wanted && !selected && !deepLinkDone) {
+        deepLinkDone = true;
+        if (items.some((entry) => id(entry) === wanted)) selected = wanted;
+        else missingProof = wanted;
+      }
+      if (!selected && !wanted && items[0]) selected = id(items[0]);
+      setLive('LIVE · UNIFIED PAYMENT QUEUE', 'is-live');
       render();
+      if (!selected && missingProof) {
+        detail.innerHTML = '<p class="psi-kicker">PAYMENT REVIEW</p><h2>ไม่พบสลิปที่ระบุ</h2><p class="psi-sub">สลิปนี้ไม่อยู่ในคิวแล้ว (อาจตัดสินไปแล้ว) · ปุ่มยืนยันปิดอยู่จนกว่าเปอร์จะเลือกรายการจากคิวเอง</p>';
+      }
     } catch (error) {
       items = [];
       selected = null;

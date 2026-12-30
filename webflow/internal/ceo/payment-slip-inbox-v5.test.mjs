@@ -73,3 +73,10 @@ test("Official Verify asks for a summary confirmation and shows a read-back rece
   assert.match(source, /Idempotency-Key/);
   assert.doesNotMatch(source, /membership_write_through\s*=\s*\{/);
 });
+
+test("proof_id deep link never falls back to another slip", () => {
+  assert.match(source, /missingProof = wanted/);
+  assert.match(source, /if \(!selected && !wanted && items\[0\]\)/);
+  assert.match(source, /ไม่พบสลิปที่ระบุ/);
+  assert.match(source, /missingProof = '';/);
+});
