@@ -104,7 +104,8 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
     await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
     const receipt = successReceipt(plan, created.id, false);
     // Display fields only; the entitlement above is already the authority.
-    if (payload.line_member_binding) receipt.member_profile_updated = await activateBoundMember(env, payload.line_member_binding, plan.package_code).then(() => true, () => false);
+    const madeMember = payload.line_member_binding || payload.web_member;
+    if (madeMember?.member_record_id === plan.member_record_id) receipt.member_profile_updated = await activateBoundMember(env, madeMember, plan.package_code).then(() => true, () => false);
     return withReceipt(response, payload, receipt);
   } catch (error) {
     return withReceipt(response, payload, {

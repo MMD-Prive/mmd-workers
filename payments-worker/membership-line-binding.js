@@ -12,10 +12,10 @@ import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { airtableRequest as request, airtableRows as list, clean, code, ids, tables } from "./lib/membership-airtable.js";
 
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
 export const KNOWN_CUSTOMER_ERROR = "line_binding_known_customer_review_required";
-const AIRTABLE_API = "https://api.airtable.com/v0";
 export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 });
 const PUBLIC_LEVELS = new Set(["mmd_member", "elite"]);
 const RENEWAL_AMOUNT = Object.freeze({ standard: 1000, premium: 2500 });
@@ -173,41 +173,3 @@ async function membersByLine(env, lineUserId) {
   const rows = await list(env, tables(env).members, `{line_id}='${formulaValue(lineUserId)}'`);
   return rows.filter(row => clean(row.fields?.line_id) === lineUserId);
 }
-
-function tables(env) {
-  const pick = (name, fallback) => clean(env[`AIRTABLE_TABLE_${name}_ID`] || env[`AIRTABLE_TABLE_${name}`] || fallback);
-  return {
-    members: pick("MEMBERS", "tblgWc5VRon5o8Mhk"),
-    clients: pick("CLIENTS", "tblVv58TCbwh5j1fS"),
-    entitlements: pick("MEMBER_ENTITLEMENTS", "tblNImdF9PKAxhXGi"),
-    sessions: pick("LIFF_RENEWAL_SESSIONS", "tblXjQFwo0A2cHseh"),
-    payments: pick("PAYMENTS", "tblWGGJJOx5eBvBZJ"),
-    renames: pick("PRIVATE_CUSTOMERS_STAGING", "tblOs8yyLK09SKrCt"),
-    evidence: clean(env.AIRTABLE_MEMBERSHIP_EVIDENCE_REVIEW_TABLE) || "tblWoodj1nWEzazCi",
-  };
-}
-
-async function list(env, table, formula) {
-  const data = await request(env, table, { formula });
-  if (!Array.isArray(data.records)) throw httpError(502, "airtable_malformed");
-  return data.records;
-}
-
-async function request(env, table, { method = "GET", record = "", formula = "", body } = {}) {
-  if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) throw httpError(503, "airtable_not_ready");
-  const url = new URL([AIRTABLE_API, clean(env.AIRTABLE_BASE_ID), table, record].filter(Boolean).map((p, i) => i ? encodeURIComponent(p) : p).join("/"));
-  if (formula) { url.searchParams.set("filterByFormula", formula); url.searchParams.set("maxRecords", "3"); }
-  const req = new Request(url, {
-    method,
-    headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(req) : await fetch(req);
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw httpError(response.status >= 400 ? response.status : 502, `airtable_${response.status}`);
-  return data;
-}
-
-const clean = value => String(value ?? "").trim();
-const code = value => clean(value).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-const ids = value => (Array.isArray(value) ? value : value ? [value] : []).map(v => clean(v?.id || v)).filter(Boolean);

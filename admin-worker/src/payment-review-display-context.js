@@ -1,6 +1,6 @@
 import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
-import { isWebMembershipNote, webMembershipClaimedName, webMembershipOrder } from "../../shared/web-membership-order.mjs";
+import { isWebMembershipNote, webMembershipClaimedName, webMembershipOrder, webMembershipPaidDay } from "../../shared/web-membership-order.mjs";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -138,7 +138,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       model_record_id: ids(s["Canonical Model"]).length === 1 ? ids(s["Canonical Model"])[0] : null,
       model_name: text(s.model_name),
       receipt_purpose: receiptPurpose(stage, sessionId, notes),
-      ...(webBill ? { membership_bill: webBill.audience, claimed_customer: webMembershipClaimedName(sessionId, notes) } : {}),
+      ...(webBill ? { membership_bill: webBill.audience, claimed_customer: webMembershipClaimedName(sessionId, notes),
+        ...(item.paid_at ? {} : { paid_at: webMembershipPaidDay(p["Created At"] || payment.createdTime, item.created_at) || null }) } : {}),
       receipt_job_linked: Boolean(session),
       job_type: text(s.job_type),
       job_date: text(s.job_date),

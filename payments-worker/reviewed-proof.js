@@ -9,6 +9,7 @@ import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { createWebMember, WEB_SIGNUP_CONTEXT } from "./web-membership-member.js";
 import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
 
 const REVIEW_SOURCE = "payment_review_console";
@@ -164,6 +165,10 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       ? await bindMemberByVerifiedLine(env, { proof, paymentRef, packageCode, amountThb, renewalRecordId,
         knownCustomerChecked: body.known_customer_checked === true })
       : null;
+    const webMember = paymentStage === "membership" && contextSource === WEB_SIGNUP_CONTEXT && source === REVIEW_SOURCE && adminAuthed
+      ? await createWebMember(env, { proof, paymentRef, packageCode, amountThb, knownCustomerChecked: body.known_customer_checked === true })
+      : null;
+    if (webMember && webMember.email !== memberEmail) throw httpError(409, "web_signup_payment_context_mismatch");
 
     // An owner-issued renewal link is valid only while its approval is current. Stop before
     // the money write when it was superseded or does not match this payment.
@@ -247,6 +252,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       evidence_record_id: proof.id,
       paid_at: notifyBody.paid_at || payload.paid_at || null,
       line_member_binding: boundMember || undefined,
+      web_member: webMember ? { member_record_id: webMember.member_record_id, member_id: webMember.member_id, created: webMember.created } : undefined,
       context_source: recovery ? RECOVERY_CONTEXT : contextSource || undefined,
       recovery_context: Boolean(recovery),
       entitlement_materialized: Boolean(materialization?.entitlement_record_id),

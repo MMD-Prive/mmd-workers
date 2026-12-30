@@ -27,9 +27,11 @@ const PAGE = `<!doctype html>
     [hidden]{display:none!important}.detail{margin-top:14px;padding:16px;border:1px solid var(--line);border-radius:14px;background:#fff}.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.detail-head h2{margin:0;font-size:20px;overflow-wrap:anywhere}.detail-head p{margin:4px 0 0;color:var(--muted);font-size:12px}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.detail-cell{min-width:0;padding:10px;border:1px solid #e7ebe4;border-radius:9px}.detail-cell dt{color:var(--muted);font-size:11px}.detail-cell dd{margin:3px 0 0;overflow-wrap:anywhere;font-weight:650}.evidence{display:grid;place-items:center;min-height:180px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#f7f9f5;color:var(--muted);text-align:center}.evidence img{max-width:100%;max-height:58vh;object-fit:contain}.detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.detail-actions a,.detail-actions button,.q-head button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 13px;border:1px solid var(--green);border-radius:9px;background:var(--green);color:#fff;text-decoration:none;font:inherit;font-size:13px;font-weight:700;cursor:pointer}.detail-actions .secondary{background:#fff;color:var(--green)}
     @media(max-width:700px){main{width:calc(100% - 20px);padding-top:10px}.brand{align-items:flex-start;flex-direction:column;gap:2px}.steps{grid-template-columns:1fr;gap:6px}.step{padding:9px 11px}.step p{margin-left:32px}.q-head{align-items:flex-start;flex-direction:column}.controls{display:grid;grid-template-columns:1fr 1fr}.controls input{min-width:0;grid-column:1/-1}.controls select{max-width:none;width:100%}.q-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:11px}.q-person{grid-column:1}.q-amount{grid-column:2;grid-row:1;text-align:right}.q-meta{grid-column:1}.open{grid-column:2;grid-row:2}.badge{max-width:130px}.foot{padding:10px 11px}}
 
-    :root{--ink:#24272c;--muted:#59616c;--line:#d6dbe1;--paper:#fff;--green:#87421e}
-    a{color:#87421e}button:focus-visible,a:focus-visible{outline:3px solid #b45309;outline-offset:3px}
-    .brand strong{color:#87421e}.notice{padding:9px 12px;margin-top:10px}.steps{margin:10px 0}.step p{display:none}
+    :root{color-scheme:dark;--ink:#faf6ef;--muted:#c9c2bb;--line:#45403e;--paper:#1c1c1f;--white:#1c1c1f;--green:#f0b594;--bad:#ffb9b2;--warn:#f0b594}
+    html,body{background:#0e0e10;color:#faf6ef}
+    html main .detail{background:#1c1c1f;border-color:#45403e}
+    a{color:#f0b594}button:focus-visible,a:focus-visible{outline:3px solid #b45309;outline-offset:3px}
+    .brand strong{color:#f0b594}.notice{padding:9px 12px;margin-top:10px}.steps{margin:10px 0}.step p{display:none}
     body.proof-focused .steps,body.proof-focused .notice{display:none}
     body.proof-focused h1{font-size:26px;margin-top:14px}
     .detail-actions button,.q-head button{background:#ffdfc5;color:#572b13;border-color:#d4a27c;min-height:44px}
@@ -57,43 +59,43 @@ const PAGE = `<!doctype html>
     /* Payment controls share the Console night layer, including the held-image view. */
     @layer adminNight {
       html[data-sigil-internal-theme="night-2027"] main {
-        --ink:#faf6ef;--green:#ffdb98;--bad:#ffb9b2;--warn:#ffdc9c;--white:#1c1c1f;
+        --ink:#faf6ef;--green:#f0b594;--bad:#ffb9b2;--warn:#f0b594;--white:#1c1c1f;
         overflow-wrap:anywhere;
       }
       html main :is(.q-list,.q-row,.detail-cell,.evidence,.held-row,.held-info,.controls,#suggestion-list,.q-status,#held-list){
         background:#1c1c1f!important;color:#faf6ef!important;border-color:#55514b!important;
       }
-      html main #triage{background:#302a20!important;color:#fff4dd!important;border-color:#8a7754!important}
+      html main #triage{background:#2a2321!important;color:#f7ebe3!important;border-color:#7d5a48!important}
       html main #scan-label{font-size:17px;line-height:1.5}
       html main :is(#triage p,.q-meta,.q-person small,.detail-cell dt,.foot,.q-status,.scan-note){
         color:#ded9d0!important;font-size:14px;line-height:1.55;
       }
-      html main .q-row:is(:hover,:focus-visible,:active){background:#302d28!important;outline:2px solid #ebcc91!important;outline-offset:-3px}
+      html main .q-row:is(:hover,:focus-visible,:active){background:#2b2726!important;outline:2px solid #d98a5b!important;outline-offset:-3px}
       html main .q-person strong{font-size:18px;color:#fff!important}
-      html main .q-person b,html main .q-amount{color:#ffe0a5!important;font-size:16px}
+      html main .q-person b,html main .q-amount{color:#f6cdb3!important;font-size:16px}
       html main :is(.q-person em,.scan-note.issue,.badge.duplicate,#q-status[data-kind=error]){color:#ffb9b2!important}
       html main .scan-note.matched{color:#9feac5!important}
       html main :is(button,.held-nav a,.open,#back-queue,#continue-review,summary,.evidence a){
-        box-sizing:border-box;min-height:46px;max-width:100%;padding:11px 14px;border:1px solid #ab956b!important;
-        border-radius:10px;background:#2b2823!important;color:#ffe4ac!important;font:inherit;font-weight:700;
+        box-sizing:border-box;min-height:46px;max-width:100%;padding:11px 14px;border:1px solid #7d5a48!important;
+        border-radius:10px;background:#262324!important;color:#f6cdb3!important;font:inherit;font-weight:700;
         line-height:1.45;white-space:normal;text-decoration:none;cursor:pointer;touch-action:manipulation;
       }
       html main :is(.held-nav a,.open,#back-queue,#continue-review,.evidence a){display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
       html main :is(.open,#focus-issues,#continue-review,#binding-preview,#binding-save,#upload-submit,.held-nav [aria-current]){
-        background:#ebca8c!important;color:#1b160e!important;border-color:#ebca8c!important;
+        background:#d98a5b!important;color:#1b160e!important;border-color:#d98a5b!important;
       }
       html main :is(#reject-proof,.badge.duplicate){background:#492328!important;color:#ffd2cc!important;border-color:#eb958b!important}
-      html main .open .badge{background:#292620!important;color:#fff1d5!important;font-size:12px;white-space:normal}
-      html main :is(button:not(:disabled),summary,a:not(.q-row)):is(:hover,:active){outline:2px solid #fff2cf!important;outline-offset:-3px}
+      html main .open .badge{background:#262324!important;color:#f7ebe3!important;font-size:12px;white-space:normal}
+      html main :is(button:not(:disabled),summary,a:not(.q-row)):is(:hover,:active){outline:2px solid #f6cdb3!important;outline-offset:-3px}
       html main button:disabled,html main :is(#binding-save,#upload-submit,#scan-next,#binding-preview,#focus-issues,#reject-proof):disabled{
         background:#323236!important;color:#c5c4c9!important;border-color:#78777c!important;opacity:1!important;cursor:not-allowed;
       }
-      html main :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid #ffdb92!important;outline-offset:-3px}
-      html main :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;min-height:46px;min-width:0;max-width:100%;padding:9px;border:1px solid #948871!important;border-radius:9px;font-size:16px}
-      html main #binding-checked{width:22px;height:22px;vertical-align:middle;accent-color:#ebca8c}
+      html main :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid #f0b594!important;outline-offset:-3px}
+      html main :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;min-height:46px;min-width:0;max-width:100%;padding:9px;border:1px solid #7d6a60!important;border-radius:9px;font-size:16px}
+      html main #binding-checked{width:22px;height:22px;vertical-align:middle;accent-color:#d98a5b}
       html main label:has(#binding-checked){display:block;padding:12px 0}
-      html main :is(.suggestion,.suggestion small,.suggestion span,.suggestion strong){overflow-wrap:anywhere;color:#fff1d5!important}
-      html main .suggestion span:last-child{color:#ffe1a6!important;text-decoration:underline}
+      html main :is(.suggestion,.suggestion small,.suggestion span,.suggestion strong){overflow-wrap:anywhere;color:#f7ebe3!important}
+      html main .suggestion span:last-child{color:#f6cdb3!important;text-decoration:underline}
     }
     @media all {
       html main :is(.q-row>*,.detail-actions>*,.detail-head>*,.detail-grid>*,.review-layout>*,#triage>*,.suggestion-list>* ){min-width:0}
@@ -111,7 +113,7 @@ const PAGE = `<!doctype html>
       html main .detail-head{flex-wrap:wrap}
       html main #triage button{min-height:46px}
       html main .held-nav a{flex:auto}
-      html main #upload-file::file-selector-button{background:#ebca8c;color:#1b160e;border:0;border-radius:6px;min-height:44px;padding:8px 12px}
+      html main #upload-file::file-selector-button{background:#d98a5b;color:#1b160e;border:0;border-radius:6px;min-height:44px;padding:8px 12px}
       html main .controls>*{grid-column:1;min-width:0;width:100%;max-width:100%}
       html main #proof-detail :is(button,select,textarea,input:not([type=checkbox]),#continue-review,#back-queue){width:100%;margin-block:5px}
       html main .detail-actions>*{flex-basis:100%!important}
@@ -130,26 +132,27 @@ const PAGE = `<!doctype html>
     #slip-totals{padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));gap:8px}
     #slip-totals button{display:grid;gap:4px;text-align:left;min-width:0;overflow-wrap:anywhere}
     #slip-totals small{font-size:13px}
+    html main #proof-detail section.detail-cell:not(:has(>:not([hidden],:empty))){display:none}
     .slip-type{padding:16px}.slip-type h3{margin:0 0 10px}.slip-type p{margin:10px 0 0}
     .slip-type-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-    .slip-type-choices button{min-height:48px}.slip-type-choices button[aria-pressed=true]{outline:3px solid #ffe0a5;outline-offset:-4px}
+    .slip-type-choices button{min-height:48px}.slip-type-choices button[aria-pressed=true]{outline:3px solid #f6cdb3;outline-offset:-4px}
     #slip-totals button[data-key=unresolved],#slip-totals p{grid-column:1/-1}
     #slip-totals p{margin:0;font-size:13px}
     @layer adminNight{
       #slip-totals button[data-key=unresolved]{background:#492328!important;color:#ffd2cc!important;border-color:#eb958b!important}
-      #slip-totals button[aria-pressed=true]{outline:3px solid #ffe0a5!important;outline-offset:-4px}
+      #slip-totals button[aria-pressed=true]{outline:3px solid #f6cdb3!important;outline-offset:-4px}
       #slip-totals button small{color:inherit!important}
     }
   @layer adminNight{html main #proof-detail .detail-head{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:8px!important}html main #proof-detail .detail-head>div{min-width:0}html main #proof-detail details summary{line-height:1.5!important}html main #proof-detail #back-queue{width:auto!important;align-self:start;font-size:14px!important}html main #detail-title{font-size:clamp(20px,5vw,26px)!important;overflow-wrap:anywhere}html main #detail-note{line-height:1.6!important}html main #proof-detail summary{cursor:pointer}html main #proof-detail .review-layout{align-items:start!important}html main #proof-detail .evidence{min-height:0!important}html main #proof-detail [hidden]{display:none!important}}
-      html main #owner-approve{min-height:48px;width:100%;background:#e6c47e;color:#20190e;font-weight:700}
+      html main #owner-approve{min-height:48px;width:100%;background:#d98a5b;color:#20190e;font-weight:700}
     html main #owner-approve[hidden]{display:none}
     #owner-note{overflow-wrap:anywhere}
     #owner-dialog{width:min(396px,calc(100% - 32px));max-height:90dvh;overflow:auto;padding:20px;border:1px solid #55514b;border-radius:14px;background:#1c1c1f;color:#faf6ef;overflow-wrap:anywhere}
     #owner-dialog::backdrop{background:rgba(0,0,0,.65)}
     #owner-dialog:not([open]){display:none}
     #owner-dialog h2{margin:4px 0;font-size:21px}
-    #owner-dialog button{width:100%;min-height:46px;margin-top:9px;border-radius:10px;padding:10px 12px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #ab956b;background:#2b2823;color:#ffe4ac}
-    #owner-dialog #owner-confirm{background:#ebca8c;color:#1b160e}
+    #owner-dialog button{width:100%;min-height:46px;margin-top:9px;border-radius:10px;padding:10px 12px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #7d5a48;background:#262324;color:#f6cdb3}
+    #owner-dialog #owner-confirm{background:#d98a5b;color:#1b160e}
     #owner-dialog button:disabled{opacity:.6;cursor:wait}
     .owner-total{font-size:27px;font-weight:750;font-variant-numeric:tabular-nums}
     .owner-table{margin:12px 0;display:grid;gap:0}.owner-table div{padding:7px 0;border-top:1px solid #55514b;display:flex;justify-content:space-between;gap:12px}
@@ -395,7 +398,7 @@ const PAGE = `<!doctype html>
   function customerDisplay(r){
     if(r.customer_display_state==='conflict')return 'ข้อมูลลูกค้าขัดกัน';
     if(r.customer_display_state==='unavailable')return 'อ่านข้อมูลลูกค้าไม่ได้';
-    if(r.customer_display_state==='missing')return r.membership_bill?'ยังไม่พบสมาชิก · '+(r.claimed_customer||'ลูกค้าไม่ได้กรอกชื่อ'):'ยังไม่ผูกลูกค้า';
+    if(r.customer_display_state==='missing')return r.membership_bill?(r.membership_bill==='signup'?'ลูกค้าใหม่ · ':'ยังไม่พบสมาชิก · ')+(r.claimed_customer||'ลูกค้าไม่ได้กรอกชื่อ'):'ยังไม่ผูกลูกค้า';
     if(r.customer_display_state==='matched')return r.verified_customer_display||'ผูกลูกค้าแล้ว · ยังไม่มีชื่อ';
     return pick(r,['client_display','per_rename','remembered_name','client_name','customer_name'])||'ยังไม่ผูกลูกค้า';
   }
@@ -436,7 +439,7 @@ const PAGE = `<!doctype html>
     document.getElementById('detail-title').textContent=customerDisplay(r)+' · '+money(r.evidence_amount_thb).replace(' บาท',' บาท');
     document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint,r.matched_by_email?'จับคู่จากอีเมลที่ลูกค้ากรอก':''].filter(Boolean).join(' · ');
     document.getElementById('extract-slip').hidden=r.has_private_image===false;
-    const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
+    const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');if(r.membership_bill==='signup'&&r.customer_display_state==='missing'&&r.payment_ref)continueUrl.search='?payment_ref='+encodeURIComponent(r.payment_ref);document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
     if(label==='ยอดที่คาด'&&!Number(value))continue;if(label==='สถานะ'&&value==='pending')value='รอตรวจ';if(label==='ช่องทางรับ')value=channel(r);
     if(label==='ประเภทเงิน')value=r.slip_category&&categoryOf(r)!=='other'?labels[categoryOf(r)]:stageLabel(value);
     if(label==='สถานะสมาชิก'&&!r.customer_display_state)continue;

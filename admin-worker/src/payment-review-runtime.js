@@ -13,7 +13,7 @@ import { correctPaymentEvidence } from "./payment-evidence-correction.js";
 import { extractSlip } from "./historical-slip-backfill-runtime.js";
 import { inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
 import { publicRenewalPackage } from "../../shared/public-renewal.mjs";
-import { webMembershipEmail, webMembershipOrder } from "../../shared/web-membership-order.mjs";
+import { webMembershipEmail, webMembershipOrder, webMembershipPaidDay } from "../../shared/web-membership-order.mjs";
 import { liffPaidPackage } from "../../shared/liff-signup-package.mjs";
 import {
   hasOperatorPaymentContext,
@@ -586,12 +586,15 @@ async function commitReview(request, env, actor) {
       expected: { payment_ref: "", amount_thb: approval.amount_thb, paid_at: slipTransferAt(proof.fields, parseNote(proof.fields?.note)) },
     }, approval.payment_ref);
   }
+  // payments-worker re-reads the slip and needs its transfer date before it records money.
+  if (approval.web_paid_day) await patchProofPaidDay(env, proof.id, approval.web_paid_day);
   // The reviewer saw the "may be an earlier member" stop and chose to continue.
-  const knownCustomerChecked = body.known_customer_checked === true && approval.context_source === "liff_line_member_binding";
+  const knownCustomerChecked = body.known_customer_checked === true && ["liff_line_member_binding", "web_signup_new_member"].includes(approval.context_source);
   // Same for the "transferred after this price ended" stop.
   const endedPriceChecked = body.ended_price_checked === true && approval.payment_stage === "membership";
   const paymentsResponse = await sendReviewedProofToPayments(env, {
     ...approval,
+    web_paid_day: undefined,
     ...(knownCustomerChecked ? { known_customer_checked: true } : {}),
     ...(endedPriceChecked ? { ended_price_checked: true } : {}),
     proof_id: proofId,
@@ -750,6 +753,8 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   }
   let memberEmail = normalizeEmail(paymentFields.member_email || paymentFields["Member Email"] || fields.member_email || item.member_email);
   const packageCode = canonicalPackageCode(paymentFields.package_code || paymentFields["Package Code"] || fields.package_code);
+  const webPaidDay = paymentStage === "membership" && paymentRecord && webMembershipOrder(sessionId) && !Number.isFinite(Date.parse(fields.paid_at || "")) && !manualPaidAt
+    ? webMembershipPaidDay(paymentRecord.fields?.["Created At"] || paymentRecord.createdTime, fields.created_at || proof.createdTime) : "";
   let redCardMember = null;
   let lineBinding = null;
   const originalPayment = paymentRecord?.fields || {};
@@ -772,7 +777,11 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     const found = typed ? await airtableList(env, membersTable(env), {
       filterByFormula: `LOWER({Contact Email})='${formulaValue(typed)}'`, maxRecords: 2,
     }) : [];
-    if (found.length !== 1) throw httpError(409, found.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
+    // Nobody yet: payments-worker creates the member of a signup bill, or stops for a known customer.
+    // A member it made on an earlier, unfinished approval of the bill goes the same way.
+    if (typed && webMembershipOrder(sessionId).audience === "signup"
+      && (!found.length || (found.length === 1 && String(found[0].fields?.member_id || "").startsWith("mmd_web_")))) contextSource = "web_signup_new_member";
+    else if (found.length !== 1) throw httpError(409, found.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
     memberEmail = typed;
   }
   if (paymentStage === "membership" && !memberEmail && paymentRecord) {
@@ -863,7 +872,16 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     renewal_session_id: renewalSessionId || null,
     operator_context: operatorContextAudit,
     deposit_review: depositReview,
+    ...(webPaidDay ? { web_paid_day: webPaidDay } : {}),
   };
+}
+
+async function patchProofPaidDay(env, recordId, day) {
+  const response = await airtableFetch(env, new Request(`${airtableUrl(env, paymentProofTable(env))}/${encodeURIComponent(recordId)}`, {
+    method: "PATCH", headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: { paid_at: day }, typecast: false }),
+  }));
+  if (!response.ok) throw httpError(503, "payment_proof_datetime_write_unconfirmed");
 }
 
 async function buildLinkedRenewalRecoveryContext(env, proof, item, actor, { paymentRef, amountThb }) {
