@@ -68,7 +68,7 @@ test("Official Verify asks for a summary confirmation and shows a read-back rece
   assert.match(source, /function showReceipt/);
   assert.match(source, /psi-receipt/);
   assert.match(source, /ระบบยังไม่ยืนยันว่าให้สิทธิ์แล้ว/);
-  assert.match(source, /URLSearchParams\(window\.location\.search\)\.get\('proof_id'\)/);
+  assert.match(source, /params\.getAll\('proof_id'\)/);
   // The browser must still only call the canonical review contract.
   assert.match(source, /Idempotency-Key/);
   assert.doesNotMatch(source, /membership_write_through\s*=\s*\{/);
@@ -76,7 +76,9 @@ test("Official Verify asks for a summary confirmation and shows a read-back rece
 
 test("proof_id deep link never falls back to another slip", () => {
   assert.match(source, /missingProof = wanted/);
-  assert.match(source, /if \(!selected && !wanted && items\[0\]\)/);
+  assert.match(source, /if \(!selected && !hasDeepLink && items\[0\]\)/);
+  assert.match(source, /requested\.length === 1/);
+  assert.match(source, /missingProof = wanted \|\| 'ambiguous'/);
   assert.match(source, /ไม่พบสลิปที่ระบุ/);
   assert.match(source, /missingProof = '';/);
 });
