@@ -40,7 +40,10 @@ async function fixture() {
       }
       const clauses = [...formula.matchAll(/\{([^}]+)\}='([^']*)'/g)];
       assert.ok(clauses.length, "expected exact filter");
-      return Response.json({ records: rows.filter((r) => clauses.every(([, field, value]) => r.fields[field] === value)) });
+      // Like Airtable: one answer uses field names or field ids, never both.
+      const byId = url.searchParams.get("returnFieldsByFieldId") === "true";
+      return Response.json({ records: rows.filter((r) => clauses.every(([, field, value]) => r.fields[field] === value))
+        .map(r => ({ ...r, fields: Object.fromEntries(Object.entries(r.fields).filter(([name]) => /^fld[A-Za-z0-9]{14}$/.test(name) === byId)) })) });
     }
     if (["Payments", "Sessions"].includes(table)) calls.financialWrites.push({ table, method: request.method });
     const body = await request.json();

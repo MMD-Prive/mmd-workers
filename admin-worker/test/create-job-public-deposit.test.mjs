@@ -43,3 +43,20 @@ test('Public minimums follow visibility and block 3999 in the pricing step',asyn
   h.d.querySelector('[name="visibility"][value="private"]').click();
   assert.equal(option(120).disabled,false);
 });
+
+test('Public switches from a typed deposit to 50% and back to 20% at the minimum price',async t=>{
+  const h=await page();t.after(()=>h.dom.window.close());
+  h.fill('amount','4000');
+  h.fill('curatedBalanceDue','before_start');
+  h.fill('curatedDeposit','1234');
+  for(const [percent,amount] of [[50,'2,000'],[20,'800']]){
+    h.choose(percent);
+    assert.equal(h.$('curatedDeposit').value,'');
+    const selected=h.d.querySelectorAll('[data-public-deposit][aria-checked="true"]');
+    assert.equal(selected.length,1);
+    assert.equal(selected[0].getAttribute('data-public-deposit'),String(percent));
+    assert.ok(h.$('publicDepositPreview').textContent.includes(amount));
+    assert.equal(h.$('curatedBalanceDue').value,'before_start');
+    assert.equal(h.$('next5').disabled,false);
+  }
+});

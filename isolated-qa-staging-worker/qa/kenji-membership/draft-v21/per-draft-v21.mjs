@@ -1,0 +1,392 @@
+// Snapshot of kenji_kb_v21_sales_conversation_playbook_th (Draft v1). No live retrieval.
+const copy = {
+  "services": "ทาง MMD มีหนุ่ม ๆ ที่เราคัดมาให้เลือกไปเดินควง ไปทานข้าว หรือไปเที่ยวเป็นเพื่อนครับ 😊 สมัครสมาชิก 690 บาท ดูโปรไฟล์และส่งคำขอนัดได้ตลอด 1 ปีครับ ค่าบริการของน้องคิดแยกตามงานนะครับ",
+  "signup": "สมัครผ่าน LINE แล้วเลือก Public → https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22",
+  "event": "เป็นงานแบบไหนครับ เดี๋ยวเปอร์ช่วยดูว่าน้องคนไหนรับงานนี้ได้บ้าง 😊",
+  "sample": "ได้คร้าบบ ลองดูน้อง ๆ ก่อนได้เลยครับ ถูกใจคนไหนส่งมาให้เปอร์ดูได้เลย 😊",
+  "profiles": "ดูตัวอย่างที่ /profiles → https://www.mmdbkk.com/profiles",
+  "join": "เริ่มที่ Member ได้เลยครับ 😊 690 บาทเป็นค่าสมาชิก 1 ปี เลือกน้องแล้วส่งคำขอนัดได้เลยครับ ค่าบริการของน้องคิดแยกตามงาน เดี๋ยวเปอร์ช่วยเช็กให้ครับ",
+  "cost": "ปีละ 690 บาท เฉลี่ยประมาณเดือนละ 58 บาทครับ ชำระค่าสมาชิกครั้งเดียวทั้งปี ส่วนค่าบริการของน้องคิดแยกครับ",
+  "why": "ทาง MMD ขอเก็บรูปกับรายละเอียดบางส่วนไว้ให้สมาชิกครับ เพื่อดูแลความเป็นส่วนตัวของน้อง ๆ 😊",
+  "fee": "690 บาทเป็นค่าสมาชิก 1 ปีครับ ค่าบริการของน้องแยกตามงาน เปอร์จะช่วยเช็กราคาให้ก่อนตัดสินใจจองครับ",
+  "worry": "ลองดูก่อนได้เลยครับ คุณชอบน้องแนวไหนครับ เผื่อเปอร์ช่วยเลือกให้ 😊",
+  "start": "พอระบบยืนยันสมาชิกเรียบร้อยก็ใช้สิทธิ์ตามแพ็กเกจได้ครับ ส่วนคิวน้องต้องเช็กอีกทีนะครับ",
+  "price": "คุณหมายถึงค่าสมาชิกหรือค่าบริการของน้องครับ เปอร์จะได้ช่วยดูให้ตรงจุด",
+  "stop": "ได้เลยคร้าบบ 😊 ถ้าถูกใจคนไหนค่อยทักเปอร์มาได้เลยนะครับ",
+  "style": "อยากได้น้องคุยเก่ง หรือชอบแบบนิ่ง ๆ หน่อยครับ",
+  "who": "มีน้องคนไหนในใจอยู่แล้วมั้ยครับ",
+  "day": "มีวันในใจไว้แล้วหรือยังครับ",
+  "more": "คุณอยากดูน้องกลุ่มไหนเพิ่มครับ เดี๋ยวเปอร์ช่วยเทียบให้ว่าควรเลือกแบบไหน",
+  "private": "รายละเอียดกลุ่มนี้เปอร์ขอเก็บเป็นส่วนตัวนะครับ ถ้าสนใจ เปอร์ช่วยอธิบายเรื่อง Black Card ให้ได้ครับ",
+  "choose": "ถ้าเลือกไม่ถูก ส่งคนที่ชอบมาให้เปอร์ช่วยดูได้คร้าบบ",
+  "cta": "กดตรงนี้ได้เลยครับ พอยืนยันสมาชิกแล้วเราค่อยกลับมาดูน้องที่คุณสนใจกัน 😊",
+  "time": "สะดวกช่วงไหนครับ เดี๋ยวเปอร์ช่วยเช็กคิวให้",
+  "dinner": "น้องในการ์ดนี้นะครับ 😊 สมาชิก 690 บาทต่อปีส่งคำขอนัดได้ครับ ค่าบริการของน้องแยกตามงานนะครับ",
+  "confirm": "ใช่ครับ 690 บาทเป็นค่าสมาชิก 1 ปีครับ",
+  "resume": "เรียบร้อยคร้าบบ 😊 ที่คุยกันไว้ว่าจะชวนน้องไปทานข้าววันเสาร์ คุณสะดวกกี่โมงครับ",
+  "pending": "รายการยังรอตรวจอยู่ครับ ไม่ต้องชำระซ้ำนะครับ",
+  "card": "ขอการ์ดน้องที่สนใจอีกครั้งได้มั้ยครับ เปอร์จะได้เช็กให้ตรงคน"
+};
+
+export function answer(c, state, raw, mode) {
+  const m = raw.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?!？!~]+$/g,'').trim();
+  const svip = mode === 'svip', member = mode === 'member' || svip;
+  if (mode === 'owner' || /^(check points|checkpts|เช็กสิทธิ์|เช็คสิทธิ์)$/.test(m)) return '';
+  if (m === 'my status') return 'QA · ไม่มีข้อมูลบัญชีจริงในห้องทดลองนี้';
+  const compact = m.replace(/\s/g,'');
+  const dropPerson = /(?:ไม่เอา|ไม่ชอบ|ไม่สนใจ|ไม่ใช่|เปลี่ยนจาก)(?:คนนี้|คนเดิม|น้อง)/.test(compact);
+  const termsQuestion = /ไม่(?:ต้อง)?สมัคร.*(?:ใช่ไหม|ได้ไหม|ได้มั้ย|ได้มั๊ย|ได้ปะ|ได้รึเปล่า|ได้หรือเปล่า)/.test(compact);
+  const decline = /ขอคิด|คิดดูก่อน|ไว้ก่อน|ไว้วันหลัง|ขอผ่าน|ขอเวลาตัดสินใจ|ขอตัดสินใจ|ดูเฉย|แค่ดู|หยุดขาย|หยุดส่ง|อย่าขาย|อย่าส่ง|ไม่ต้องเสนอ|ยังไม่พร้อม|ไม่พร้อม|ไม่ต้องส่ง|ห้ามส่ง|ไม่ขอรับ|ไม่ต้องการ|ไม่(?:อยาก|ขอ|สะดวก|คิดจะ|สนใจ|พร้อมจะ|ต้อง|ได้)?(?:สมัคร|จ่าย|ซื้อ|ต่ออายุ|เป็นสมาชิก|รับลิงก์)|ยังไม่สมัคร|สมัครทีหลัง/.test(compact)
+    || (!dropPerson && /ไม่สนใจ|ไม่เอา|ไม่สะดวก|ไม่ตอนนี้/.test(compact));
+  const samples = /ตัวอย่าง|มีรูป|ขอดูรูป|ขอดูก่อน|อยากดูก่อน|ดูโปรไฟล์|ดูหนุ่ม|ดูน้อง|^ขอดู(ครับ)?$/.test(m);
+  const browsing = /(?:แค่|แวะ|ขอ)(?:สอบ)?ถาม(?:เฉย|ก่อน|ไว้|ดู|ราคา)|(?:สอบ)?ถามเฉย|ขอแค่ข้อมูล|ขอดูก่อน|อยากดูก่อน|ดูก่อนนะ|ไม่(?:ได้จะ|อยาก|พร้อม|สะดวก|ขอ|ต้อง|ต้องการ)?(?:นัด|จอง|เช็กคิว|เช็คคิว)|ยังไม่เอาคิว/.test(compact);
+  const closing = /(?:เดี๋ยว|ไว้|แล้ว|ขอ)(?:ผม|เรา|จะ|ผมจะ|ค่อย|ผมค่อย)?(?:ทัก|ติดต่อ|คุยกัน|คุยใหม่)(?:ไป|มา|กลับ|เอง|ใหม่|อีกที|ทีหลัง|นะ|ครับ|ค่ะ|คับ|$)/.test(compact)
+    && !/ทัก.*(?:ได้ไหม|ได้มั้ย|ยังไง|ที่ไหน|เมื่อไหร่)/.test(compact);
+  const noLink = /ไม่ต้องส่ง|อย่าส่ง|ห้ามส่ง|หยุดส่ง|ไม่(?:ขอ|เอา|รับ)ลิง/.test(compact);
+  const services = /บริการอะไร|มีบริการ|มีเซอร์วิส/.test(m);
+  const included = /690.*รวม|รวม.*(?:ค่าตัว|ค่าบริการ)|ค่าตัว.*รวม/.test(m);
+  const dues = included || /ค่าสมาชิก|ค่าสมัคร|สมัคร(?:สมาชิก)?.{0,5}(?:เท่าไหร่|เท่าไร|กี่บาท)/.test(compact);
+  const availability = /ว่าง(?:ไหม|มั้ย|มั๊ย|หรือเปล่า|รึเปล่า|หรือยัง)|มีคิวว่าง|คิวว่าง/.test(compact);
+  const paused = decline || browsing || closing || noLink;
+  const person = state.name ? ' คุณ' + state.name : '';
+  const ok = svip ? 'ได้คร้าบบบ' + person + ' 😊 ' : 'ได้เลยครับ ' + (person ? person.trim() + ' ' : '');
+  const feeQuestion = /ค่าตัว|ค่าบริการ|เรท|เรต|ราคาน้อง|กี่บาท|คนนี้เท่าไหร่|น้อง.*เท่าไหร่|ราคาเท่าไหร่|ถามราคา/.test(m) && !/สมาชิก/.test(m);
+  if (paused) { state.stop = true; state.bookingRequested = false; }
+  if (termsQuestion && !samples && !/สลิป|โอนแล้ว|จ่ายแล้ว|ชำระแล้ว|คืนเงิน|private|ดารา|นักแสดง/.test(m))
+    return 'ดูตัวอย่างได้เลยครับ ส่วนรายละเอียดเพิ่มเติมกับการส่งคำขอนัดต้องยืนยันสมาชิกก่อนนะครับ';
+  if (/private|ดารา|นักแสดง|black\s*card|คนดัง|ชื่อเสียง/.test(m)) return c.private;
+  if (/สลิป|โอนแล้ว|จ่ายแล้ว|ชำระแล้ว|คืนเงิน/.test(m))
+    return mode === 'pending' ? c.pending : 'เปอร์ขอเช็กยอดก่อนนะครับ ยังไม่ต้องจ่ายซ้ำครับ';
+  if (/รูปน้อง|รูปของ|รูปส่วนตัว|เบอร์|ไลน์ส่วนตัว|ขอ.*ไอจี/.test(m)) return 'ขอเช็กสิทธิ์ก่อนเปิดรายละเอียดรายคนนะครับ';
+  const sampleReply = samples && !noLink ? (state.stop ? 'ดูตัวอย่างได้เลยครับ 😊' : c.sample) + '\n' + c.profiles : '';
+  const sampleOnly = sampleReply && !dues && !availability && !services && !feeQuestion && !/งบ|ไม่เกิน/.test(m);
+  if (sampleOnly && !closing && !/เพิ่มเป็น|ลดเหลือ|ขอเป็น|เปลี่ยนเป็น|ปรับเป็น/.test(m)) { state.closed=false; return sampleReply; }
+  if (mode === 'pending') return c.pending;
+  if (mode === 'unknown') return 'ตอนนี้ยังยืนยันบัญชีไม่ได้ครับ เปอร์ขอให้ข้อมูลทั่วไปก่อนนะครับ';
+
+  const farewell = compact.replace(/[😊🙏👍!.,]+/gu,'').replace(/ครับ+|คร้าบ+|ค่ะ|คับ|ค้าบ+|มาก|นะ|ๆ|ผม/g,'');
+  if (/^(?:โอเค|เค|รับทราบ|พอแล้ว|พอแค่นี้ก่อน|แค่นี้ก่อน|ขอบคุณ){1,4}$/.test(farewell)) {
+    if (state.closed) return '';
+    state.closed=true;
+    return /ขอบคุณ/.test(m) ? (svip ? 'ยินดีคร้าบบบ'+person+' 😊' : 'ยินดีคร้าบบ 😊') : 'ได้ครับ 😊';
+  }
+  if (/^(ครับ|ค่ะ|คับ|ครับผม|โอเคครับผม|😊|👍|🙏|ค้าบ+|คร้าบ+)$/.test(m)) return '';
+  const wasClosed = state.closed;
+  state.closed=closing;
+  const factOnly = state.stop;
+  const duesReply = 'ค่าสมาชิก 690 บาทต่อ 1 ปีครับ ค่าบริการของน้องคิดแยกนะครับ';
+  if (closing && !dues && !availability && !feeQuestion && !sampleReply && !/งบ|เพิ่มเป็น|ลดเหลือ|เปลี่ยนเป็น/.test(m))
+    return wasClosed ? '' : svip ? 'ได้คร้าบบบ 😊' : 'ได้เลยครับ 😊';
+  if (noLink && !dues && !availability && !feeQuestion) return ok.trim();
+  // One simulated person per tab. Never use a chat claim as membership authority.
+  if (/สมัครไม่ได้|สมัครไม่ผ่าน|สมัครไม่สำเร็จ|สมัครติด|สมัครไม่เป็น/.test(m))
+    return 'ติดตรงขั้นตอนไหนครับ เดี๋ยวเปอร์ช่วยดูให้';
+  const once = (key, question, follow) => {
+    if (state.asked === key) return follow;
+    state.asked = key;
+    return question;
+  };
+  const name = raw.trim().match(/^(?:ผมชื่อ|ชื่อเล่น|เรียกผมว่า|ชื่อ)\s*([ก-๙a-zA-Z]{1,16}?)(?:ครับ|คับ|ค่ะ|นะครับ)?$/);
+  if (name && !/อะไร|น้อง|ไหน|ใคร/.test(name[1])) state.name = name[1];
+  const hello = svip ? 'ดีคร้าบบบบบ' : member ? 'สวัสดีคร้าบบ' : 'สวัสดีครับ';
+  const greeting = hello + (state.name ? ' คุณ' + state.name : '') + ' 😊 ';
+  if (/^(?:สวัสดี|หวัดดี|ดี|ทัก|hello|hi)(?:ค่ะ|ค่า|ค้าบ+|คร[ั้]?[บา]+|คับ|จ้า|ฮะ|งับ|ครับผม|ครับ)?[ 😊]*$/.test(m) || (name && state.name === name[1])) {
+    if (state.stop || wasClosed) return greeting.trim();
+    if (state.model) return greeting + 'ยังสนใจ' + state.model + 'อยู่มั้ยครับ';
+    if (state.style) return greeting + 'วันนี้ยังอยากดูน้องแนว' + state.style + 'อยู่มั้ยครับ';
+    return greeting + (svip ? 'สนใจน้องคนไหนครับวันนี้' : member ? 'วันนี้ให้เปอร์ช่วยดูคิวน้องคนไหนครับ' : 'วันนี้ให้เปอร์ช่วยแนะนำอะไรดีครับ');
+  }
+  if (/วันเดิมผ่าน|เลยวัน/.test(m)) { delete state.day; delete state.time; return c.day; }
+  const change = dropPerson || /เปลี่ยนคน|คนอื่น|ไม่เอาคนเดิม|^เปลี่ยนใจ(ครับ|ค่ะ)?$/.test(m);
+  if (change) { delete state.model; delete state.style; delete state.asked; delete state.summary; }
+  if (dropPerson) return 'ได้ครับ งั้นข้ามคนนี้ไปก่อนนะครับ';
+  if ((m.match(/น้อง/g) || []).length > 1 || /น้อง.+(?:หรือ|กับ).+/.test(m)) {
+    delete state.model;
+    state.asked = 'who';
+    return 'หมายถึงน้องคนไหนครับ ขอชื่อเดียวก่อนนะครับ';
+  }
+  const day = m.match(/คืนนี้|วันนี้|พรุ่งนี้|มะรืน|(?:วัน)?(?:เสาร์|อาทิตย์|จันทร์|อังคาร|พุธ|พฤหัส(?:บดี)?|ศุกร์)(?:นี้)?/)?.[0];
+  const time = m.match(/(?:[01]?\d|2[0-3])[:.][0-5]\d|(?:หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|\d{1,2})\s*(?:ทุ่ม|โมง)(?:ครึ่ง)?|ทุ่มครึ่ง|หัวค่ำ|เที่ยงคืน/)?.[0];
+  const style = m.match(/คุยเก่ง|พูดเก่ง|ขี้เล่น|อบอุ่น|สายฝอ|นิ่ง ๆ|นิ่งๆ|เงียบ ๆ|เงียบๆ|หุ่นหมี|หุ่นดี|สปอร์ต|สุภาพ|ตัวสูง|สูง ๆ|สูงๆ/)?.[0];
+  // Accept a replacement amount only in budget context. Never turn a time,
+  // a range, a hypothetical or a negated change into a new ceiling.
+  const direct = /(?:งบ(?:ประมาณ)?|ไม่เกิน)\s*(?:ไว้|เป็น|สัก)?\s*(\d{1,3}(?:,\d{3})+|\d{2,7})(?=\s*(?:บาท|฿|ครับ|คับ|ค่ะ|นะ|เปลี่ยนเป็น|เพิ่มเป็น|ลดเหลือ|$))/;
+  const revision = /(?:เพิ่มเป็น|ขยับเป็น|ปรับเป็น|ขอเป็น|เปลี่ยนเป็น|ลดเหลือ|ลดเป็น|เอาเป็น)\s*(\d{1,3}(?:,\d{3})+|\d{2,7})(?=\s*(?:บาท|฿|ได้ครับ|ได้ค่ะ|ครับ|คับ|ค่ะ|นะ|$))/g;
+  // Normalize only bounded Thai amounts inside budget clauses.
+  const digits = {หนึ่ง:1,สอง:2,สาม:3,สี่:4,ห้า:5,หก:6,เจ็ด:7,แปด:8,เก้า:9};
+  const spoken = raw.replace(/(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)(หมื่น|พัน|ร้อย)(?:(ครึ่ง)|(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)(พัน|ร้อย)?)?/g,
+    (word, n, unit, half, rest, suffix) => {
+      const scale = {หมื่น:10000,พัน:1000,ร้อย:100}[unit];
+      if (suffix && suffix !== ({หมื่น:'พัน',พัน:'ร้อย'})[unit]) return word;
+      return String(digits[n]*scale + (half ? 5 : digits[rest] || 0)*scale/10);
+    });
+  const budgetClause = spoken.trim().replace(/ครับ|ค่ะ|คับ/g, word => word + '\n').split(/[;\n]|\s+แล้ว(?=มี|ขอ|ราคา|ค่า|ตัวอย่าง)|\s+(?=มีตัวอย่าง|ขอดู|ค่าสมาชิก|690.*รวม)/).filter(part =>
+    /งบ|ไม่เกิน|เพิ่มเป็น|ขยับเป็น|ปรับเป็น|ขอเป็น|เปลี่ยนเป็น|ลดเหลือ|ลดเป็น|เอาเป็น/.test(part)).at(-1) || raw;
+  const initial = [...budgetClause.matchAll(new RegExp(direct,'g'))].at(-1)?.[1];
+  const uncertain = /ไม่ขอเป็น|ไม่ใช่|ถ้า|สมมติ|ไหม|มั้ย|หรือ|ไม่(?:ต้อง|ขอ|อยาก)?(?:เพิ่ม|เปลี่ยน|ลด|ปรับ|ขยับ)|[?？]|\d\s*(?:-|ถึง|–)\s*\d/.test(budgetClause);
+  const revised = (state.budget || initial || direct.test(m)) && !uncertain && !/เวลา|ค่าสมาชิก|ค่าตัว|ค่าบริการ/.test(budgetClause)
+    ? [...budgetClause.matchAll(revision)].at(-1)?.[1] : undefined;
+  const amount = revised || (uncertain || (!/งบ/.test(budgetClause) && /ค่าตัว|ค่าสมาชิก|ค่าบริการ|เวลา/.test(budgetClause)) ? undefined : initial);
+  const budget = amount && Number(amount.replaceAll(',','')).toLocaleString('en-US');
+  const cap = !revised && /ไม่เกิน/.test(budgetClause.split('งบ').at(-1));
+  const sameBudget = budget && budget === state.budget && state.cap === cap;
+  const model = raw.trim().match(/น้อง\s*([A-Za-z]{2,16}|[ก-๙]{1,14}?)(?=ว่าง|ล่ะ|นะครับ|แทน|คืนนี้|วันนี้|พรุ่งนี้|วันเสาร์|ครับ|คับ|ไปทานข้าว|ไปเที่ยว|ไปดูหนัง|\s|$)/)?.[1];
+  if (model && !style && !/^(นี้|นั้น|เดิม|กี่|สนใจ|ล่ะ|แทน|ที่|คน|ว่าง|ชื่อ|คิว|มี|ราคา|ไหม|มั้ย|ยัง|เท่า|ครับ|คับ|แนว|แบบ|ไป|มา|หน่อย|หนุ่ม|คุย|ผู้|รับ|เป็น|ได้|ด้วย|ให้|เขา|เค้า)/.test(model))
+    state.model='น้อง'+model;
+  const reference = /คนนี้|คนเดิม|คนนั้น|การ์ดนี้|น้องเขา|น้องเค้า/.test(m);
+  if (reference && !state.model && !paused)
+    return once('who','ขอชื่อน้องที่หมายถึงหน่อยครับ เปอร์จะได้ดูให้ตรงคน 😊','ส่งชื่อหรือการ์ดมาได้เลยครับ');
+  if (state.model && state.asked === 'who') delete state.asked;
+  if (day && day !== state.day) {state.day=day; delete state.time;}
+  if (time) state.time=time;
+  if (style) state.style=style;
+  if (budget) { state.budget=budget; state.cap=cap; }
+  const activity = /ทานข้าว|กินข้าว|ดินเนอร์/.test(m) ? 'ทานข้าว' :
+    m.match(/เดินเล่น|ดูหนัง|เดินควง|เที่ยว|ช้อปปิ้ง/)?.[0];
+  if (activity) state.activity=activity;
+  const who = state.model || 'น้อง';
+  const when = [state.day,state.time].filter(Boolean).join(' ');
+  const booking = () => {
+    const summary = [who,when,state.activity].join('|');
+    if (state.model && state.summary === summary)
+      return 'คิวของ' + who + (state.time || !state.day ? '' : ' ' + state.day) + ' ยังต้องเช็กก่อนนะครับ';
+    if (state.model) state.summary = summary;
+    if (!state.model) return once('who',(svip ? 'ได้คร้าบบ' + person + ' 😊 ' : '') +
+      'สนใจน้องคนไหนครับ เดี๋ยวเปอร์ช่วยเช็กคิว' + when + 'ให้', time ? 'ได้ครับ จดเวลาไว้แล้ว 😊' : 'ส่งชื่อน้องมาได้เลยครับ 😊');
+    if (!state.day) return once('day','อยากนัด' + who + 'วันไหนครับ','ได้ครับ เปลี่ยนเป็น' + who + 'นะครับ 😊');
+    if (!state.time) return once('time',(svip ? 'ได้คร้าบบ 😊 ' : '') + who + (state.activity ? ' ไป' + state.activity : ' ') + state.day + ' สะดวกกี่โมงครับ', 'ได้ครับ เปลี่ยนเป็น' + who + (state.activity ? ' ไป' + state.activity : ' ') + state.day + 'นะครับ');
+    delete state.asked;
+    return who + ' ' + when + ' นะครับ 😊 เปอร์ขอเช็กคิวก่อน ยังไม่ได้ยืนยันนัดนะครับ';
+  };
+  // Answer the requested facts even when the customer declines a link or booking.
+  const askRate = feeQuestion && !dues;
+  if ((dues && (factOnly || availability || services || budget)) || (availability && (factOnly || askRate || services)) || sampleReply || (services && askRate)) {
+    const facts = [];
+    if (services) facts.push('มีน้อง ๆ ไปทานข้าว เดินควง หรือไปเที่ยวเป็นเพื่อนครับ 😊');
+    if (budget && !sameBudget) facts.push('งบ' + (cap ? 'ไม่เกิน ' : ' ') + budget + ' บาทนะครับ');
+    if (dues) facts.push(included ? '690 บาทเป็นค่าสมาชิก 1 ปีครับ ค่าตัวน้องคิดแยกตามงานนะครับ' : duesReply);
+    if (availability) facts.push('คิวของ' + who + ' ยังต้องเช็กก่อนครับ');
+    if (askRate) facts.push('ค่าบริการขึ้นอยู่กับงานครับ ตอนนี้เปอร์ยังบอกราคาแน่นอนไม่ได้ครับ');
+    if (sampleReply) facts.push('ดูน้อง ๆ ก่อนได้เลยคร้าบบ 😊\n' + c.profiles);
+    return facts.join('\n');
+  }
+  if (closing && !feeQuestion && !budget && !/จำงบ|งบ.*เท่า/.test(m)) return wasClosed ? '' : ok.trim();
+  if (paused && !feeQuestion && !/จำงบ|งบ.*เท่า/.test(m) && !budget && !/ค่าสมาชิก.*เท่า|690.*รวม/.test(m) && !dropPerson && !/บริการอะไร|มีบริการ|มีเซอร์วิส/.test(m))
+    return /ขอคิด|คิดดูก่อน/.test(m) ? c.stop : ok + (browsing ? (svip ? 'ดูเล่น ๆ ไปก่อนได้เลยครับ' : 'คุยกันก่อนได้ครับ') : 'ไว้สะดวกค่อยทักเปอร์นะครับ');
+
+  if (wasClosed && !day && !time && !activity && !style && !budget && !model &&
+      /^(?:อืม|อ่า|จ้า|จ้ะ|ค่า|เค|ฮะ|ค้าบ+|คร้าบ+|👍|🙏)+$/.test(compact)) { state.closed=true; return ''; }
+  if (!paused && /ขอนัด|ขอจอง|อยากนัด|อยากจอง|พร้อมนัด|พร้อมจอง/.test(compact))
+    state.bookingRequested = true;
+  if (/สมัครแล้ว.*ใช้/.test(m)) return c.start;
+  if (/สมัครแล้ว|เป็นสมาชิกแล้ว/.test(m)) {
+    if (!member) return 'เปอร์ขอเช็กสถานะก่อนครับ ยังไม่ต้องสมัครซ้ำนะครับ';
+    return !state.stop && (state.model || state.day) ? booking() : 'ได้คร้าบบ 😊 วันนี้ให้เปอร์ช่วยดูอะไรดีครับ';
+  }
+  if (/ทำไม.*สมัคร/.test(m)) return c.why;
+  if (/กลัว|ไม่มีคนถูกใจ/.test(m)) return c.worry;
+  if (/รวม.*ค่า|690.*รวม|ค่าตัว.*รวม/.test(m)) return c.fee;
+  if (/แพง/.test(m)) return /สมาชิก/.test(m) ? c.cost : c.price;
+  if (feeQuestion) {
+    if (state.stop) return 'ค่าบริการของ' + who + ' ขึ้นอยู่กับงานครับ ตอนนี้เปอร์ยังบอกราคาแน่นอนไม่ได้ครับ';
+    if (!state.model) return once('who','อยากเช็กราคาน้องคนไหนครับ ค่าบริการขึ้นอยู่กับงานนะครับ','ค่าบริการขึ้นอยู่กับงานครับ ส่งชื่อน้องมาได้เลยนะครับ');
+    return 'ค่าบริการของ' + who + ' ขึ้นอยู่กับงานครับ ' + (state.activity || state.asked === 'activity' ?
+      'เปอร์ขอเช็กราคาให้ก่อนนะครับ' : once('activity','อยากชวนน้องไปไหนครับ','เปอร์ขอเช็กราคาให้ก่อนนะครับ'));
+  }
+  if (budget) {
+    if (closing) return ok.trim();
+    if (sameBudget && !day && !time && !activity && !style && !model) return '';
+    return ok + (sameBudget ? 'รับทราบตามนี้ครับ' : (cap ? 'งบไม่เกิน ' : 'งบ ') + budget + ' บาทนะครับ');
+  }
+  if (/งบ.*(?:เท่าไหร่|เท่าไร|จำได้ไหม)|จำงบ/.test(m))
+    return state.budget ? 'ที่บอกเปอร์ไว้' + (state.cap ? 'ไม่เกิน ' : ' ') + state.budget + ' บาทครับ' : 'ยังไม่ได้ระบุงบไว้ครับ';
+  if (/690|หกร้อย|ราคา|ค่าสมาชิก/.test(m)) return /690.*ใช่/.test(m) ? c.confirm : c.fee;
+  if (/เลือกไม่ถูก/.test(m)) return c.choose;
+  if (/elite|red card|ตัวเลือกเพิ่ม|แพ็กเกจอื่น/.test(m)) return c.more;
+  if (/ออกงาน/.test(m)) return c.event;
+  const resume = /ขอ(?:ลิงก์|ลิ้งค์|ลิงค์)สมัคร|ส่งลิงก์สมัคร|อยากสมัคร|พร้อมสมัคร|สมัครเลย|สมัครยังไง|จะสมัครแล้ว/.test(compact);
+  const explicit = resume || /กดตรงไหน|ขอลิงก์|ส่งลิงก์|สมัครยังไง|สมัครเลย/.test(m);
+  const offer = text => {
+    if (member) return state.stop ? ok.trim() : state.model || state.day ? booking() : c.who;
+    if (state.stop && !resume) return 'ได้ครับ ถ้าอยากดูเพิ่มค่อยทักเปอร์ได้เลย 😊';
+    if (state.offered && !explicit) return 'ถ้าติดขั้นตอนไหนบอกเปอร์ได้เลยครับ 😊';
+    state.offered = true;
+    if (resume) state.stop=false;
+    return text + '\n' + c.signup;
+  };
+  if (explicit && state.stop && !resume) return 'อยากได้ลิงก์หน้าไหนครับ';
+  if (explicit) return offer(c.cta);
+  if (state.stop && /^(?:ครับ|โอเค|ขอบคุณ|พอแล้ว)/.test(m)) return 'ยินดีครับ 😊';
+  if (/บริการอะไร|ทำอะไร|มีบริการ|มีเซอร์วิส/.test(m))
+    return state.stop ? 'ไปทานข้าว เดินควง หรือไปเที่ยวเป็นเพื่อนได้ครับ 😊' : member || state.offered ? 'ไปทานข้าว เดินควง หรือไปเที่ยวเป็นเพื่อนได้ครับ สนใจแบบไหนครับ 😊' : offer(c.services);
+  if (/สมัคร|อยากลอง|สนใจใช้บริการ/.test(m) && !activity) return offer(c.join);
+  if (state.stop && !state.bookingRequested)
+    return activity ? 'ไป' + activity + 'เป็นเพื่อนได้ครับ 😊' : ok.trim();
+  if (change && !style && !state.model && !activity) return c.style;
+  if (state.activity === 'ทานข้าว' && state.model && !member && !state.offered && !state.stop) return offer(c.dinner);
+
+  if (day || time || reference || (state.model && (activity || (model && !style && state.model === 'น้อง'+model))) || /ว่าง|คิว|นัด|จอง|คนเดิม/.test(m)) return booking();
+  if (activity && !member && !state.offered && !state.stop)
+    return offer('ไป' + activity + 'ได้ครับ 😊 ' + c.join);
+  if (style || activity) {
+    if (state.activity) return once('day',
+      (svip ? 'ได้เลยคร้าบบ 😊 ' : 'ได้เลยครับ 😊 ') + person.trim() + 'สะดวกวันไหนครับ',
+      'ได้ครับ เปอร์จำไว้ให้แล้ว 😊');
+    const ack = (svip ? 'ได้คร้าบบบ' : 'ได้ครับ') + person + ' แนว' + style + 'นะครับ 😊';
+    return once('activity',ack + ' อยากชวนน้องไปไหนครับ',ack);
+  }
+  return 'เปอร์ขอถามเพิ่มนิดนึงครับ สนใจเรื่องไหนเป็นพิเศษครับ';
+}
+
+function chat(c, respond) {
+  const $ = id => document.getElementById(id);
+  let state = {}, busy = false, generation = 0;
+  async function verifyRoom() {
+    const r = await fetch(location.pathname,{method:'HEAD',cache:'no-store',redirect:'error'});
+    if (r.status !== 200 || r.headers.get('X-Kenji-Draft') !== '2.6') throw Error();
+  }
+  function lock() {
+    reset();
+    $('controls').disabled = true;
+    $('status').textContent = 'ตรวจสิทธิ์หรือรุ่นไม่ได้ กรุณาปิดหน้านี้แล้วเปิด QR ล่าสุดอีกครั้ง';
+  }
+  window.addEventListener('pageshow',async () => {
+    const id = ++generation;
+    $('controls').disabled = true;
+    try {
+      await verifyRoom();
+      if (id !== generation) return;
+      $('status').textContent = 'ยืนยัน V2.6 แล้ว · จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE';
+      $('controls').disabled = false;
+    } catch { if (id === generation) lock(); }
+  });
+  function bubble(s, type) {
+    const el = document.createElement('p');
+    el.className = type;
+    el.textContent = s;
+    $('log').append(el);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function reset() {
+    state = {};
+    $('log').replaceChildren();
+    $('text').value = '';
+  }
+  $('reset').onclick = reset;
+  $('mode').onchange = () => {
+    const labels = {new:'ลูกค้าใหม่',member:'สมาชิก',svip:'SVIP',owner:'เปอร์รับช่วง',pending:'รอตรวจ',unknown:'ยืนยันไม่ได้'};
+    bubble('คนเดิม · ' + labels[$('mode').value], 'note');
+  };
+  $('days').onclick = () => {
+    if (['วันนี้','คืนนี้'].includes(state.day)) { delete state.day; delete state.time; }
+    else if (state.day === 'พรุ่งนี้') state.day='วันนี้';
+    else if (state.day === 'มะรืน') state.day='พรุ่งนี้';
+    bubble('วันถัดไป · บัญชีจำลองเดิม', 'note');
+  };
+  $('advance').onclick = () => {
+    $('mode').value = 'member';
+    bubble('จำลองยืนยันสมาชิกแล้ว · คนเดิม', 'note');
+  };
+  $('form').onsubmit = async event => {
+    event.preventDefault();
+    const m = $('text').value.trim();
+    if (!m || busy || $('controls').disabled) return;
+    const id = generation;
+    busy = true;
+    $('controls').disabled = true;
+    try {
+      await verifyRoom();
+      if (id !== generation) return;
+      const reply = respond(c,state,m,$('mode').value);
+      bubble(m,'user');
+      bubble(reply || 'งดตอบตามกฎ',reply ? 'per' : 'note');
+      $('text').value = '';
+      $('controls').disabled = false;
+      $('text').focus();
+    } catch {
+      if (id === generation) lock();
+    } finally {
+      if (id === generation) busy = false;
+    }
+  };
+  window.addEventListener('pagehide',() => {
+    generation++;
+    busy = false;
+    reset();
+    $('controls').disabled = true;
+    $('status').textContent = 'กำลังตรวจสิทธิ์และรุ่น…';
+  });
+}
+
+const legacy = '/member/kenji/draft-v21';
+const previousRoom = '/member/kenji/draft-v25';
+const room = '/member/kenji/draft-v26';
+const isRoom = path => path === room || path === previousRoom || path === legacy;
+const loginPath = 'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=' + encodeURIComponent(room);
+
+export function draftLogin(request, env, render) {
+  const u = new URL(request.url);
+  const p = u.searchParams;
+  if (u.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
+      !['/member/liff','/member/liff/'].includes(u.pathname)) return null;
+  // Primary LIFF redirect wraps the query. Do not rewrite the SDK's URL before init.
+  const states = [...p.getAll('liff.state'), ...p.getAll('liff_state')];
+  const nested = states.map(value => new URLSearchParams(value.slice(value.indexOf('?') + 1)));
+  if (![p, ...nested].some(q => q.getAll('return_to').some(isRoom))) return null;
+  const valid = q => q.getAll('intent').length === 1 && q.get('intent') === 'status' &&
+    q.getAll('return_to').length === 1 && isRoom(q.get('return_to'));
+  const direct = p.has('return_to') || p.has('intent');
+  const conflict = states.length > 1 || (states.length === 1 && (
+    !/^\/?\?/.test(states[0]) || !valid(nested[0]) ||
+    (direct && p.get('return_to') !== nested[0].get('return_to')) ||
+    [...nested[0].keys()].some(k => !['intent','return_to'].includes(k))));
+  if (request.method !== 'GET' || env.QA_ENABLED !== 'true' ||
+      env.QA_LIFF_ID !== '2012247942-w3oDpgpB' || conflict || (direct && !valid(p)) ||
+      p.has('vfinal_parity') || p.has('switch_account') || p.has('next'))
+    return new Response(null,{status:400,headers:{'Cache-Control':'private, no-store'}});
+  // Keep the existing SDK callback and LINE token verification. Never echo a supplied destination.
+  return render(request, {LINE_LIFF_ID:env.QA_LIFF_ID}, room);
+}
+
+export async function draft(request, env, verify, owner) {
+  const url = new URL(request.url);
+  const headers = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
+    'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'};
+  const deny = status => {
+    if (status === 401 && request.method === 'GET') {
+      return new Response('<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><p>ยืนยัน LINE ด้วยบัญชีหลัก แล้วระบบจะพากลับห้องทดลอง Kenji QA อัตโนมัติ</p><a href="' + loginPath.replace('&','&amp;') + '" target="_self">ยืนยันบัญชี QA</a>',{status,headers:{...headers,'Content-Type':'text/html;charset=utf-8'}});
+    }
+    return new Response(null,{status,headers});
+  };
+  if (url.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
+      !isRoom(url.pathname) || url.search || env.QA_ENABLED !== 'true' ||
+      env.QA_LIFF_ID !== '2012247942-w3oDpgpB') return deny(404);
+  if (!['GET','HEAD'].includes(request.method)) return deny(405);
+  if ((request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-mmd-qa=/g)||[]).length !== 1) return deny(401);
+  try {
+    const account = await verify(request,env);
+    if (!account?.subject) return deny(401);
+    const who = owner(env,account.subject);
+    if (who?.id !== 'QA-C' || who.account !== 'primary' ||
+        who.fixture !== 'qa-private-line-fixture' || account.fixtureId !== who.fixture) return deny(403);
+  } catch { return deny(503); }
+  if (url.pathname !== room) return new Response(null,{status:302,headers:{...headers,Location:room}});
+  const nonce = crypto.randomUUID().replaceAll('-','');
+  headers['X-Kenji-Draft']='2.6';
+  headers['Content-Type']='text/html;charset=utf-8';
+  headers['Content-Security-Policy']="default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+  return new Response(request.method==='HEAD' ? null : `<!doctype html><html lang="th"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kenji QA · Draft V2.6</title>
+<style nonce="${nonce}">
+*{box-sizing:border-box}body{background:#121211;color:#faf5e7;font:16px/1.55 system-ui;margin:auto;max-width:620px;padding:16px;height:100dvh;display:flex;flex-direction:column}
+b{color:#eed393;font-size:19px}small,.note{color:#c7bda9;font-size:13px}fieldset{padding:0;border:none;margin:0;min-width:0}
+#log{flex:1;overflow:auto;padding:8px 0}p{width:fit-content;max-width:95%;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:16px;background:#302f2b;margin:9px 0}
+.user,button[type=submit]{margin-left:auto;background:#f2d692;color:#211a0d}.note{background:none;margin:auto}
+form,nav{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}input,button,select{border:1px solid #554e40;border-radius:12px;background:#252421;color:inherit;padding:9px;font:inherit}input{flex:1;min-width:0}nav button,select{font-size:14px}
+</style><b>Kenji QA · Draft V2.6</b><small><span id="status" role="status">กำลังตรวจสิทธิ์และรุ่น…</span><br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
+<div id="log" role="log"></div><fieldset id="controls" disabled><nav><select id="mode" aria-label="สถานการณ์">
+<option value="new">ลูกค้าใหม่</option><option value="member">สมาชิก</option><option value="svip">SVIP</option><option value="pending">รอตรวจ</option><option value="unknown">ยืนยันไม่ได้</option><option value="owner">เปอร์รับช่วง</option></select>
+<button id="reset">เริ่มใหม่</button></nav><nav><button id="days">วันถัดไป</button><button id="advance">ยืนยันสมาชิกจำลอง</button></nav>
+<form id="form"><input id="text" placeholder="พิมพ์เป็นลูกค้าจำลอง" autocomplete="off" maxlength="300" aria-label="ข้อความ"><button type="submit">ส่ง</button></form></fieldset>
+<script nonce="${nonce}">(${chat})(${JSON.stringify(copy)},${answer})</script></html>`,{headers});
+}

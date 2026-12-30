@@ -7,6 +7,12 @@ on:
       - 'member-pages-worker/src/member-attention.js'
       - 'member-pages-worker/test/member-attention-entrypoint.test.mjs'
       - '.github/workflows/**'
+      - 'member-dashboard-chat-worker/src/**'
+      - 'member-dashboard-chat-worker/wrangler.toml'
+      - 'my-mmd-standby-worker/**'
+      - 'isolated-qa-staging-worker/member-locale.mjs'
+      - 'scripts/member-flush-profile-link/baseline/**'
+      - 'scripts/vfinal-entry-lock/**'
       - 'scripts/admin-production-approval*'
       - 'scripts/admin-workflow-safety.test.mjs'
       - 'scripts/redirect-route-retirement*'
@@ -18,6 +24,12 @@ on:
       - 'member-pages-worker/src/member-attention.js'
       - 'member-pages-worker/test/member-attention-entrypoint.test.mjs'
       - '.github/workflows/**'
+      - 'member-dashboard-chat-worker/src/**'
+      - 'member-dashboard-chat-worker/wrangler.toml'
+      - 'my-mmd-standby-worker/**'
+      - 'isolated-qa-staging-worker/member-locale.mjs'
+      - 'scripts/member-flush-profile-link/baseline/**'
+      - 'scripts/vfinal-entry-lock/**'
       - 'scripts/admin-production-approval*'
       - 'scripts/admin-workflow-safety.test.mjs'
       - 'scripts/redirect-route-retirement*'
@@ -28,7 +40,7 @@ permissions:
 
 jobs:
   contracts:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3939 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/sigil-private-13-d713c0ad' && 'mmd-pr3939-ubuntu-ephemeral' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
@@ -42,3 +54,5 @@ jobs:
           node --experimental-vm-modules --test member-pages-worker/test/member-attention-entrypoint.test.mjs scripts/redirect-route-retirement-execution.test.mjs
           node --check scripts/redirect-route-retirement-scope.mjs
           node --test scripts/redirect-route-retirement-scope.test.mjs scripts/my-mmd-workflow-guards.test.mjs
+      - name: Check V Final pin and replay the 113 MY MMD entry URLs
+        run: node --test scripts/vfinal-entry-lock/entry.test.mjs

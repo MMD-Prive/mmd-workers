@@ -1,3 +1,4 @@
+import { modelLinkReplaced } from "../shared/model-link-currency.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "./verified-session-balance.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
@@ -318,6 +319,8 @@ export async function authorizeConfirmationRequest(request, env) {
     const session = await findSession(env, claims.session_id);
     if (!session?.id) return { response: withCors(request, env, json({ ok: false, error: "session_not_found" }, 404)) };
     await assertSessionMatchesClaims(env, session, claims);
+    // The job now belongs to another model. Show nothing and accept nothing.
+    if (modelLinkReplaced(session.fields, claims)) throw new Error("confirmation_token_not_active");
     return { claims, session, expectedRole, body };
   } catch (error) {
     return {

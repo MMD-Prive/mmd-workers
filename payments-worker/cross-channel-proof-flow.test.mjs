@@ -61,9 +61,12 @@ async function fixture({ renewal = false } = {}) {
       const clauses = [...formula.matchAll(/\{([^}]+)\}='([^']*)'/g)];
       assert.ok(clauses.length, "expected exact filter");
       const match = (r, [, field, value]) => (r.fields[field] ?? "") === value;
+      // Like Airtable: one answer uses field names or field ids, never both.
+      const byId = url.searchParams.get("returnFieldsByFieldId") === "true";
+      const answer = r => ({ ...r, fields: Object.fromEntries(Object.entries(r.fields).filter(([name]) => /^fld[A-Za-z0-9]{14}$/.test(name) === byId)) });
       return Response.json({ records: rows.filter(r => formula.startsWith("OR(")
         ? clauses.some(clause => match(r, clause))
-        : clauses.every(clause => match(r, clause))) });
+        : clauses.every(clause => match(r, clause))).map(answer) });
     }
     const body = await request.json();
     if (request.method === "POST") {
@@ -236,6 +239,40 @@ test("original deposit checkout uploads the current final balance through the re
   } finally { globalThis.fetch = original; }
 });
 
+test("a balance slip sent before the model arrives opens the bill at the ledger amount, once", async () => {
+  const h = await finalCheckoutFixture(), original = globalThis.fetch, opened = [];
+  h.records.Payments.pop();
+  const transport = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init), url = new URL(request.url);
+    if (request.method === "POST" && url.pathname.endsWith("/Payments")) {
+      const fields = (await request.json()).records?.[0]?.fields;
+      opened.push(fields);
+      const row = { id: "recOpened", fields: { ...fields, payment_ref: fields[F.ref], "Payment Reference": fields[F.ref], session_id: fields[F.paymentSession],
+        payment_stage: "final", amount_thb: fields[F.amount], Client: ["recClient"] } };
+      h.records.Payments.push(row);
+      return Response.json({ records: [row] });
+    }
+    // The issuer also refreshes the two displayed totals on the session.
+    if (request.method === "PATCH" && url.pathname.includes("/Sessions/")) {
+      const { fields } = await request.json();
+      assert.deepEqual(Object.keys(fields).sort(), [F.paidSum, F.customerDue].sort());
+      return Response.json({ id: h.records.Sessions[0].id, fields });
+    }
+    return h.transport(request);
+  };
+  h.env.AIRTABLE_HTTP.fetch = transport;
+  globalThis.fetch = transport;
+  try {
+    const first = await h.upload("balance paid early"), body = await first.json();
+    assert.equal(first.status, 200, JSON.stringify(body));
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0][F.amount], 14000);
+    assert.equal(opened[0][F.status], "Pending", "opening a bill never confirms money");
+    assert.equal((await h.upload("second picture")).status, 200);
+    assert.equal(opened.length, 1);
+  } finally { globalThis.fetch = original; }
+});
+
 test("original checkout cannot change the final job or bypass current ledger and collection holds", async () => {
   const cases = [
     ["other session", h => ({ session_id: "sess-other" }), 409],
@@ -243,7 +280,8 @@ test("original checkout cannot change the final job or bypass current ledger and
     ["wrong stage", h => ({ payment_stage: "deposit" }), 409],
     ["invalid signature", h => ({ t: h.token + "x" }), 401],
     ["unverified deposit", h => { Object.assign(h.records.Payments[0].fields, { [F.status]: "Pending", [F.verification]: "pending_review" }); }, 409],
-    ["missing final", h => { h.records.Payments.pop(); }, 409],
+    ["missing final, deposit not verified", h => { h.records.Payments.pop(); Object.assign(h.records.Payments[0].fields, { [F.status]: "Pending", [F.verification]: "pending_review" }); }, 409],
+    ["missing final, balance due after work", h => { h.records.Payments.pop(); h.records.Sessions[0].fields.fldwl9Gs5tYlXG5ls = '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":20000,"deposit_due_thb":6000,"balance_due_when":"after_work"}'; }, 409],
     ["final belongs to another session", h => { h.final.fields[F.paymentSession] = "sess-other"; }, 409],
     ["changed final amount", h => { h.final.fields[F.amount] = 13999; }, 409],
     ["ledger outage", h => { h.failLedger = true; }, 503],
@@ -398,8 +436,7 @@ test("web first: verified original receives a separate pending LINE duplicate wi
   try {
     assert.equal((await h.web()).telegram_file_received, true);
     h.records.Proofs[0].fields.status = "verified";
-    h.records.Payments[0].fields.fldJ7a0Ube9F0bmRy = "verified";
-    h.records.Payments[0].fields.fldEJ1hmm7KwWuI6q = "paid";
+    Object.assign(h.records.Payments[0].fields, { fldJ7a0Ube9F0bmRy: "verified", "Verification Status": "verified", fldEJ1hmm7KwWuI6q: "paid", "Payment Status": "paid", Amount: 7500 });
     assert.equal((await h.line()).deduped, false);
     assert.equal(h.calls.proofCreates, 2);
     assert.equal(h.records.Payments.length, 1);

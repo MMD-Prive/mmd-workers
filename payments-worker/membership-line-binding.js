@@ -6,9 +6,11 @@
 // A Members row created here grants nothing: access still comes only from the
 // entitlement written after the money is recorded.
 import { isProtectedPrivateMembership } from "../shared/membership-promotion-policy.mjs";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { liffPaidPackage } from "../shared/liff-signup-package.mjs";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices } from "./membership-promotions-read.js";
+import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
@@ -24,9 +26,10 @@ export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENAB
 export async function bindMemberByVerifiedLine(env, input) {
   const { proof, paymentRef, packageCode, amountThb, renewalRecordId, knownCustomerChecked } = input;
   if (!lineBindingEnabled(env)) throw httpError(400, "member_email_required_for_membership_payment");
-  if (!SIGNUP_AMOUNT[packageCode]) throw httpError(409, "line_binding_package_not_supported");
+  const publicRenewal = isPublicRenewalPrice(packageCode, amountThb);
+  if (!SIGNUP_AMOUNT[packageCode] && !publicRenewal) throw httpError(409, "line_binding_package_not_supported");
   const prices = await paymentPrices(env), isSignupPrice = amountThb === SIGNUP_AMOUNT[packageCode] || acceptedPrices(prices, "signup", packageCode).has(amountThb);
-  if (!isSignupPrice && amountThb !== RENEWAL_AMOUNT[packageCode] && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) throw httpError(409, "line_binding_amount_not_supported");
+  const priceAccepted = isSignupPrice || publicRenewal || amountThb === RENEWAL_AMOUNT[packageCode] || acceptedPrices(prices, "renewal", packageCode).has(amountThb);
 
   // The term starts from the transfer date and web slips arrive without one.
   // Stop here: later the money would be recorded with no rights granted.
@@ -55,16 +58,32 @@ export async function bindMemberByVerifiedLine(env, input) {
     || code(pf.payment_stage) !== "membership" || code(pf["Package Code"]) !== packageCode || Number(pf.Amount) !== amountThb) {
     throw httpError(409, "line_binding_payment_context_mismatch");
   }
+  // An owner-issued renewal link is valid only while its approval is current, and may carry
+  // a price the public lists do not have.
+  const renewalSessionId = clean(sf.renewal_session_id) || clean(sf.payment_intent_session_id);
+  const ownerSession = Boolean(ownerRenewalApprovalId(renewalSessionId));
+  const approval = ownerSession
+    ? await paymentRenewalApproval(env, { sessionId: renewalSessionId, lineUserId, packageCode, amountThb }) : null;
+  if (ownerSession && !approval) throw httpError(409, "owner_renewal_approval_required");
+  if (!priceAccepted && !approval) throw httpError(409, "line_binding_amount_not_supported");
+
+  const renews = publicRenewalPackage(paymentSession) === packageCode && code(sf.liff_intent) === "renew";
+  if (publicRenewal !== renews) throw httpError(409, "line_binding_payment_context_mismatch");
 
   const members = await membersByLine(env, lineUserId);
   if (members.length > 1) throw httpError(409, "canonical_member_ambiguous");
   if (members.length === 1) {
+    if (approval && (approval.member_id !== clean(members[0].fields?.member_id) || approval.line_user_id !== lineUserId)) {
+      throw httpError(409, "line_binding_owner_approval_mismatch");
+    }
     // A Public level is approved here only for the row createMember makes (a retry,
     // its next term, or MMD Member moving to Elite). Any other member keeps their level until a person looks.
-    if (PUBLIC_LEVELS.has(packageCode) && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
+    // A renewal keeps the same level, and is granted only when that level is found in the member's history.
+    if (!renews && PUBLIC_LEVELS.has(packageCode) && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
       || !["", ...PUBLIC_LEVELS].includes(code(members[0].fields?.["Membership Tier"])))) throw httpError(409, "line_binding_existing_member_review_required");
     return existingMember(members[0], lineUserId);
   }
+  if (approval) throw httpError(409, "canonical_member_not_found");
 
   // No member yet: only a real signup may create one.
   if (code(sf.liff_intent) !== "signup" || !isSignupPrice) throw httpError(409, "canonical_member_not_found");

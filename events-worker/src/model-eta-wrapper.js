@@ -3,7 +3,7 @@ import baseWorker from "./index.js";
 import {drainAftercareOwner} from './owner-aftercare-notification.js';
 import { runModelReconfirmSweep, runShortNoticeModelReconfirm, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
 import {normalizeWrongLocation} from '../../shared/model-meeting-details.mjs';
-import {agreedMeetingLocation, assertTravelModel, readTravelSession, travelBinding, travelState, ETA_AUTHORITY_HEADER} from '../../shared/model-travel-store.mjs';
+import {agreedMeetingLocation, assertTravelModel, readTravelSession, saveLocationReport, travelBinding, travelState, ETA_AUTHORITY_HEADER} from '../../shared/model-travel-store.mjs';
 import {getAllowedModelSessionActions} from '../../admin-worker/src/modelSessionContractV1.js';
 import {
   handleCustomerAftercare,
@@ -105,25 +105,14 @@ const worker = {
       } catch(error) {return json({ok:false,error:error.code || 'location_report_unavailable'},error.status || 503);}
     }
 
-    const job = attempt.job;
-    const existingEvents = attempt.events;
-    const last = latestEtaTimestamp(existingEvents);
-    let updatedAt = new Date(Math.max(Date.now(), Number.isFinite(Date.parse(last)) ? Date.parse(last) + 1 : 0)).toISOString();
-    let replay=null;
+    const updatedAt = attempt.updatedAt;
     if (locationReport) {
-      const raw=job.fields?.events_json;
-      if (typeof raw === 'string' && raw.length > 64000) return json({ok:false,error:'eta_history_unavailable'},503);
-      replay=existingEvents.findLast(event=>event.location_issue?.report_id===locationReport.report_id);
-      if (replay) {
-        const prior=replay.location_issue;
-        if (prior.binding!==locationBinding || prior.current_place!==locationReport.current_place || prior.transport_mode!==locationReport.transport_mode || prior.agreed_location!==body.agreed_location || replay.eta_minutes!==etaMinutes) return json({ok:false,error:'location_report_conflict'},409);
-        updatedAt=replay.ts;
-      }
       try {
         const fresh=await readTravelSession(env,sessionId);assertTravelModel(fresh,body.model_record_id,true);
         if (await travelBinding(fresh)!==locationBinding || agreedMeetingLocation(env,fresh)!==body.agreed_location) return json({ok:false,error:'location_report_context_changed'},409);
       } catch(error) {return json({ok:false,error:error.code || 'location_report_unavailable'},error.status || 503);}
     }
+    const locationIssue = locationReport && {...locationReport,binding:locationBinding,agreed_location:body.agreed_location};
     const event = {
       ts: updatedAt,
       event: "eta_update",
@@ -131,14 +120,18 @@ const worker = {
       eta_minutes: etaMinutes,
       source: "mmd_model_dashboard",
       ...(body.intent_key?{intent_key:body.intent_key}:{}),
-      ...(locationReport?{location_issue:{...locationReport,binding:locationBinding,agreed_location:body.agreed_location}}:{}),
+      ...(locationIssue?{location_issue:locationIssue}:{}),
     };
-    const nextEvents = appendEtaEvent(existingEvents, event);
     if (attempt.commitEvent) return attempt.commitEvent(event);
 
-    const patched = replay?{ok:true,record:job}:await patchJob(env, job.id, {
-      events_json: JSON.stringify(nextEvents),
-      last_update_at: updatedAt,
+    if (locationIssue) {
+      // SESSION_COMPLETION_STATE is the Events name of the bucket Admin binds as PRIVATE_MODEL_MEDIA.
+      try {await saveLocationReport({...env,PRIVATE_MODEL_MEDIA:env.PRIVATE_MODEL_MEDIA || env.SESSION_COMPLETION_STATE},sessionId,{...locationIssue,reported_at:updatedAt});}
+      catch(error) {return json({ok:false,error:error.code || 'location_report_unavailable'},error.status || 503);}
+    }
+    const patched = await patchSession(env, attempt.session.id, {
+      model_eta_minutes: etaMinutes,
+      model_eta_updated_at: updatedAt,
     }, attempt);
     if (!patched.ok) return json({ ok: false, error: patched.error }, patched.status);
 
@@ -146,12 +139,12 @@ const worker = {
       ok: true,
       owner: "events-worker",
       session_id: sessionId,
-      job_id: clean(patched.record.fields?.job_id || job.fields?.job_id),
+      job_id: clean(attempt.session.fields.job_id),
       eta_minutes: etaMinutes,
       eta_updated_at: updatedAt,
       eta_arrival_at: new Date(Date.parse(updatedAt) + etaMinutes * 60000).toISOString(),
       server_now: new Date().toISOString(),
-      ...(locationReport?{idempotent:Boolean(replay)}:{}),
+      ...(locationReport?{idempotent:false}:{}),
     }, 200);
   },
 
@@ -192,8 +185,9 @@ export class EtaIntentCoordinator {
   async fetch(request){
     return this.state.blockConcurrencyWhile(async()=>{
       const body=await request.clone().json(),key='intent:'+body.intent_key;
+      let session;
       try {
-        const session=await readTravelSession(this.env,body.session_id);
+        session=await readTravelSession(this.env,body.session_id);
         if(etaAuthority(this.env)==='prototype' && new URL(request.url).pathname===ETA_PATH+'/current'){
           assertTravelModel(session,body.model_record_id);
           const latest=await this.state.storage.get('prototype:latest');
@@ -216,21 +210,21 @@ export class EtaIntentCoordinator {
       const pending = await storage.get('pending');
       if (pending) {
         // Recover the blocked intent even if this request is for a different ETA.
-        const outcome = await this.reconcile(body.session_id, pending);
+        const outcome = await this.reconcile(body.session_id, pending, session);
         if (outcome) return outcome;
         prior = await storage.get(key);
         if (prior?.result) return this.replay(prior, body);
       }
       if (prior) return json({ok:false,error:'eta_write_uncertain'},409);
 
-      const job=await findJobBySessionId(this.env,body.session_id);
-      if(!job.ok)return json({ok:false,error:job.error},job.status);
-      const events = parseEtaHistory(job.record.fields?.events_json, true);
-      if (!events) return json({ok:false,error:'eta_history_unavailable'},503);
-      if ((body.expected_eta_updated_at??null) !== latestEtaTimestamp(events)) return json({ok:false,error:'eta_context_changed'},409);
+      const last = savedEtaTimestamp(session.fields);
+      if (last === undefined) return json({ok:false,error:'eta_history_unavailable'},503);
+      if ((body.expected_eta_updated_at??null) !== last) return json({ok:false,error:'eta_context_changed'},409);
 
-      await storage.put({[key]:{fingerprint,jobId:job.record.id},pending:body.intent_key});
-      const attempt = { job:job.record, events, started:false, rejected:false };
+      // The time is fixed before the write, so a readback can tell this write from any other.
+      const updatedAt = nextEtaTimestamp(last);
+      await storage.put({[key]:{fingerprint,recordId:session.id,updatedAt},pending:body.intent_key});
+      const attempt = { session, updatedAt, started:false, rejected:false };
       let response;
       try {
         response = await worker.fetch(request,{...this.env,[coordinated]:attempt},{});
@@ -291,7 +285,7 @@ export class EtaIntentCoordinator {
       await this.projectLocalHistory(receiptKey,fields,false,historyProtocol);
       return json(result);
     };
-    return worker.fetch(request,{...this.env,[coordinated]:{job:job.record,events,commitEvent}},{});
+    return worker.fetch(request,{...this.env,[coordinated]:{updatedAt:nextEtaTimestamp(latestEtaTimestamp(events)),commitEvent}},{});
   }
 
   async projectLocalHistory(receiptKey,fields,recovery,protocol){
@@ -330,7 +324,7 @@ export class EtaIntentCoordinator {
     });
   }
 
-  async reconcile(sessionId, pending) {
+  async reconcile(sessionId, pending, known) {
     const unavailable = () => json({ok:false,error:'eta_reconcile_unavailable'},503);
     const uncertain = () => json({ok:false,error:'eta_write_uncertain'},409);
     const storage = this.state.storage, key = 'intent:' + pending;
@@ -341,34 +335,21 @@ export class EtaIntentCoordinator {
       return;
     }
 
-    let job, events, intent;
+    let intent, session = known;
     try {
       intent = JSON.parse(prior.fingerprint);
       if (!Array.isArray(intent) || intent[0] !== sessionId) return uncertain();
-      const lookup = await findJobBySessionId(this.env, sessionId, AbortSignal.timeout(ETA_READBACK_TIMEOUT_MS));
-      if (!lookup.ok) return unavailable();
-      job = lookup.record;
-      if (prior.jobId && job.id !== prior.jobId) return uncertain();
-      events = parseEtaHistory(job.fields?.events_json);
-      if (!events) return unavailable();
+      session ||= await readTravelSession(this.env, sessionId, ETA_READBACK_TIMEOUT_MS);
     } catch { return unavailable(); }
 
-    const [, , etaMinutes, , report, agreedLocation] = intent;
-    const matches = events.filter(e => e.intent_key === pending);
-    if (!matches.length) {
-      // Airtable can still commit an in-flight PATCH after this read.
+    const [, , etaMinutes, , report] = intent, saved = savedEtaTimestamp(session.fields);
+    if (saved === undefined) return unavailable();
+    // Airtable can still commit an in-flight PATCH after this read.
+    if (!prior.updatedAt || session.id !== prior.recordId || saved !== prior.updatedAt || Number(session.fields.model_eta_minutes) !== etaMinutes)
       return uncertain();
-    }
-    const [event] = matches;
-    if (matches.length !== 1 || event.event !== 'eta_update' || event.eta_minutes !== etaMinutes || !Number.isFinite(Date.parse(event.ts)))
-      return uncertain();
-    if (report) {
-      const issue = event.location_issue;
-      if (!issue || Object.entries(report).some(([k,v]) => issue[k] !== v) || issue.agreed_location !== agreedLocation) return uncertain();
-    }
     await this.saveReceipt(key, prior.fingerprint, {
-      ok:true,owner:'events-worker',session_id:sessionId,job_id:job.fields?.job_id,eta_minutes:event.eta_minutes,
-      eta_updated_at:event.ts,eta_arrival_at:new Date(Date.parse(event.ts)+event.eta_minutes*60000).toISOString(),
+      ok:true,owner:'events-worker',session_id:sessionId,job_id:clean(session.fields.job_id),eta_minutes:etaMinutes,
+      eta_updated_at:saved,eta_arrival_at:new Date(Date.parse(saved)+etaMinutes*60000).toISOString(),
       server_now:new Date().toISOString(),...(report ? {idempotent:true} : {}),
     },200);
   }
@@ -390,12 +371,6 @@ export function normalizeEtaMinutes(value) {
   const number = Number(value);
   if (!Number.isInteger(number) || number < 1 || number > 240) return 0;
   return number;
-}
-
-export function appendEtaEvent(events, event) {
-  const list = Array.isArray(events) ? events.slice(-199) : [];
-  list.push(event);
-  return list;
 }
 
 function requireAdminServiceAuth(request, env) {
@@ -730,11 +705,11 @@ async function findJobBySessionId(env, sessionId, signal) {
   return { ok: true, status: 200, record };
 }
 
-async function patchJob(env, recordId, fields, attempt) {
+async function patchSession(env, recordId, fields, attempt) {
   const baseId = clean(env.AIRTABLE_BASE_ID);
-  const table = clean(env.AIRTABLE_TABLE_JOBS || "jobs");
+  const table = clean(env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX");
   const apiKey = clean(env.AIRTABLE_API_KEY);
-  if (!baseId || !table || !apiKey) return { ok: false, status: 503, error: "eta_storage_not_ready" };
+  if (!baseId || !apiKey) return { ok: false, status: 503, error: "eta_storage_not_ready" };
 
   attempt.started = true;
   const response = await fetch(`${AIRTABLE_API}/${encodeURIComponent(baseId)}/${encodeURIComponent(table)}/${encodeURIComponent(recordId)}`, {
@@ -755,16 +730,15 @@ async function patchJob(env, recordId, fields, attempt) {
   return { ok: true, status: 200, record: data };
 }
 
-function parseEtaHistory(value, allowEmpty = false) {
-  if (allowEmpty && (value == null || value === "")) return [];
-  try {
-    const parsed = typeof value === "string" ? JSON.parse(value) : value;
-    return Array.isArray(parsed) && parsed.every(e => e && typeof e === "object" && typeof e.event === "string"
-      && (e.event !== "eta_update" || Number.isFinite(Date.parse(e.ts)))) ? parsed : null;
-  } catch {
-    return null;
-  }
+// null: no ETA yet. undefined: a value that is not a time, so nothing can be compared with it.
+function savedEtaTimestamp(fields = {}) {
+  const value = fields.model_eta_updated_at;
+  if (value == null || value === "") return null;
+  const at = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
 }
+
+const nextEtaTimestamp = last => new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
 
 const latestEtaTimestamp = events => events.findLast(e => e.event === "eta_update")?.ts ?? null;
 

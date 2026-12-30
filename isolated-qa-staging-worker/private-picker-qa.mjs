@@ -2,9 +2,10 @@ import {stageAccess} from './staging-access.mjs';
 const script=String.raw`(()=>{
 const q=new URLSearchParams(location.search);
 if(q.get('world')!=='sigil'||q.get('server')!=='1')return;
-let scope='', shelf='';
+let scope='', shelf='', viewer='';
 const fav=new Set(),cart=new Set();
 function savedActions(owner,rows){
+ viewer=owner;
  scope=owner?'sigil-picker:'+owner:'';
  for(const [key,set] of [['fav',fav],['cart',cart]]){
   set.clear();
@@ -35,7 +36,7 @@ function openPhotos(rows,start){
   clear();msg.textContent='';const {id,i}=slides[pos];
   const ac=pending=new AbortController();
   try{
-   const res=await fetch('/booking-test/api/private-profiles?model='+encodeURIComponent(id)+'&photo='+i,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'X-Booking-View':'sigil'},signal:ac.signal});
+   const res=await fetch('/booking-test/api/private-profiles?model='+encodeURIComponent(id)+'&photo='+i,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'X-Booking-View':'sigil','X-Picker-Scope':viewer},signal:ac.signal});
    if(!res.ok||!/^image\/(jpeg|png|webp)$/i.test(res.headers.get('content-type')))throw Error();
    const blob=await res.blob();if(ac.signal.aborted||!d.open)return;
    const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});
@@ -149,7 +150,9 @@ function mount(){
  search.oninput=()=>{query=search.value;paint()};search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};paint()
  }
  if(items)return show();
- fetch('/booking-test/api/private-profiles',{cache:'no-store',credentials:'same-origin',headers:{'X-Booking-View':'sigil'}}).then(r=>r.ok?r.json().then(rows=>{savedActions(r.headers.get("X-Picker-Scope"),rows);return rows}):null).then(data=>{if(Array.isArray(data)&&data.length===13)items=data;show()}).catch(()=>{panel.textContent='ยังโหลดโปรไฟล์ไม่ได้'});
+ fetch('/booking-test/api/private-profiles',{cache:'no-store',credentials:'same-origin',headers:{'X-Booking-View':'sigil'}}).then(r=>r.ok?r.json().then(rows=>{const owner=r.headers.get('X-Picker-Scope');
+  if(!owner||!/^[a-f0-9]{64}$/.test(owner))return null;
+  savedActions(owner,rows);return rows}):null).then(data=>{if(Array.isArray(data)&&data.length===13)items=data;show()}).catch(()=>{panel.textContent='ยังโหลดโปรไฟล์ไม่ได้'});
 }
 new MutationObserver(mount).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','inert']});mount()
 })();`,style=".qa-private-choice{margin:12px 0;color:#f6ebd5}.qa-private-choice input{width:100%;box-sizing:border-box}.qa-private-choice .qgroups{display:flex;gap:6px;margin:12px 0}.qa-private-choice button{color:inherit;background:#1a1613;border:1px solid #483c30;border-radius:10px;font:inherit;cursor:pointer;min-width:0}.qa-private-choice .qgroups button{flex:1;font-size:14px;padding:10px 0}.qa-private-choice .qgroups button[aria-pressed=true]{background:#d6bd88;color:#16110d}.qa-private-choice p{font-size:13px;color:#d6bd88;margin:14px 0}.qa-private-choice .qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px}.qa-private-choice .qgrid button{position:relative;overflow:hidden;padding:0 0 7px;text-align:center}.qa-private-choice .qgrid img{width:100%;height:auto;aspect-ratio:10/11;display:block;object-fit:cover;margin-bottom:6px}.qa-private-choice .qgrid span{position:absolute;top:5px;left:5px;background:#140f0fd9;color:#f4dbac;border-radius:10px;padding:3px 6px;font:11px sans-serif}.qa-private-choice .qgrid strong,.qa-private-choice .qgrid small{display:block;line-height:1.4}.qa-private-choice .qgrid small{color:#dec695;font-size:12px}.qa-private-choice .qgrid button[aria-pressed=true]{border-color:#f5d898;box-shadow:0 0 0 1px #f5d898}.qa-private-choice .qgrid button[aria-pressed=true]:after{content:'✓';position:absolute;right:5px;top:5px;background:#f5d898;color:black;border-radius:50%;width:21px;line-height:21px}.qa-private-choice .qgrid button{display:block;width:100%;border-radius:0 0 10px 10px;padding:5px 0}.qa-private-choice .qgrid button:first-child{border-radius:10px 10px 0 0;padding:0}.qa-private-choice .qgrid img{margin:0}.qa-private-choice .qgrid button.save{min-height:44px;font-size:13px;border-radius:0;color:#dec695}.qa-private-choice .qgrid button.save:last-child{border-radius:0 0 10px 10px}.qa-private-choice .qgrid button.save[aria-pressed=true]{color:#17120f;background:#dec695;box-shadow:none}.qa-private-choice .qgrid button.save:after{display:none}.qa-private-choice .qgrid button:nth-child(2){border-radius:0}html:has(dialog.private-full[open]),body:has(dialog.private-full[open]){overflow:hidden}\ndialog.private-full[open]{position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;background:black;color:white;display:grid;place-items:center;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;touch-action:none;overscroll-behavior:none}\ndialog.private-full::backdrop{background:black}\ndialog.private-full img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:0;filter:none;user-select:none;-webkit-touch-callout:none}\ndialog.private-full img:not([src]){display:none}\ndialog.private-full button{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px;border:0;border-radius:50%;width:44px;height:44px;padding:0;background:#0006;color:white;font:28px/44px sans-serif}";
@@ -242,14 +245,21 @@ export async function picker(request,env,identity){
  if(u.pathname==='/booking-test/private-picker.js')return new Response(script,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
  if(u.pathname==='/booking-test/private-picker.css')return new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
  if(u.pathname!=='/booking-test/api/private-profiles'||request.headers.get('X-Booking-View')!=='sigil'||request.headers.get('sec-fetch-site')!=='same-origin')return deny();
- const [a,b]=await Promise.all([stageAccess(request,env,true),identity(request,env)]);
- if(a.status!==200||!a.privateMember||a.standard||!a.subject||a.subject!==a.premiumSubject||b?.privateAllowed!==true)return deny();
+ // The list and each full-size slide must belong to the same V Final QA viewer.
+ if(env.MY_MMD_VFINAL_STAGING_RELEASE!=='d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45')return deny();
+ let a,b;
+ try{[a,b]=await Promise.all([stageAccess(request,env,true),identity(request,env)])}
+ catch{return deny()}
+ if(a?.status!==200||a.privateMember!==true||a.standard||typeof a.subject!=='string'||!a.subject.trim()||a.subject!==a.premiumSubject||b?.privateAllowed!==true)return deny();
+ const bytes=new TextEncoder().encode('sigil-picker-v1:'+a.subject);
+ const hash=await crypto.subtle.digest('SHA-256',bytes);
+ const owner=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
  if(!u.search){
-  const bytes=new TextEncoder().encode('sigil-picker-v1:'+a.subject);
-  const hash=await crypto.subtle.digest('SHA-256',bytes);
-  headers['X-Picker-Scope']=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  headers['X-Picker-Scope']=owner;
   return Response.json(items,{headers});
  }
+ // This value only detects a stale list. It never replaces the two server checks.
+ if(request.headers.get('X-Picker-Scope')!==owner)return deny();
  const model=u.searchParams.get('model');
  if(!Object.hasOwn(photos,model)||u.search!=='?model='+model+'&photo=0'||!items.some(x=>x.id===model))return deny();
  try{

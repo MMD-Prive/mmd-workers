@@ -8,13 +8,13 @@ import { pathToFileURL } from 'node:url';
 const LINE = 'U' + 'a'.repeat(32);
 const SESSION = 'recSession0000001';
 
-async function approve(handle, { on = false, members = [], intent = 'signup', packageCode = 'standard', requested = packageCode, extra = {} } = {}) {
+export async function approve(handle, { on = false, members = [], intent = 'signup', packageCode = 'standard', requested = packageCode, extra = {}, ref = 'pay-1' } = {}) {
   const amount = { standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 }[packageCode];
   const paySession = ['mmd_member', 'elite'].includes(packageCode) ? 'publicmem_' + packageCode + '_' + 'b'.repeat(24) : 'liff-1';
   const db = {
-    Proofs: [{ id: 'recProof000000001', fields: { proof_id: 'proof-1', payment_ref: 'pay-1', amount_thb: amount, status: 'pending', channel: 'web_pay',
+    Proofs: [{ id: 'recProof000000001', fields: { proof_id: 'proof-1', payment_ref: ref, amount_thb: amount, status: 'pending', channel: 'web_pay',
       paid_at: '2026-12-22T05:00:00.000Z', payment: ['recPayment0000001'], 'MMD — LIFF Renewal Sessions': [SESSION] } }],
-    Payments: [{ id: 'recPayment0000001', fields: { 'Payment Reference': 'pay-1', payment_ref: 'pay-1', session_id: paySession, Amount: amount,
+    Payments: [{ id: 'recPayment0000001', fields: { 'Payment Reference': ref, payment_ref: ref, session_id: paySession, Amount: amount,
       payment_stage: 'membership', 'Package Code': packageCode, Notes: 'source=line_liff;intent=' + intent } }],
     Sessions: [{ id: SESSION, fields: { renewal_session_id: 'liff-1', payment_intent_session_id: paySession, line_user_id: LINE, liff_intent: intent,
       requested_package: requested, renewal_amount_thb: amount, renewal_flow_status: 'renewal_pending_payment' } }],

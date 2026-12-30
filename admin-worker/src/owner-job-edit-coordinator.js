@@ -101,7 +101,7 @@ export class JobEditJournal {
     await checkExpensePayment(final);
     if(!unchangedSettlement(final))return reply({ok:false,error:'edit_settlement_changed_review_required'},409);
     if(!matches(final.job,plan.jobPatch)||!matches(final.session,plan.sessionPatch))return reply({ok:false,error:'edit_recovery_required'},503);
-    const result={ok:true,session_id:body.session_id,amount:plan.amount,payout:plan.payout,paid:plan.paid,remaining:plan.remaining,notification_sent:false,payment_verification_changed:false,payment_intent_created:false,...(plan.captainEvidence?{partner_cost:23000}: {})};
+    const result={ok:true,session_id:body.session_id,amount:plan.amount,payout:plan.payout,paid:plan.paid,remaining:plan.remaining,notification_sent:false,payment_verification_changed:false,payment_intent_created:false,...(plan.changedModel&&!plan.captainEvidence?{model_changed:true}:{}),...(plan.captainEvidence?{partner_cost:23000}: {})};
     const summary=d=>({model_id:d.session.fields[S.model]?.[0],model_name:d.session.fields[S.name],amount:d.session.fields[S.amount],payout:d.session.fields[S.payout]});
     await this.storage.put({['audit:'+journal.at+':'+body.request_id]:{...journal,before:summary(data),after:summary(final)},['done:'+body.request_id]:{hash:bodyHash,result}});
     await this.storage.delete('pending');

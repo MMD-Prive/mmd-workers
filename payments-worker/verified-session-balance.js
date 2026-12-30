@@ -97,7 +97,7 @@ export function calculateVerifiedSessionBalance(session, records, env = {}) {
     records: normalized,
   };
 }
-export async function readVerifiedSessionBalance(env, session, onStage) {
+export async function readVerifiedSessionBalance(env, session, onStage, onLedgerRead) {
   const fields = session?.fields || {};
   const sessionId = text(value(fields, env.AT_SESSIONS__SESSION_ID, F.sessionId, 'session_id'));
   if (!sessionId) throw balanceError('balance_session_missing');
@@ -117,6 +117,8 @@ export async function readVerifiedSessionBalance(env, session, onStage) {
     if (!Array.isArray(data?.records)) throw balanceError('balance_ledger_unavailable', 503);
     rows.push(...data.records);
     if (!data.offset) {
+      // History needs the complete ledger even when validation below rejects the job.
+      onLedgerRead?.(rows);
       const summary=calculateVerifiedSessionBalance(session, rows, env);
       onStage?.("credit_session_validation");
       if(!sessionNeedsCreditRead(env,session))return {...summary,paid_credit_thb:0,bonus_credit_thb:0,credit_applied_thb:0,credit_claim_id:null};

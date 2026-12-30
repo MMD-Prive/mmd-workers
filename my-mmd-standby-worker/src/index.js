@@ -317,6 +317,25 @@ export const STANDBY_INTERNALS = Object.freeze({
 export default {
   async fetch(request, env = {}) {
     const path = normalizedPath(request);
+    if (env.MY_MMD_CANONICAL_ENTRY === "https://mmdbkk.com" && ["GET", "HEAD"].includes(request.method)) {
+      const source = new URL(request.url);
+      const suffix = path.slice(BACKUP_UI_PREFIX.length).replace(/\/+$/, "");
+      if (BACKUP_LIFF_SHELL_PATHS.has(path) ||
+          ((path === BACKUP_UI_PREFIX || path.startsWith(BACKUP_UI_PREFIX + "/")) && Object.hasOwn(UI_VIEWS, suffix))) {
+        const target = new URL("/member/liff", "https://mmdbkk.com");
+        if (BACKUP_LIFF_SHELL_PATHS.has(path)) {
+          // A backup OAuth code is bound to its own redirect URI.
+          if (["code","state","error","liffRedirectUri"].some(k => source.searchParams.has(k)))
+            return forwardCanonical(request, env, { shell: true });
+          target.search = source.search;
+        } else {
+          target.searchParams.set("intent", "status");
+          target.searchParams.set("view", UI_VIEWS[suffix]);
+        }
+        return new Response(null, {status:303, headers:{location:target.href,
+          "cache-control":"private, no-store","referrer-policy":"no-referrer"}});
+      }
+    }
     if (path === BACKUP_HEALTH_PATH) return health(request, env);
     if (path === BACKUP_UI_PREFIX || path.startsWith(`${BACKUP_UI_PREFIX}/`)) return backupUiRedirect(request);
     if (BACKUP_LIFF_SHELL_PATHS.has(path)) return forwardCanonical(request, env, { shell: true });

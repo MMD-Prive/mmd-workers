@@ -1,7 +1,10 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+export { CoModelIntakeObject } from "./co-model-intake-object";
+import type { CoModelIntakeObject } from "./co-model-intake-object";
 import { fetchPartnerCoModel, CO_MODEL_SCOPE_PATH } from '../../shared/co-model-service.mjs';
 import { coModelView, renderCoModel } from '../../shared/co-model-readonly.mjs';
 import { handleAnnouncements, type CandidateSnapshot } from "./partner-announcements";
-import { travelEtaFromEvents } from "../../shared/model-travel-eta.mjs";
+import { travelEtaFromSession } from "../../shared/model-travel-eta.mjs";
 import { customerSessionLifecycle } from "../../shared/model-travel-lifecycle.mjs";
 import { resolveModelSalesOffer } from "../../shared/model-sales-control-v1.mjs";
 import { handleRelaxSpaPartner, isRelaxSpaPartnerRequest } from './relax-spa-partner.mjs';
@@ -177,6 +180,8 @@ const SESSION_FIELDS = {
   endTime: "fldiDSz0wW9Ct9I3P",
   locationName: "fldIiRpaxoafjTkFt",
   customerAckAt: "fldJSS5GNN7quJwa8",
+  modelEtaMinutes: "fldqJi0ewdoVMfYyI",
+  modelEtaUpdatedAt: "fldIDssOFag0D3OQV",
   workLane: "fldzYGziqLqTQaoaK",
   workType: "fldZiv3GeiafJTuRv",
   partnerIdSnapshot: "fld0jkscGAtyX7i2J",
@@ -387,6 +392,25 @@ export default {
     const url = new URL(request.url);
 
     try {
+      if (url.pathname === '/partner/dashboard/co-model-request') {
+        const auth = await verifyPartnerTokenFromRequest(request, runtimeEnv);
+        if (!auth.ok) return auth.response;
+        const id = url.searchParams.get('request') || '';
+        const link = url.searchParams.get('link') || '';
+        const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' };
+        if (!id && !link && request.method === 'GET') {
+          const token = auth.value.token.replace(/[^a-zA-Z0-9_.-]/g, "");
+          return new Response(`<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>MY CO MODEL</title><h1>เปิดคำขอ MY CO MODEL</h1><form method="get"><input type="hidden" name="t" value="${token}"><label>รหัสคำขอ <input name="request" required maxlength="64"></label><label>รหัสลิงก์ <input name="link" required maxlength="64"></label><button>เปิดคำขอ</button></form></html>`, {
+            headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+          });
+        }
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !/^[a-zA-Z0-9_-]{1,64}$/.test(link)) {
+          return new Response('Invalid request', { status: 400, headers });
+        }
+        const store = (env as Env & { CO_MODEL_INTAKE?: DurableObjectNamespace<CoModelIntakeObject> }).CO_MODEL_INTAKE;
+        if (!store) return new Response('Unavailable', { status: 503, headers });
+        return store.get(store.idFromName(id)).receive(auth.value.partnerRecord.id, request, id, link);
+      }
       if (isRelaxSpaPartnerRequest(url.pathname)) {
         const verified = await verifyPartnerTokenFromRequest(request, runtimeEnv);
         if (!verified.ok) {
@@ -3056,24 +3080,12 @@ async function handlePartnerJobDetail(request: Request, env: RuntimeEnv): Promis
   const partnerId = fieldText(verified.value.partnerRecord, MODEL_PARTNERS.partnerId) || "";
   if (!partnerId || fieldText(session, SESSION_FIELDS.partnerIdSnapshot) !== partnerId) return errorResponse(request, env, "partner_session_scope_forbidden", "Job is outside this Partner scope.", 403, false);
   const sessionId = fieldText(session, SESSION_FIELDS.sessionId) || "";
-  let eta: Record<string, unknown> = { status: "unavailable" };
-  if (sessionId) {
-    try {
-      const tableName = String((env as RuntimeEnv & { AIRTABLE_TABLE_JOBS?: string }).AIRTABLE_TABLE_JOBS || "Jobs");
-      const params = new URLSearchParams({filterByFormula: `{session_id}='${escapeFormulaString(sessionId)}'`, maxRecords: "2"});
-      const response = await airtableFetch(env, `${encodeURIComponent(tableName)}?${params}`, {method: "GET"}, true);
-      const payload = await response.json() as {records?: AirtableRecord[]; offset?: string};
-      const rows = payload.records || [];
-      if (!payload.offset && rows.length === 1 && rows[0]?.fields.session_id === sessionId) {
-        const parsed = travelEtaFromEvents(rows[0].fields.events_json);
-        // No conversation payload, attachment, identity, or arbitrary event leaves this API.
-        eta = Object.fromEntries(["status", "arrival_at", "updated_at", "server_now"].filter(key => key in parsed).map(key => [key, parsed[key]]));
-      } else if (!payload.offset && !rows.length) eta = {status: "missing"};
-    } catch { /* an incomplete dependency remains explicitly unavailable */ }
-  }
   const fresh = await getAirtableRecord(env, table, recordId);
   const signature = (row: AirtableRecord) => JSON.stringify([SESSION_FIELDS.partnerIdSnapshot, SESSION_FIELDS.sessionId, SESSION_FIELDS.canonicalModel, SESSION_FIELDS.lifecycle, SESSION_FIELDS.startTime, SESSION_FIELDS.locationName, SESSION_FIELDS.customerAckAt].map(key => row.fields[key]));
   if (signature(session) !== signature(fresh)) return errorResponse(request, env, "job_detail_changed", "Job changed; reload current details.", 409, true);
+  const saved = travelEtaFromSession({ model_eta_minutes: fresh.fields[SESSION_FIELDS.modelEtaMinutes], model_eta_updated_at: fresh.fields[SESSION_FIELDS.modelEtaUpdatedAt] });
+  // No conversation payload, attachment, identity, or location report leaves this API.
+  const eta: Record<string, unknown> = Object.fromEntries(["status", "arrival_at", "updated_at", "server_now"].filter(key => key in saved).map(key => [key, saved[key]]));
   const evidence = await fetchPartnerCoModel(env,{token:verified.value.token,recordId,sessionId});
   const finalAuth=await verifyPartnerTokenFromRequest(request,env);
   const finalSession=await getAirtableRecord(env,table,recordId);
@@ -5110,4 +5122,28 @@ async function handleCoModelScope(request:Request,env:RuntimeEnv):Promise<Respon
  if(!partnerId||fieldText(row,SESSION_FIELDS.partnerIdSnapshot)!==partnerId||fieldText(row,SESSION_FIELDS.sessionId)!==sessionId)return new Response(null,{status:403});
  const scope_revision=await sha256Hex(JSON.stringify([verified.value.partnerRecord.id,verified.value.tokenHash,row.id,row.fields]));
  return Response.json({ok:true,session_record_id:recordId,session_id:sessionId,scope_revision},{headers:{"cache-control":"no-store, private"}});
+}
+
+function eligibleCoModelRecipient(record: AirtableRecord): boolean {
+  return normalizeStatus(fieldText(record, MODEL_PARTNERS.approvalStatus)) === "recognized" &&
+    normalizeStatus(fieldText(record, MODEL_PARTNERS.status)) === "active";
+}
+
+// This named RPC entrypoint is reachable only through its service binding.
+export class CoModelOwnerService extends WorkerEntrypoint<RuntimeEnv> {
+  async recipients() {
+    const records = await listAirtableRecords(this.env, this.env.AIRTABLE_TABLE_MODEL_PARTNERS);
+    return records.filter(eligibleCoModelRecipient).map(record => ({
+      id: record.id,
+      name: fieldText(record, MODEL_PARTNERS.partnerName) || "MY PARTNER",
+    }));
+  }
+
+  async issue(id: string, draft: { partnerId: string; mode: string; description: string }) {
+    const record = await getAirtableRecord(this.env, this.env.AIRTABLE_TABLE_MODEL_PARTNERS, draft.partnerId);
+    if (!eligibleCoModelRecipient(record) || record.id !== draft.partnerId) return { status: 403 };
+    const store = (this.env as RuntimeEnv & { CO_MODEL_INTAKE?: DurableObjectNamespace<CoModelIntakeObject> }).CO_MODEL_INTAKE;
+    if (!store) return { status: 503 };
+    return store.get(store.idFromName(id)).manage({role:"owner"}, id, "issue_once", draft);
+  }
 }
