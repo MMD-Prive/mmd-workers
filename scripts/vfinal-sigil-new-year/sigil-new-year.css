@@ -1,4 +1,4 @@
-body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-home-hero > img {
+body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-private-hero img {
   content: url("./_sigil-new-year-2027.png");
   height: auto;
   aspect-ratio: 2 / 3;
@@ -11,3 +11,60 @@ body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-home-hero .n
   background: #100e0c;
 }
 body[data-world="sigil"] #app.next-lv[data-view="sigil-home"] .next-home-hero::after { display: none }
+
+/* SĪGIL masthead and full-width navigation, scoped to the verified world. */
+body[data-world="sigil"] #app.next-lv > .next-mast {
+  background: linear-gradient(110deg,#080807,#16120f 70%,#201912);
+  border-bottom: 1px solid rgba(199,180,135,.55);
+  box-shadow: 0 4px 18px rgba(0,0,0,.24);
+  padding-inline: 16px;
+}
+body[data-world="sigil"] #app.next-lv .next-mast-right > span {
+  color: #e8dcc4;
+  letter-spacing: .16em;
+}
+body[data-world="sigil"] #app.next-lv > .next-mast + .rt-lang {
+  background: rgba(205,187,149,.08);
+  border: 1px solid rgba(205,187,149,.5);
+  border-radius: 999px;
+  padding: 2px;
+}
+body[data-world="sigil"] #app.next-lv > .next-mast + .rt-lang button {
+  color: #e8dcc4;
+}
+body[data-world="sigil"] #app.next-lv > .next-mast + .rt-lang button[aria-pressed="true"] {
+  color: #17130f;
+  background: #d1c19f;
+  border-radius: 999px;
+}
+body[data-world="sigil"] #app.next-lv .bottom-nav {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 600px;
+  box-sizing: border-box;
+  min-height: calc(82px + env(safe-area-inset-bottom, 0px));
+  padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px));
+  background: #17130f;
+  border: 0;
+  border-top: 1px solid #aa9871;
+  border-radius: 0;
+  z-index: 100;
+  isolation: isolate;
+}
+body[data-world="sigil"] #app.next-lv .bottom-nav button {
+  min-height: 60px;
+  color: #e8dcc4 !important;
+}
+body[data-world="sigil"] #app.next-lv .bottom-nav button.active {color: #f4e8cb !important}
+body[data-world="sigil"] #app.next-lv .bottom-nav button.active:before {background: #cdbb95}
+body[data-world="sigil"] #app.next-lv :is(.next-mast button,.rt-lang button,.bottom-nav button):focus-visible {
+  outline: 2px solid #e8dcc4;
+  outline-offset: 2px;
+}
+@media (min-width:960px) {
+  body[data-world="sigil"] #app.next-lv .bottom-nav {width:480px}
+}

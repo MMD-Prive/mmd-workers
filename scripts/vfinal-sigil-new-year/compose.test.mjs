@@ -23,6 +23,9 @@ test('preserves Curated and all other staging modules on the pinned V Final base
   assert.match(shell,/_quiet-blue\.css/);
   assert.match(shell,/_sigil-new-year-2027\.png/);
   assert.match(shell,/_sigil-new-year\.css/);
+  const css=readFileSync(new URL('./sigil-new-year.css',import.meta.url),'utf8');
+  assert.match(css,/\.next-private-hero img/);
+  assert.match(css,/content: url\("\.\/_sigil-new-year-2027\.png"\)/);
   assert.match(shell,/d713c0ad/);
   assert.equal(imageSha,'ed0e65216d1a175bf42b0c22d9fd40466176f6221ed19a658db7a62def9ba317');
   assert(old.includes('_quiet-blue.css'));
