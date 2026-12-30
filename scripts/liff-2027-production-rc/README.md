@@ -38,6 +38,7 @@ The insertion is one contiguous block at the head of `handleLiffMemberShell` (th
 ## Assets
 - Heroes 02, 03, 04, 07, 08: existing Webflow CDN from the owner mapping (`docs/design/liff-payment-2027-hero-assets.json`, identical to v316).
 - Hero 01 and unmapped heroes (05, 06, 09, 22 and private variants): v316 images, unchanged, served by the same handler at `/member/liff?signup22_asset=…` with immutable caching. If a CDN hero fails to load, its v316 hero is shown, as in v316.
+- MY STATUS, unresolved screens only (recovery form and no verified package): `hero-my-status/my-status-hiro.webp`, 640×256, cropped from the owner-approved photo. If it fails to load, the v316 recovery hero is shown.
 - Only the signup/renewal/status subset of `assets22.mjs` is embedded (28 files, ≈0.96 MB raw). No payment-scene images. The whole `assets22.mjs` is not inlined.
 - Hero 02 WebP (approved conversion): `hero-02-webp/liff-2027-hero-02-public-membership.webp`, 1122×1402 like the original, q95, PSNR 41.7 dB vs the original PNG, 479 KB (was 2.68 MB). Uploaded to the existing Webflow asset `6b23a4f6bbaf6095bf54eb06` (S3 201, ETag = MD5 `0764df174d2cfdc69ff4e6dce3f97cc5`; CDN serves the same 479,226 bytes). The mapping entry for 02 now points to it.
 
