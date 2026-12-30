@@ -48,6 +48,15 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/internal/admin/social-media*"
 zone_name = "mmdbkk.com"
 
+# Owner chooses up to three TMIB reader comments per episode.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/tmib-comments*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/tmib-comments*"
+zone_name = "mmdbkk.com"
+
 # LINE Notes evidence intake: own only this page and its existing import API.
 [[routes]]
 pattern = "mmdbkk.com/internal/ceo/line-notes-import*"
@@ -1613,6 +1622,11 @@ zone_name = "mmdbkk.com"
 [[routes]]
 pattern = "www.mmdbkk.com/v1/admin/compcards*"
 zone_name = "mmdbkk.com"
+
+[[services]]
+binding = "CO_MODEL_OWNER"
+service = "partners-worker"
+entrypoint = "CoModelOwnerService"
 
 # Store only filtered aggregate runtime metadata in the internal monitor.
 [[tail_consumers]]

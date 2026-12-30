@@ -6575,6 +6575,7 @@ async function createAdminJob(env, body) {
   const payload = {
     client_name,
     model_name,
+    job_visibility: jobVisibility,
     model_work_lane: modelWorkLane,
     job_type,
     job_date,

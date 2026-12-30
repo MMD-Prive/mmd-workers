@@ -1,9 +1,10 @@
-import { customerChoiceTerms } from "./customer-choice-terms.js";
+import { customerChoiceTerms, customerDepositChoiceTerms, customerDepositChoiceOptions } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
-import { acceptedPrices, PRICE_AUDIENCES, priceHasEnded } from "../shared/membership-promotions.mjs";
+import { acceptedPrices, priceHasEnded } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
@@ -11,7 +12,6 @@ import { modelLinkReplaced } from "../shared/model-link-currency.mjs";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
-import { sessionNeedsCreditRead } from "./double-moment-balance.js";
 import { readVerifiedSessionBalance, shouldResolveCustomerBalance, customerBalanceProjection } from "./verified-session-balance.js";
 import { confirmationWorkLane, customerBillingBreakdown } from "./confirmation-customer-presentation.js";
 import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
@@ -257,6 +257,14 @@ export async function handleConfirmationDetails(request, env = {}) {
           }
         }
       }
+      const chosenDeposit = balanceProjection ? null : chosenCustomerDepositAmount(paymentRecord, safePricing);
+      if (chosenDeposit) {
+        safePricing = {
+          ...safePricing,
+          deposit_due_thb: chosenDeposit,
+          balance_thb: (numberOrNull(safePricing.net_price_thb) ?? net) - chosenDeposit,
+        };
+      }
       const paymentNote = paymentRecord?.fields?.[field(env.AT_PAYMENTS__NOTES, "fldjsZIKoJPawlb2u")];
       const selectedFull = display.stage === "full" && claims.payment_type === "deposit" &&
         activePaymentRef === claims.payment_ref && sessionPaymentRef === claims.payment_ref &&
@@ -264,13 +272,6 @@ export async function handleConfirmationDetails(request, env = {}) {
         parseMarkedJson(paymentNote, "MMD Customer Payment Choice v1")?.choice === "full";
       if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" && !selectedFull &&
           !hasFinishedCuratedWork(fields, env) && !display.verified) {
-        display.accepting_payment = false;
-        display.collection_pending = true;
-      }
-      // The balance bill opens only once the job is confirmed (final-intent in double-moment-checkout.js),
-      // and a slip sent before that is refused. Do not ask for the money before it can be recorded.
-      if (env.DOUBLE_MOMENT_COORDINATOR && sessionNeedsCreditRead(env, session) && display.stage === "final" && !display.verified && display.amount_due_thb > 0 &&
-          !["confirmed", "booked", "in_progress", "completed"].includes(text(fields[SESSION_FIELDS.sessionStatus] ?? fields["Session Status"], 120).toLowerCase().replace(/[ -]+/g, "_"))) {
         display.accepting_payment = false;
         display.collection_pending = true;
       }
@@ -470,8 +471,8 @@ async function membershipOrderDetails(env, claims) {
   let expected, prices = [], audience = "signup";
   if (publicOrder) {
     if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
-    prices = await paymentPrices(env);
-    expected = acceptedPrices(prices, audience, packageCode);
+    if (publicOrder[1] === "mmd_member") prices = await paymentPrices(env);
+    expected = publicOrder[1] === "mmd_member" ? acceptedPrices(prices, audience, packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
   } else if (renewal) {
     // The renewal card sells at the renewal price, or at the signup price when its own note says so.
     const rule = /^source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=([a-z0-9_]+)(?:;|$)/.exec(notes)?.[1];
@@ -481,8 +482,7 @@ async function membershipOrderDetails(env, claims) {
     expected = acceptedPrices(prices, audience, packageCode);
   } else if (publicRenewal) {
     if (publicRenewal !== packageCode || !/^source=line_liff;intent=renew;requested_stage=renewal(?:;|$)/.test(notes)) return null;
-    prices = await paymentPrices(env);
-    expected = { has: amount => isPublicRenewalPrice(publicRenewal, amount, prices) };
+    expected = { has: amount => isPublicRenewalPrice(publicRenewal, amount) };
   } else if (ownerRenewal) {
     // The owner's link shows a way to pay only while its approval is current.
     const approval = await paymentRenewalApproval(env, { sessionId: sid, packageCode });
@@ -504,7 +504,7 @@ async function membershipOrderDetails(env, claims) {
     && open(PAYMENT_FIELDS.intentStatus, "pending confirmation")
     && open(PAYMENT_FIELDS.verificationStatus, "pending_review")
     && !proof && !payment.proof_received && !payment.verified;
-  if (payment.accepting_payment && (publicRenewal ? PRICE_AUDIENCES : [audience]).some(lane => priceHasEnded(prices, lane, packageCode, amount))) {
+  if (payment.accepting_payment && priceHasEnded(prices, audience, packageCode, amount)) {
     payment.accepting_payment = false;
     payment.price_ended = true;
   }
@@ -521,7 +521,7 @@ function customerPaymentDisplay({ paymentRecord, proofRecord, pricing, customerA
   let amountDue = null;
 
   if (storedStage) {
-    amountDue = paymentAmountDue(storedStage, pricing, customerAmountDue);
+    amountDue = chosenCustomerDepositAmount(paymentRecord, pricing) ?? paymentAmountDue(storedStage, pricing, customerAmountDue);
   } else if (customerAmountDue !== null) {
     amountDue = customerAmountDue;
   } else {
@@ -551,6 +551,20 @@ function customerPaymentDisplay({ paymentRecord, proofRecord, pricing, customerA
     proof_received: proofReceived,
     verified,
   };
+}
+
+// A customer-selected 30/50% deposit lives on the canonical Payment amount,
+// recorded by the server-validated choice route. Anything outside the agreed
+// deposit..net window falls back to the agreed deposit.
+function chosenCustomerDepositAmount(paymentRecord, pricing) {
+  const fields = paymentRecord?.fields || {};
+  if (normalizePaymentStage(fields[PAYMENT_FIELDS.paymentStage] || fields[PAYMENT_FIELDS.paymentType]) !== "deposit") return null;
+  const choice = parseMarkedJson(fields.fldjsZIKoJPawlb2u ?? fields.note ?? fields.notes, "MMD Customer Payment Choice v1")?.choice;
+  if (choice !== "deposit_30" && choice !== "deposit_50") return null;
+  const amount = numberOrNull(fields[PAYMENT_FIELDS.amountThb]);
+  const floor = numberOrNull(pricing?.deposit_due_thb);
+  const net = numberOrNull(pricing?.net_price_thb);
+  return Number.isSafeInteger(amount) && floor > 0 && net > 0 && amount > floor && amount < net ? amount : null;
 }
 
 function paymentAmountDue(stage, pricing, customerAmountDue) {
@@ -736,11 +750,14 @@ async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forPr
     throw choiceError("confirmation_session_mismatch");
   }
   const lane = text(fields[field(env.AT_SESSIONS__MODEL_WORK_LANE, "fldzYGziqLqTQaoaK")] ?? fields.model_work_lane, 80).toLowerCase();
-  const terms = customerChoiceTerms(fields, env);
+  const terms = customerDepositChoiceTerms(fields, env);
   const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
   const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
   const total = numberOrNull(fields[field(env.AT_SESSIONS__AMOUNT_THB, SESSION_FIELDS.amountThb)]);
-  if (lane !== "public_model" || !terms || !(terms.deposit_amount_thb > 0) ||
+  const options = terms ? customerDepositChoiceOptions(terms.deposit_amount_thb, total) : [];
+  // Public terms must sit on a Public lane; Private terms must not.
+  if (!terms || (terms.lane === "public_model") !== (lane === "public_model") || !options.length ||
+      !(terms.deposit_amount_thb > 0) ||
       !(total > 0) || numberOrNull(pricing?.net_price_thb) !== total ||
       numberOrNull(pricing?.deposit_due_thb) !== terms.deposit_amount_thb ||
       terms.deposit_amount_thb >= total ||
@@ -754,12 +771,17 @@ async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forPr
   const paymentFields = payment.fields || {};
   const currentStage = normalizePaymentStage(paymentFields[PAYMENT_FIELDS.paymentStage] || paymentFields[PAYMENT_FIELDS.paymentType]);
   const currentAmount = numberOrNull(paymentFields[PAYMENT_FIELDS.amountThb]);
-  const expectedAmount = currentStage === "full" ? total : terms.deposit_amount_thb;
+  const recordedChoice = parseMarkedJson(
+    paymentFields[field(env.AT_PAYMENTS__NOTES, "fldjsZIKoJPawlb2u")] ?? paymentFields.note ?? paymentFields.notes,
+    "MMD Customer Payment Choice v1")?.choice;
+  const selected = currentStage === "full" ? "full"
+    : options.some(option => option.choice === recordedChoice && option.choice.startsWith("deposit_")) ? recordedChoice : "deposit";
+  const expectedAmount = options.find(option => option.choice === selected)?.amount_thb;
   if (!["deposit", "full"].includes(currentStage) || currentAmount !== expectedAmount ||
       (forProof && currentStage !== "full")) {
     throw choiceError("payment_choice_not_available");
   }
-  if (forProof) return { session, payment, terms, total, currentStage };
+  if (forProof) return { session, payment, terms, total, currentStage, options, selected };
 
   const proof = await findProofEvidence(env, originalRef);
   const pending = paymentChoiceState(paymentFields[PAYMENT_FIELDS.paymentStatus]) === "pending" &&
@@ -776,7 +798,7 @@ async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forPr
       summary.records.length !== 1 || summary.records[0]?.id !== payment.id) {
     throw choiceError("payment_choice_locked");
   }
-  return { session, payment, terms, total, currentStage };
+  return { session, payment, terms, total, currentStage, options, selected };
 }
 
 // Proof intake keeps the original deposit token after the server-approved
@@ -823,7 +845,7 @@ export async function handleCustomerPaymentChoice(request, env = {}) {
   const choice = clean(body?.choice, 20).toLowerCase();
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join(",") !== "choice,expected_role,t" ||
-      body.expected_role !== "customer" || !["options", "deposit", "full"].includes(choice)) {
+      body.expected_role !== "customer" || !["options", "deposit", "deposit_30", "deposit_50", "full"].includes(choice)) {
     return withCors(request, env, json({ ok: false, error: "invalid_payment_choice" }, 400));
   }
   try {
@@ -836,34 +858,38 @@ export async function handleCustomerPaymentChoice(request, env = {}) {
         schema: "customer_payment_choice_v1",
         payment_ref: claims.payment_ref,
         payment_stage: context.currentStage,
+        selected_choice: context.selected,
         deposit_thb: context.terms.deposit_amount_thb,
         full_thb: context.total,
+        options: context.options,
       }));
     }
     const result = await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, claims.payment_ref, async () => {
       const context = await readCuratedCustomerPaymentChoice(env, claims, claims.payment_ref);
-      if (choice === "deposit" && context.currentStage === "full") throw choiceError("payment_choice_locked");
-      const amount = choice === "full" ? context.total : context.terms.deposit_amount_thb;
-      if (context.currentStage === choice) {
-        return { ...context, amount, idempotent: true };
+      const option = context.options.find(candidate => candidate.choice === choice);
+      if (!option) throw choiceError("payment_choice_not_available");
+      const amount = option.amount_thb;
+      const stage = choice === "full" ? "full" : "deposit";
+      if (context.selected === choice) {
+        return { ...context, amount, stage, idempotent: true };
       }
       const fields = context.payment.fields || {};
       await patchCustomerPaymentChoice(env, context.payment, {
         [field(env.AT_PAYMENTS__AMOUNT, PAYMENT_FIELDS.amountThb)]: amount,
-        [PAYMENT_FIELDS.paymentStage]: choice,
-        [field(env.AT_PAYMENTS__PAYMENT_TYPE, "fldydUWHhqVLMkNSC")]: choice,
-        [field(env.AT_PAYMENTS__DEPOSIT_STATUS, "fldD0mQWTfdmyBAeT")]: choice === "deposit" ? "minimum_met" : null,
+        [PAYMENT_FIELDS.paymentStage]: stage,
+        [field(env.AT_PAYMENTS__PAYMENT_TYPE, "fldydUWHhqVLMkNSC")]: stage,
+        [field(env.AT_PAYMENTS__DEPOSIT_STATUS, "fldD0mQWTfdmyBAeT")]: stage === "deposit" ? "minimum_met" : null,
         [PAYMENT_FIELDS.promptPayUrl]: null,
         [field(env.AT_PAYMENTS__NOTES, "fldjsZIKoJPawlb2u")]: customerChoiceAudit(fields.fldjsZIKoJPawlb2u ?? fields.note ?? fields.notes, choice),
       });
       const fresh = await findPayment(env, claims.payment_ref, claims.session_id);
       const freshFields = fresh?.fields || {};
       if (!fresh?.id || fresh.id !== context.payment.id ||
-          normalizePaymentStage(freshFields[PAYMENT_FIELDS.paymentStage]) !== choice ||
+          normalizePaymentStage(freshFields[PAYMENT_FIELDS.paymentStage]) !== stage ||
           numberOrNull(freshFields[PAYMENT_FIELDS.amountThb]) !== amount) {
         throw choiceError("payment_choice_readback_failed", 503);
       }
-      return { ...context, amount, idempotent: false };
+      return { ...context, amount, stage, idempotent: false };
     });
     return withCors(request, env, json({
       ok: true,
@@ -872,7 +898,7 @@ export async function handleCustomerPaymentChoice(request, env = {}) {
       session_id: claims.session_id,
       payment_ref: claims.payment_ref,
       choice,
-      payment_stage: choice,
+      payment_stage: result.stage,
       amount_due_thb: result.amount,
       idempotent: result.idempotent,
     }));

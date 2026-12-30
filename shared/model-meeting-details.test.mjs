@@ -75,6 +75,23 @@ test('wrong-location report keeps the agreed venue, and records Events-owned ETA
   f.record.fields.model_session_state='met_customer';assert.equal((await f.call({...report(),report_id:'new-report-after-meeting'})).status,409);
 }));
 
+// Events confirms ETA storage, not permission to rewind a later lifecycle state.
+for (const from of ['nearby','arrived']) {
+  test('wrong-location from '+from+' requires review and a retry cannot duplicate ETA or rewind state',async()=>runtimeFixture(async f=>{
+    f.record.fields.model_session_state=from;
+    for (let attempt=0;attempt<2;attempt++) {
+      const response=await f.call();
+      assert.equal(response.status,409);
+      assert.equal((await response.json()).error,'location_report_state_review_required');
+      assert.equal(f.record.fields.model_session_state,from);
+      assert.equal(f.record.fields.location_name,'Agreed Hotel Lobby');
+      assert.deepEqual(f.sessionWrites,[]);
+      assert.equal(f.etaWrites.length,1);
+      assert.equal(f.record.fields.model_eta_minutes,18);
+    }
+  }));
+}
+
 test('failed ETA publication or a changed session during the report never returns false success or changes state',async()=>runtimeFixture(async f=>{
   const events=f.env.EVENTS_WORKER;
   f.env.EVENTS_WORKER={fetch:async()=>Response.json({ok:false,error:'storage_unavailable'},{status:503})};

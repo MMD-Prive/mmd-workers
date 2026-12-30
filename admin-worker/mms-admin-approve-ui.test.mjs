@@ -85,19 +85,15 @@ test('approve wiring is idempotent and preserves ordinary application save behav
   assert.match(once, /setRuntime\('บันทึกใบสมัครแล้ว','ok'\)/);
 });
 
-test('MMS jobs wiring adds a canonical work lane and explicit create-job action', () => {
+test('MMS jobs wiring adds a canonical work lane without the retired MMD bill', () => {
   const once = wireMmsJobsUi(renderMmsAdminPage());
   const twice = wireMmsJobsUi(once);
   assert.equal(twice, once);
   assert.ok(once.includes(MMS_JOBS_UI_MARKER));
   assert.match(once, /งาน MMS/);
-  assert.match(once, /สร้างงาน MMD/);
+  assert.doesNotMatch(once, /สร้างงาน MMD|data-mms-create-job|payment_type:payment/);
   assert.match(once, /\/v1\/admin\/mms/);
   assert.match(once, /\/jobs/);
-  assert.match(once, /\/prebookings\/.*\/job/);
-  assert.match(once, /amount_thb:amount/);
-  assert.match(once, /payment_type:payment/);
-  assert.match(once, /Confirmed แล้ว/);
 });
 
 test('MMS ops home surfaces real applicant, coordination, and canonical work lanes', () => {
@@ -186,13 +182,13 @@ test('MMS job receipts preserve a server-side link back to the prebooking', () =
   assert.equal(linkedSessionFromNotes(receipt), 'sess_123');
 });
 
-test('MMS runtime exposes canonical jobs read and explicit prebooking-to-job bridge', () => {
+test('MMS runtime exposes canonical jobs read and retires the prebooking-to-MMD-job bridge', () => {
   assert.match(runtimeSource, /wireMmsJobsUi/);
   assert.match(runtimeSource, /`\$\{API_PREFIX\}\/jobs`/);
   assert.match(runtimeSource, /prebookings\\\/\(mmspre_/);
   assert.match(runtimeSource, /\/job\$/);
-  assert.match(runtimeSource, /coreWorker\.fetch/);
-  assert.match(runtimeSource, /\/v1\/admin\/job\/create/);
+  assert.match(runtimeSource, /mms_job_uses_quote/);
+  assert.doesNotMatch(runtimeSource, /coreWorker\.fetch|\/v1\/admin\/job\/create/);
   assert.match(runtimeSource, /AIRTABLE_TABLE_SESSIONS/);
   assert.match(runtimeSource, /linkedSessionFromNotes/);
 });

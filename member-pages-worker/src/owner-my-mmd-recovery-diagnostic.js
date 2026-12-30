@@ -140,6 +140,25 @@ export async function handleOwnerMyMmdRecoveryDiagnosticRpc(request, env = {}, d
   });
 }
 
+// Owner-only receipt evidence. Mailbox proof is not membership approval.
+function legacyMailboxReview(fields, detail) {
+  if (fields.match_type !== "line_ofc_email") return {};
+  const proof = plain(detail.legacy_email_proof) ? detail.legacy_email_proof : {};
+  const stageId = safeText(detail.legacy_stage_record_id, 80);
+  const verifiedAt = safeTimestamp(fields.email_verified_at);
+  const validStage = /^rec[A-Za-z0-9]{6,32}$/.test(stageId);
+  const verified = validStage && proof.stage_record_id === stageId &&
+    /^[a-f0-9]{64}$/.test(String(proof.approval_hash || "")) &&
+    fields.verification_method === "email_otp" && !!verifiedAt &&
+    safeTimestamp(proof.verified_at) === verifiedAt;
+  return { legacy_mailbox_review: {
+    stage_record_id: validStage ? stageId : null,
+    email_verified: verified,
+    verified_at: verified ? verifiedAt : null,
+    owner_review_pending: verified && ["review_required","pending_verification","email_verified"].includes(fields.status),
+  } };
+}
+
 async function readIdentityRecoveryRequest(env, lineUserId, mergeRequestId = "") {
   const apiKey = text(env.AIRTABLE_API_KEY);
   const baseId = text(env.AIRTABLE_BASE_ID);
@@ -178,6 +197,7 @@ async function readIdentityRecoveryRequest(env, lineUserId, mergeRequestId = "")
       verified_line_identity: { verified: Boolean(lineUserId) && canonicalLineId(fields.line_user_id) === lineUserId, tail: canonicalLineId(fields.line_user_id)?.slice(-6) || null },
       claimed_name: nickname || null,
       claimed_name_source: nickname ? "customer_submitted_nickname" : null,
+      ...legacyMailboxReview(fields, detail),
       matching: {
         state: safeText(detail.state, 80) || safeText(fields.status, 80) || "unresolved",
         match_type: safeText(fields.match_type, 100) || safeText(detail.match_type, 100) || null,
@@ -208,7 +228,7 @@ async function readIdentityRecoveryInbox(env) {
     const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(new Request(url, { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, signal: controller.signal })) : await fetch(new Request(url, { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, signal: controller.signal }));
     const payload = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(payload?.records)) return { state: "unavailable", items: [] };
-    return { state: "available", items: payload.records.map((record) => { const f = plain(record.fields) ? record.fields : {}; let d = {}; try { d = plain(JSON.parse(String(f.payload_json || "{}"))) ? JSON.parse(String(f.payload_json || "{}")) : {}; } catch {} return { request_id: safeText(f.merge_request_id, 80) || null, status: safeText(f.status, 80) || "unknown", submitted: { email: safeContact(f.identity_email) || null, phone: safeContact(f.identity_phone) || null }, claimed_name: safeText(d.nickname_hint, 120) || null, match_type: safeText(f.match_type, 100) || null, unresolved: ["pending_verification", "email_verified", "approved", "review_required", "unknown"].includes(safeText(f.status, 80).toLowerCase()), created_at: safeTimestamp(f.created_at) }; }) };
+    return { state: "available", items: payload.records.map((record) => { const f = plain(record.fields) ? record.fields : {}; let d = {}; try { d = plain(JSON.parse(String(f.payload_json || "{}"))) ? JSON.parse(String(f.payload_json || "{}")) : {}; } catch {} return { request_id: safeText(f.merge_request_id, 80) || null, status: safeText(f.status, 80) || "unknown", submitted: { email: safeContact(f.identity_email) || null, phone: safeContact(f.identity_phone) || null }, claimed_name: safeText(d.nickname_hint, 120) || null, match_type: safeText(f.match_type, 100) || null, ...legacyMailboxReview(f, d), unresolved: ["pending_verification", "email_verified", "approved", "review_required", "unknown"].includes(safeText(f.status, 80).toLowerCase()), created_at: safeTimestamp(f.created_at) }; }) };
   } catch { return { state: "unavailable", items: [] }; } finally { clearTimeout(timer); }
 }
 

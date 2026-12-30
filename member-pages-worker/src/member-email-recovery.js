@@ -39,6 +39,7 @@ const TABLES = {
   accessEvidence: "Client Access Evidence",
   lineOfc: "LINE OFC Client Import Staging",
   mergeRequests: "MMD — Identity Merge Requests",
+  memberEntitlements: "MMD — Member Entitlements",
 };
 const RIGHTS_SOURCE = "my_mmd_entitlement_resolver_v1";
 const ACCESS_EVIDENCE_APPROVED_STATUS = "approved_evidence";
@@ -56,7 +57,7 @@ async function existingRecovery(env, subject) {
   const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}`);
   url.searchParams.set("filterByFormula", `AND({line_user_id}=${formulaString(line)},{status}!="rejected")`);
   url.searchParams.set("maxRecords", "2");
-  for (const field of ["line_user_id", "status", "merge_request_id", "source_path", "email_verified_at", "match_type", "Candidate Member", "identity_email"]) url.searchParams.append("fields[]", field);
+  for (const field of ["line_user_id", "status", "merge_request_id", "source_path", "email_verified_at", "match_type", "Candidate Member", "Candidate Client", "Pre-Session Candidate", "identity_email", "reviewed_at", "applied_at", "payload_json"]) url.searchParams.append("fields[]", field);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
@@ -72,7 +73,10 @@ async function existingRecovery(env, subject) {
         typeof fields.merge_request_id !== "string" || !/^IMR-[A-F0-9]{20}$/.test(fields.merge_request_id)) {
       throw Error("recovery_requires_manual_check");
     }
-    return { merge_request_id: fields.merge_request_id, record_id: page.records[0].id, resumed: true, otp: !fields.email_verified_at && ["pending_verification","review_required"].includes(fields.status) && fields.match_type === "exact_member_email" && fields["Candidate Member"]?.length === 1 && !!fields.identity_email, verified: !!fields.email_verified_at };
+    return { merge_request_id: fields.merge_request_id, record_id: page.records[0].id, resumed: true,
+      otp: !fields.email_verified_at && ["pending_verification","review_required"].includes(fields.status) && fields.match_type === "exact_member_email" && fields["Candidate Member"]?.length === 1 && !!fields.identity_email,
+      legacyOtpFields: fields.match_type === "line_ofc_email" && !fields.email_verified_at ? fields : null,
+      verified: !!fields.email_verified_at };
   } finally { clearTimeout(timer); }
 }
 
@@ -83,7 +87,14 @@ export async function resumeStatusRecovery(request, env, session, data) {
   try {
     const receipt = await existingRecovery(env, session.line_user_id);
     if (!receipt) return data;
-    recovery = { state: "review_required", merge_request_id: receipt.merge_request_id, ...(receipt.otp && env.RECOVERY_EMAIL?.send ? {email_otp:true} : {}), ...(receipt.verified ? {email_verified:true} : {}) };
+    // A Staging hint alone is not a mailbox authorization. Check the Owner's
+    // current source review before offering the same existing OTP controls.
+    let legacyOtp = false;
+    if (receipt.legacyOtpFields && env.RECOVERY_EMAIL?.send) {
+      try { legacyOtp = !!(await reviewedLegacyOtpTarget(env, session.line_user_id, receipt.legacyOtpFields)); }
+      catch { /* fail closed: keep the existing manual-review receipt */ }
+    }
+    recovery = { state: "review_required", merge_request_id: receipt.merge_request_id, ...((receipt.otp || legacyOtp) && env.RECOVERY_EMAIL?.send ? {email_otp:true} : {}), ...(receipt.verified ? {email_verified:true} : {}) };
   } catch {
     recovery = { state: "unavailable" };
   }
@@ -93,11 +104,11 @@ export async function resumeStatusRecovery(request, env, session, data) {
 
 export async function handleMemberEmailRecovery(request, env = {}) {
   if (request.method === "OPTIONS") {
-    if (!isApprovedOrigin(request)) return json({ ok: false, error: { code: "ORIGIN_NOT_ALLOWED", message: "Same-origin request required." } }, 403);
+    if (!isApprovedOrigin(request, env)) return json({ ok: false, error: { code: "ORIGIN_NOT_ALLOWED", message: "Same-origin request required." } }, 403);
     return withCors(request, new Response(null, { status: 204, headers: apiHeaders("POST,OPTIONS") }));
   }
   if (request.method !== "POST") return methodNotAllowed("POST");
-  if (!isApprovedOrigin(request)) return json({ ok: false, error: { code: "ORIGIN_NOT_ALLOWED", message: "Same-origin request required." } }, 403);
+  if (!isApprovedOrigin(request, env)) return json({ ok: false, error: { code: "ORIGIN_NOT_ALLOWED", message: "Same-origin request required." } }, 403);
   if (!hasSessionBindings(env)) return unavailable("LIFF_IDENTITY_FOUNDATION_NOT_CONFIGURED");
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) return unavailable("IDENTITY_RECOVERY_STORAGE_NOT_CONFIGURED");
 
@@ -365,6 +376,7 @@ export async function inspectRecoveryEvidence(env = {}, { lineUserId, email = ""
     candidateMemberIds: uniqueRecordIds([...memberIds, ...memberHintIds]).slice(0, 1),
     candidateClientIds: clientIds.slice(0, 1),
     preSessionIds: preSessionIds.slice(0, 1),
+    legacyStageRecordId: match.type === "line_ofc_email" && lineOfc.length === 1 ? safeRecordId(lineOfc[0].id) : "",
     evidenceSources: evidenceSources({ members, clients, preSession, accessEvidence, lineOfc, memberHintMatches, clientsPhone, clientsTelegram, lineOfcPhone, lineOfcTelegram, clientsNickname, preSessionNickname, lineOfcNickname }),
   };
 }
@@ -433,6 +445,7 @@ export async function persistMergeRequest(env, { lineUserId, email, memberIdCand
       match_confidence: result.confidence,
       evidence_sources: result.evidenceSources,
       email_hash: email ? (await keyedDigest(env, `email:${email}`)).slice(0, 24) : null,
+      ...(result.legacyStageRecordId ? { legacy_stage_record_id: result.legacyStageRecordId } : {}),
       phone_hash: phone ? (await keyedDigest(env, `phone:${phone}`)).slice(0, 24) : null,
       telegram_username_hash: telegramUsername ? (await keyedDigest(env, `telegram:${telegramUsername}`)).slice(0, 24) : null,
       nickname_hint: nickname || null,
@@ -619,7 +632,14 @@ function normalizePath(pathname) { return String(pathname || "/").toLowerCase().
 function hasSessionBindings(env) { return Boolean(env.LIFF_IDENTITY_KV && String(env.LIFF_SESSION_SECRET || "").length >= 16); }
 function hasUnexpectedKeys(body, allowed) { return Object.keys(body || {}).some((key) => !allowed.has(key)); }
 function hasBrowserIdentityClaims(body) { return Object.keys(body || {}).some((key) => BROWSER_IDENTITY_FIELDS.has(key)); }
-function isApprovedOrigin(request) { return APPROVED_ORIGINS.has(request.headers.get("origin") || ""); }
+function isApprovedOrigin(request, env = {}) {
+  const origin = request.headers.get("origin") || "";
+  if (APPROVED_ORIGINS.has(origin)) return true;
+  return env.LEGACY_STAGING_RECOVERY_ENABLED === "true" &&
+    env.CARE_BACK_STAGING_MODE === "synthetic" && !!env.AIRTABLE_HTTP?.fetch && !!env.RECOVERY_EMAIL?.send &&
+    origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" &&
+    new URL(request.url).origin === origin;
+}
 function exactToken(value, maxLength = 8192) { const text = String(value || "").trim(); return text && text.length <= maxLength && /^[A-Za-z0-9._~-]+$/.test(text) ? text : ""; }
 function cookieValue(request, name) { for (const part of (request.headers.get("cookie") || "").split(";")) { const [key, ...rest] = part.trim().split("="); if (key === name) return exactToken(rest.join("="), 8192); } return ""; }
 function sessionCookie(value, maxAge) { return `${SESSION_COOKIE}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`; }
@@ -704,6 +724,73 @@ function apiHeaders(methods = "POST,OPTIONS") { return { "content-type": "applic
 function json(body, status = 200, options = {}) { const headers = new Headers(apiHeaders()); if (options.allow) headers.set("allow", options.allow); for (const cookie of options.cookies || []) headers.append("set-cookie", cookie); return new Response(JSON.stringify(body), { status, headers }); }
 function withCors(request, response) { const headers = new Headers(response.headers); const origin = request.headers.get("origin") || ""; if (APPROVED_ORIGINS.has(origin)) headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); return new Response(response.body, { status: response.status, statusText: response.statusText, headers }); }
 
+// Off by default. Enable only in an isolated QA composition with injected
+// registry and mail transports. An Owner must first review the archived
+// #client evidence using the existing Staging manual-review decision fields.
+// The second (post-OTP) ownership review remains independent.
+async function reviewedLegacyOtpTarget(env, subject, fields) {
+  if (env.LEGACY_STAGING_RECOVERY_ENABLED !== "true" || env.CARE_BACK_STAGING_MODE !== "synthetic" || !env.AIRTABLE_HTTP?.fetch ||
+      !env.RECOVERY_EMAIL?.send || !canonicalLineId(subject) ||
+      fields?.match_type !== "line_ofc_email" || fields.line_user_id !== subject ||
+      fields.source_path !== "/member/api/liff/recovery" ||
+      !["pending_verification","review_required"].includes(fields.status) ||
+      fields.reviewed_at || fields.applied_at ||
+      ["Candidate Member","Candidate Client","Pre-Session Candidate"].some(key =>
+        fields[key] != null && (!Array.isArray(fields[key]) || fields[key].length !== 0))) return null;
+  const email = normalizeEmail(fields.identity_email);
+  if (!email || !email.endsWith(".invalid") || /[<>,;\\\s]/.test(email)) return null;
+  let payload;
+  try { payload = JSON.parse(fields.payload_json || ""); } catch { return null; }
+  if (!payload || payload.match_type !== "line_ofc_email" || payload.line_conflict === true ||
+      payload.email_hash !== (await keyedDigest(env, `email:${email}`)).slice(0,24) ||
+      !Array.isArray(payload.evidence_sources) || payload.evidence_sources.length !== 1 ||
+      payload.evidence_sources[0] !== "line_ofc_email_candidate") return null;
+  const stageTable = tableName(env.AIRTABLE_TABLE_LINE_OFC_CLIENT_IMPORT_STAGING, TABLES.lineOfc);
+  const members = tableName(env.AIRTABLE_TABLE_MEMBERS, TABLES.members);
+  const clients = tableName(env.AIRTABLE_TABLE_CLIENTS, TABLES.clients);
+  const entitlements = tableName(env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS, TABLES.memberEntitlements);
+  const memberLine = env.AIRTABLE_MEMBERS_LINE_USER_ID_FIELD || "line_id";
+  const clientLine = env.AIRTABLE_CLIENTS_LINE_USER_ID_FIELD || "line_user_id";
+  const memberEmails = [...new Set([env.AIRTABLE_MEMBERS_EMAIL_FIELD || "Contact Email", "email"])];
+  const clientEmails = csvFields(env.AIRTABLE_CLIENTS_EMAIL_FIELDS || "Contact Email,email");
+  const lookup = (table, filterByFormula) => airtableList(env, table, { filterByFormula, maxRecords:2, complete:true });
+  const byEither = (emailFields, lineField) => `OR(${emailFormula(emailFields,email)},${exactTextFormula([lineField],subject)})`;
+  const [staging, lineStages, existingMembers, existingClients, existingEntitlements] = await Promise.all([
+    lookup(stageTable, emailFormula(["email_candidate"],email)),
+    lookup(stageTable, exactTextFormula(["line_user_id"],subject)),
+    lookup(members, byEither(memberEmails,memberLine)),
+    lookup(clients, byEither(clientEmails,clientLine)),
+    lookup(entitlements, byEither(["member_email"],env.AIRTABLE_ENTITLEMENT_LINE_USER_ID_FIELD || "line_user_id")),
+  ]);
+  // Never select one from duplicates, an existing canonical owner, or a
+  // different Staging identity. All five reads must be complete and exact.
+  if (staging.length !== 1 || existingMembers.length || existingClients.length || existingEntitlements.length) return null;
+  const row = staging[0], f = row.fields || {};
+  const pinned = payload.legacy_stage_record_id;
+  if (!safeRecordId(row.id) || (pinned != null && pinned !== row.id) ||
+      lineStages.some(other => other.id !== row.id || other.fields?.line_user_id !== subject) || lineStages.length > 1 ||
+      normalizeEmail(f.email_candidate) !== email ||
+      (f.line_user_id && f.line_user_id !== subject) ||
+      (f.matched_client != null && (!Array.isArray(f.matched_client) || f.matched_client.length)) ||
+      f.matched_client_id || !String(f.import_id || "").trim() ||
+      !String(f.source_file_title || "").trim() ||
+      !/(?:^|[\s,;])#client(?=$|[\s,;])/i.test(String(f.line_tags_raw || "")) ||
+      f.dry_run_only !== true ||
+      !["review_required","ready_to_commit"].includes(f.review_status) ||
+      f.decision !== "create_new_client" || f.decision_source !== "manual_review" ||
+      !String(f.reviewed_by || "").trim() || !String(f.review_note || "").trim() ||
+      !Number.isFinite(Date.parse(f.reviewed_at)) || Date.parse(f.reviewed_at) > Date.now()) return null;
+  // Bind the OTP to the exact current review/source, not to mutable browser
+  // claims. Do not return raw archive text or reviewer data to the customer.
+  const approvalHash = await keyedDigest(env, JSON.stringify([
+    row.id, f.import_id, f.source_file_title, f.line_tags_raw, f.email_candidate,
+    f.line_user_id || "", f.review_status, f.decision, f.decision_source,
+    f.reviewed_by, f.reviewed_at, f.review_note, f.raw_note || "",
+    f.membership_parse_json || "", f.proposed_entitlement_json || ""
+  ]));
+  return {email, stageRecordId:row.id, approvalHash, payload};
+}
+
 async function recoveryEmailOtp(request, env, body) {
   const stop = (status = 409) => json({ok:false, error:{code:"RECOVERY_REVIEW_REQUIRED"}}, status);
   if (request.headers.get("origin") !== new URL(request.url).origin ||
@@ -727,8 +814,12 @@ async function recoveryEmailOtp(request, env, body) {
     const f = rows[0]?.fields;
     if (rows.length !== 1 || rows[0].id !== receipt.record_id || f?.line_user_id !== line ||
         f.merge_request_id !== body.merge_request_id || f.source_path !== "/member/api/liff/recovery" ||
-        !["pending_verification","review_required"].includes(f.status) || f.reviewed_at || f.applied_at ||
-        f.match_type !== "exact_member_email" || f["Candidate Member"]?.length !== 1 ||
+        !["pending_verification","review_required"].includes(f.status) || f.reviewed_at || f.applied_at) return null;
+    if (f.match_type === "line_ofc_email") {
+      const legacy = await reviewedLegacyOtpTarget(env, line, f);
+      return legacy ? {id:receipt.record_id, ...legacy, verified:!!f.email_verified_at} : null;
+    }
+    if (f.match_type !== "exact_member_email" || f["Candidate Member"]?.length !== 1 ||
         !Array.isArray(f["Candidate Member"]) || !safeRecordId(f["Candidate Member"][0]) ||
         (f["Candidate Client"]?.length || 0) > 1) return null;
     const email = normalizeEmail(f.identity_email);
@@ -771,6 +862,8 @@ async function recoveryEmailOtp(request, env, body) {
     body:JSON.stringify({action:"recovery-otp",op:body.op,scope,proof}) });
   if (!gate.ok || (await gate.json()).ok !== true) return stop(gate.status === 400 ? 400 : 429);
   if (body.op === "send") {
+    // Re-read the approved Staging row just before mailing as well.
+    if (target.stageRecordId && JSON.stringify(await readCase()) !== JSON.stringify(target)) return stop();
     await env.RECOVERY_EMAIL.send({from:"noreply@mmdbkk.com", to:target.email,
       subject:"ยืนยันอีเมลสำหรับ MY STATUS",
       text:"รหัสยืนยันของคุณคือ " + code + " ใช้ได้ 5 นาที กรอกใน MY STATUS เท่านั้น หากไม่ได้ขอรหัส กรุณาเพิกเฉย"});
@@ -781,12 +874,22 @@ async function recoveryEmailOtp(request, env, body) {
   if (JSON.stringify(current) !== JSON.stringify(target) || !(Number(session.expires_at) > Date.now())) return stop();
   const url = "https://api.airtable.com/v0/" + encodeURIComponent(env.AIRTABLE_BASE_ID) + "/" + encodeURIComponent(table) + "/" + target.id;
   const at = new Date().toISOString();
+  const verificationFields = {email_verified_at:at,verification_method:"email_otp"};
+  if (target.stageRecordId) {
+    // Preserve the receipt and attach a bounded, internal audit reference in
+    // its existing JSON field. No canonical record or access mutation.
+    verificationFields.payload_json = JSON.stringify({...target.payload,
+      legacy_stage_record_id:target.stageRecordId,
+      legacy_email_proof:{stage_record_id:target.stageRecordId,approval_hash:target.approvalHash,verified_at:at}});
+  }
   const result = await airtableFetch(env, new Request(url, {method:"PATCH",
     headers:{...airtableHeaders(env),"content-type":"application/json"},
-    body:JSON.stringify({fields:{email_verified_at:at,verification_method:"email_otp"}})}));
+    body:JSON.stringify({fields:verificationFields})}));
   if (!result.ok) return stop(503);
   const saved = await result.json();
   if (saved.id !== target.id || saved.fields?.merge_request_id !== body.merge_request_id ||
-      saved.fields?.line_user_id !== line || Date.parse(saved.fields.email_verified_at) !== Date.parse(at)) return stop(503);
+      saved.fields?.line_user_id !== line || Date.parse(saved.fields.email_verified_at) !== Date.parse(at) ||
+      saved.fields.verification_method !== "email_otp" ||
+      (target.stageRecordId && saved.fields.payload_json !== verificationFields.payload_json)) return stop(503);
   return json({ok:true,data:{state:"owner_review",grants:noGrants()}});
 }

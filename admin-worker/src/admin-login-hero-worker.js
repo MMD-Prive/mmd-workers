@@ -1,3 +1,5 @@
+import {handleCoModelOwner} from "./co-model-owner.js";
+
 import { drainModelCompletionOwner } from "./model-completion-notification.js";
 import { drainTravelNotices } from "./model-travel-notification.js";
 import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';
@@ -5,6 +7,7 @@ import { handlePartnerCoModelRead } from './co-model-partner-read.js';
 import { CO_MODEL_PATH } from '../../shared/co-model-service.mjs';
 import { allowAdminConsoleFrame } from "../../webflow/global/admin-console-views.mjs";
 import { isSocialMediaRequest, handleSocialMedia } from "./social-media.js";
+import { isTmibCommentsRequest, handleTmibComments } from "./tmib-comments-owner.js";
 import { ADMIN_CONSOLE_PATH, renderAdminConsolePage } from "./admin-console-page.js";
 import { isAdminDashboardJobsView } from "./admin-dashboard-jobs.js";
 export { ModelDiscoveryCoordinator } from "./model-customer-discovery-settings.js";
@@ -313,6 +316,12 @@ const adminLoginHeroWorker = {
     // Read-only RPC must return before the generic contact backfill scheduler.
     if (new URL(request.url).pathname === CO_MODEL_PATH) return handlePartnerCoModelRead(request, runtimeEnv);
     const consolePath = new URL(request.url).pathname.replace(/\/+$/g, "") || "/";
+    if (consolePath === "/internal/admin/console/co-model-requests") {
+      const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, consolePath, request.method);
+      if (gate.response) return gate.response;
+      const actor = await readCredentialBoundAdminActor(gate.request || request, runtimeEnv);
+      return handleCoModelOwner(gate.request || request, runtimeEnv, actor);
+    }
     const isConsoleHome = consolePath === "/internal/admin" && ["GET", "HEAD"].includes(request.method.toUpperCase());
     if (consolePath === ADMIN_CONSOLE_PATH || isConsoleHome) {
       const method = request.method.toUpperCase();
@@ -339,6 +348,7 @@ const adminLoginHeroWorker = {
       return handleStandardJoinIntakeRpc(request, runtimeEnv);
     }
     if (isSocialMediaRequest(request)) return handleSocialMedia(request, runtimeEnv);
+    if (isTmibCommentsRequest(request)) return handleTmibComments(request, runtimeEnv);
     if (isDoubleMomentOwnerRequest(request)) return handleDoubleMomentOwnerRequest(request, runtimeEnv);
     if (isHeldDocumentRequest(request)) return handleHeldDocumentRequest(request, runtimeEnv, handleMoneyControlWorkerHome);
     if (isHypeConsoleRequest(request)) return handleHypeConsole(request, runtimeEnv);
