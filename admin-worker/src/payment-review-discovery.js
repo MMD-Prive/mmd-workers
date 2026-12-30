@@ -9,7 +9,7 @@ const positive = value => Number.isFinite(Number(value)) && Number(value) > 0 ? 
 const pending = new Set(["pending", "pending_review", "under_review", "review", "review_required", "needs_review", "unmatched", "new", "submitted"]);
 const cancelled = new Set(["cancelled", "canceled", "rejected", "void", "failed", "refunded"]);
 const paid = new Set(["paid", "verified", "approved"]);
-const stageFields = ["Payment Reference", "payment_ref", "Amount", "Payment Status", "payment_stage", "payment_type", "session_id", "Client"];
+const stageFields = ["Payment Reference", "payment_ref", "Amount", "Payment Status", "Payment Intent Status", "payment_stage", "payment_type", "session_id", "Client"];
 
 export function discoveryTables(env) {
   return {
@@ -103,6 +103,9 @@ export async function recentPaymentJobs({ list, page, tables, paymentsTable, pro
         return text(f.proof_id) && pending.has(text(f.status || "pending").toLowerCase());
       });
       const status = text(p["Payment Status"]).toLowerCase();
+      // A voided request can retain Pending in the payment ledger.
+      const intent = text(p["Payment Intent Status"]).toLowerCase();
+      const closedRequest = pending.has(status) && ["cancelled", "canceled", "void"].includes(intent);
       const singleProof = reviewProofs.length === 1 ? reviewProofs[0] : null;
       const proofFields = singleProof?.fields || {};
       const proofClient = one(proofFields.client || proofFields.Client);
@@ -113,7 +116,7 @@ export async function recentPaymentJobs({ list, page, tables, paymentsTable, pro
         (!one(s.Client) || proofClient === one(s.Client))
       );
       const state = mismatch || inconsistentProof || !ref || positive(p.Amount) === null ? "needs_review"
-        : cancelled.has(status) ? "cancelled"
+        : cancelled.has(status) || closedRequest ? "cancelled"
         : paid.has(status) ? "paid"
         : !pending.has(status) ? "needs_review"
         : reviewProofs.length ? "proof_pending" : "waiting_proof";

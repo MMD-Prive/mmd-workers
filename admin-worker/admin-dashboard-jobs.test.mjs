@@ -346,3 +346,24 @@ test("today puts all canonical post-work states below remaining appointments", (
   }));
   assert.deepEqual(projectJobs(rows, new Date("2026-12-24T05:00:00Z")).map(j => j.session_id), ["confirmed", ...states]);
 });
+
+test("All Jobs shows a reconciled partial deposit instead of the initial 30% quote", () => {
+  const fields = {
+    [FIN.amount]: 20000, [FIN.paidReceived]: 10000, [FIN.balanceDue]: 10000,
+    [FIN.paymentStatus]: { name: "partial" },
+    [FIN.noteA]: '[SIGIL Pricing v1] {"deposit_due_thb":6000,"deposit_received_thb":0,"balance_thb":14000}',
+  };
+  const page = buildJobsPage([{ id: "recA", fields: { session_id: "s-a" } }], { extrasById: { recA: fields } });
+  const f = page.items[0].finance;
+  assert.deepEqual([f.amount_thb, f.deposit_due_thb, f.deposit_received_thb, f.balance_thb], [20000, 10000, 10000, 10000]);
+  assert.equal(projectFinance({ ...fields, [FIN.noteA]: null }).deposit_due_thb, 10000);
+  for (const change of [
+    { [FIN.paymentStatus]: "pending" }, { [FIN.paymentStatus]: "refunded" },
+    { [FIN.paymentStatus]: "paid", [FIN.paidReceived]: 20000, [FIN.balanceDue]: 0 },
+    { [FIN.balanceDue]: 9000 }, { [FIN.paidReceived]: null },
+  ]) {
+    const other = projectFinance({ ...fields, ...change });
+    assert.equal(other.deposit_due_thb, 6000);
+    assert.equal(other.deposit_received_thb, 0);
+  }
+});
