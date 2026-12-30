@@ -21,13 +21,13 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
   return careBackContinuation(event, env) || Boolean(oaMembershipChoice(event, env)) || /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
-const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
+const phase2StatusUrl = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const renewalUrl = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package';
 const careBackRenewalUrl = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
 const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
 const phase2Start = Date.parse('2026-11-27T00:00:00+07:00');
 const phase2End = Date.parse('2027-01-01T00:00:00+07:00');
-const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย ตรวจสิทธิ์โบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชีได้ที่ My Status ครับ หากหลักฐานยังไม่ครบ กรุณารอผลตรวจ ไม่ต้องชำระซ้ำครับ';
+const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่ Standard หรือ Premium และชำระภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับเพิ่ม 180 วันครับ\n\nต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย ตรวจสิทธิ์โบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชีได้ที่ My Status ครับ หากหลักฐานยังไม่ครบ กรุณารอผลตรวจ ไม่ต้องชำระซ้ำครับ';
 const phase2Replies = new Map([
   ['care back', phase2Overview],
   ['promotion', phase2Overview],
