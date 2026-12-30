@@ -70,3 +70,45 @@ test('pinned Home uses original Christmas portraits and card before hero',()=>{
   assert.ok(!runtime.includes('/member/api/liff/profile'));
   assert.match(runtime,/await load\('membership'/);
 });
+
+import {composeStaging, version, watchHome, adapt} from './staging.mjs';
+import {runInNewContext} from 'node:vm';
+
+test('reject previous staging, incomplete or substituted modules and unknown runtime',()=>{
+  assert.throws(()=>composeStaging('old',{}),/drift/);
+  assert.throws(()=>composeStaging(version,{}),/drift/);
+  const wrong=Object.fromEntries(Array.from({length:156},(_,i)=>[i,'fixture']));
+  assert.throws(()=>composeStaging(version,wrong),/drift/);
+  assert.throws(()=>adapt('unknown'),/drift/);
+});
+
+test('logout invalidates even pre-upgrade staging tabs without an epoch',async()=>{
+  const opts={qa:true,rotateOnClear:true};
+  const out=await finish(response('__Host-mmd-qa',''),opts);
+  assert.match(marker(out),/^[a-f0-9]{64}$/);
+  assert.match(out.headers.getSetCookie().find(c=>c.startsWith('__Host-mmd-qa=')),/Max-Age=0/);
+});
+
+for(const mode of ['idle','pending','proof changed','missing proof','same owner']){
+  test('isolated QA guard: '+mode,async()=>{
+    let next,cleared=0,resolve;
+    const document={cookie:''};
+    const reply=proof=>new Response(null,{status:204,headers:{'x-mmd-qa-home-proof':proof}});
+    const window={fetch:async url=>url.endsWith('/home-access')?reply('a'.repeat(64)):new Promise(r=>{resolve=r})};
+    const guard=runInNewContext('('+watchHome+')(clear)',{
+      window,document,AbortSignal,addEventListener(){},requestAnimationFrame(f){next=f},clear(){cleared++}
+    });
+    await guard.checked('/qa/next-lv/home-access');
+    if(mode==='idle'){
+      document.cookie=prefix+'b'.repeat(64);
+      next();
+    }else{
+      const result=guard.confirm();
+      if(mode==='pending')document.cookie=prefix+'b'.repeat(64);
+      resolve(reply(mode==='missing proof'?'':(mode==='proof changed'?'b':'a').repeat(64)));
+      assert.equal(await result,mode==='same owner');
+    }
+    assert.equal(guard.live(),mode==='same owner');
+    assert.equal(cleared,mode==='same owner'?0:1);
+  });
+}
