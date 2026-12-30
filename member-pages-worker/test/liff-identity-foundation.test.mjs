@@ -26,33 +26,6 @@ class MemoryKv {
   async delete(key) { this.map.delete(key); }
 }
 
-function memoryRememberedLoginStore() {ไ                                             ไ                     แแไ
-  const records = new Map();
-  return {
-    records,
-    idFromName(name) { return name; },
-    get(id) {
-      return {
-        async fetch(request) {
-          const path = new URL(request.url).pathname;
-          if (path !== "/credential") return new Response("Not found", { status: 404 });
-          if (request.method === "PUT") {
-            records.set(id, await request.json());
-            return Response.json({ ok: true }, { status: 201 });
-          }
-          if (request.method === "GET") {
-            const data = records.get(id);
-            return data ? Response.json({ ok: true, data }) : Response.json({ ok: false }, { status: 404 });
-          }
-          if (request.method === "DELETE") {
-            records.delete(id);
-            return Response.json({ ok: true });
-          }
-          return new Response("Method not allowed", { status: 405 });
-        },
-      };
-    },
-  };
 class MemoryRememberedLoginDeviceNamespace {
   constructor() { this.objects = new Map(); }
   idFromName(name) { return String(name); }
@@ -240,7 +213,6 @@ function env(overrides = {}) {
     LIFF_SESSION_SECRET: "test-only-session-secret-not-production",
     MEMBER_STATUS_RESOLVER_SECRET: "test-only-member-status-resolver-secret-1234567890",
     LIFF_IDENTITY_KV: new MemoryKv(),
-    MEMBER_REMEMBERED_LOGIN: memoryRememberedLoginStore(),
     LIFF_REMEMBERED_LOGIN_DEVICE: new MemoryRememberedLoginDeviceNamespace(),
     MEMBER_STATUS_RESOLVER: resolver(),
     LIFF_GATEWAY_STORE: new MemoryGatewayStore(),
@@ -613,50 +585,6 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(payload.data.renewal_flow_status, undefined);
     assert.equal(runtime.LIFF_GATEWAY_STORE.records[0].line_user_id, "U123");
     assert.equal(runtime.LIFF_GATEWAY_STORE.records[0].renewal_flow_status, "identity_linked");
-  });
-
-  it("remembers a verified member for 30 days, restores a 30-minute session, and revokes the device on logout", async () => {
-    const store = memoryRememberedLoginStore();
-    const runtime = env({
-      MEMBER_STATUS_RESOLVER: resolver({
-        member_exists: true,
-        mmd_member_id: "MMD-REMEMBER-01",
-        profile: { display_name: "สมาชิก MMD", tier: "Premium", membership_status: "active", points: 120, history: [] },
-      }),
-      MEMBER_REMEMBERED_LOGIN: store,
-    });
-    const started = await start(runtime, { id_token: "valid-token", remember_me: true });
-    assert.equal(started.response.status, 200);
-    const rememberCookie = findCookie(started.response, "__Host-mmd_liff_remember");
-    assertHostCookie(rememberCookie, "__Host-mmd_liff_remember", 30 * 24 * 60 * 60);
-    assert.equal(store.records.size, 1);
-
-    for (const [key, value] of runtime.LIFF_IDENTITY_KV.map) {
-      const session = JSON.parse(value);
-      session.expires_at = 1;
-      runtime.LIFF_IDENTITY_KV.map.set(key, JSON.stringify(session));
-    }
-    const expiredSessionCookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
-    const restored = await request("/member/api/liff/profile", {
-      method: "GET",
-      cookie: `${expiredSessionCookie}; ${cookiePair(rememberCookie)}`,
-    }, runtime);
-    assert.equal(restored.response.status, 200);
-    assert.equal(restored.payload.ok, true);
-    assertHostCookie(findCookie(restored.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
-
-    const signedOut = await request("/member/api/liff/logout", {
-      method: "POST",
-      cookie: `${cookiePair(findCookie(restored.response, "__Host-mmd_liff_session"))}; ${cookiePair(rememberCookie)}`,
-    }, runtime);
-    assert.equal(signedOut.response.status, 200);
-    assert.equal(store.records.size, 0);
-    assert.match(findCookie(signedOut.response, "__Host-mmd_liff_remember"), /Max-Age=0/);
-    const denied = await request("/member/api/liff/profile", {
-      method: "GET",
-      cookie: `${cookiePair(findCookie(restored.response, "__Host-mmd_liff_session"))}; ${cookiePair(rememberCookie)}`,
-    }, runtime);
-    assert.equal(denied.response.status, 401);
   });
 
   it("returns the bounded member profile and holds the CARE BACK coupon for a Birthday Wish from the verified session", async () => {
@@ -1317,14 +1245,17 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     expiredSession.expires_at = Date.now() - 1;
     runtime.LIFF_IDENTITY_KV.map.set(sessionKey, JSON.stringify(expiredSession));
 
-    const resumed = await request("/member/api/liff/profile", { method: "GET", cookie: rememberCookie }, runtime);
+    const resumed = await request("/member/api/liff/status", { method: "GET", cookie: rememberCookie }, runtime);
     assert.equal(resumed.response.status, 200);
     assertHostCookie(findCookie(resumed.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
     assert.equal(findCookie(resumed.response, "__Host-mmd_liff_remember"), "");
     assert.equal([...runtime.LIFF_REMEMBERED_LOGIN_DEVICE.objects.values()][0].expires_at, rememberedRecord.expires_at);
     assert.notEqual(cookiePair(findCookie(resumed.response, "__Host-mmd_liff_session")), initialSessionCookie);
 
-    const activeSessionCookie = cookiePair(findCookie(resumed.response, "__Host-mmd_liff_session"));
+    const resumedSessionCookie = cookiePair(findCookie(resumed.response, "__Host-mmd_liff_session"));
+    const profile = await request("/member/api/liff/profile", { method: "GET", cookie: resumedSessionCookie }, runtime);
+    assert.equal(profile.response.status, 200);
+    const activeSessionCookie = cookiePair(findCookie(profile.response, "__Host-mmd_liff_session"));
     const loggedOut = await request("/member/api/liff/logout", {
       method: "POST",
       cookie: `${rememberCookie}; ${activeSessionCookie}`,
