@@ -29,6 +29,8 @@ export function modelLinkReplaced(fields, claims) {
 // Signature, expiry and payment checks still apply, including for legacy jobs with no URL.
 export function supersededModelConfirmation(fields, claims, token) {
   if (claims?.role !== "model") return false;
+  // The Partner issuer owns its neutral link separately. Both flags come from verified claims.
+  if (claims.kind === "model_confirm" && claims.via === "partner" && claims.neutral === true) return false;
   const value = String(fields?.fld0mFma9J9yfEaKb ?? fields?.model_confirmation_url ?? "").trim();
   if (!value) return false;
   try {

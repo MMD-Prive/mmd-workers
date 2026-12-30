@@ -3,6 +3,8 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createConfirmTokenRecord, signConfirmToken, verifyConfirmToken } from "./index.js";
 import { PartnerModelLinkIssuer, handlePartnerModelLink } from "./partner-model-link.js";
+import { handleConfirmationAck, handleConfirmationContext } from "./confirmation-ack.js";
+import { handleConfirmationDetails } from "./confirmation-details.js";
 
 function setup({ system = "co_partner", partner = "P-001", pay = undefined, verified = "verified", payment = {}, session = {}, legacy = false } = {}) {
   const kv = new Map();
@@ -237,4 +239,22 @@ test("paused and invalid switch settings block a first issuance before storage o
     assert.equal(ctx.kvWrites, 0);
     assert.equal(ctx.patches.length, 0);
   }
+});
+
+test("a separately issued neutral Partner URL survives a different session URL through acknowledgement", async t => {
+  const ctx = setup({ session: { fld0mFma9J9yfEaKb: "https://mmdbkk.com/sigil/confirm/job-model?t=canonical" } });
+  ctx.env.ALLOWED_ORIGINS = "https://mmdbkk.com";
+  ctx.env.AIRTABLE_HTTP = { fetch: ctx.fetchStub };
+  const issued = await call(ctx, { session_id: "sess_1", partner_id: "P-001", pay_model_thb: 12000 });
+  assert.equal(issued.status, 200);
+  const token = new URL((await issued.json()).model_confirmation_url).searchParams.get("t");
+  t.mock.method(globalThis, "fetch", ctx.fetchStub);
+  for (const handler of [handleConfirmationDetails, handleConfirmationContext, handleConfirmationAck]) {
+    const res = await handler(new Request("https://sigil.mmdbkk.com/v1/confirm/test", {
+      method: "POST", headers: { origin: "https://mmdbkk.com", "content-type": "application/json" },
+      body: JSON.stringify({ t: token, expected_role: "model" }),
+    }), ctx.env);
+    assert.equal(res.status, 200, handler.name);
+  }
+  assert.equal(ctx.patches.some(fields => Object.hasOwn(fields, "fld0mFma9J9yfEaKb")), false);
 });

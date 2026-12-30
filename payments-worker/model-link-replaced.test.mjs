@@ -32,9 +32,9 @@ function world({ paid }) {
     PAY_SESSIONS_KV: { put: async (k, v) => store.set(k, v), get: async k => store.get(k) || null },
     ALLOWED_ORIGINS: "https://www.mmdbkk.com", AIRTABLE_BASE_ID: "base", AIRTABLE_API_KEY: "test", AIRTABLE_HTTP: { fetch: http },
   };
-  const link = async (role, age) => {
+  const link = async (role, age, extra = {}) => {
     const iat = Math.floor(Date.now() / 1000) - age;
-    const claims = { kind: `${role}_confirm`, role, session_id: "sess1", payment_ref: "pay1", payment_type: "deposit", iat, exp: iat + 7200 };
+    const claims = { ...extra, kind: `${role}_confirm`, role, session_id: "sess1", payment_ref: "pay1", payment_type: "deposit", iat, exp: iat + 7200 };
     const token = await signConfirmToken(claims, env.PAYMENT_CONFIRMATION_SIGNING_SECRET);
     await createConfirmTokenRecord(env, token, claims);
     return token;
@@ -107,6 +107,22 @@ test("same job, model and payment accept only the current stored model token", a
   for (const value of [current + "&t=other", "invalid", current.replace("www.mmdbkk.com", "example.org")]) {
     w.session.fields.fld0mFma9J9yfEaKb = value;
     assert.equal((await w.post(handleConfirmationContext, fresh, "model")).status, 401);
+  }
+  assert.equal(w.writes.length, 0);
+});
+
+test("only verified neutral Partner claims have independent link ownership", async t => {
+  const w = world({ paid: true });
+  t.mock.method(globalThis, "fetch", w.http);
+  w.session.fields.fld0mFma9J9yfEaKb = "https://mmdbkk.com/sigil/confirm/job-model?t=current";
+  const both = { via: "partner", neutral: true };
+  const previousModel = await w.link("model", 120, both);
+  assert.equal((await w.post(handleConfirmationContext, previousModel, "model")).status, 401);
+  delete w.session.fields.fldEcDkF7CH9VixWM;
+  for (const flags of [{}, { via: "partner" }, { neutral: true }, { via: "partner", neutral: "true" }]) {
+    const stale = await w.link("model", 120, flags);
+    const response = await w.post(handleConfirmationContext, stale, "model", both);
+    assert.equal(response.status, 401);
   }
   assert.equal(w.writes.length, 0);
 });
