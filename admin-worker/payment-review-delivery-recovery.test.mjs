@@ -136,7 +136,10 @@ function liffFixture() {
 
 test("LIFF web proof approval reads real Airtable field names and exact canonical member identity", async () => {
   const h = liffFixture();
-  const response = await h.review();
+  const unconfirmed = await h.review();
+  assert.deepEqual([unconfirmed.status, (await unconfirmed.json()).error, h.settlements()], [409, "membership_last_day_confirmation_required", 0]);
+  const response = await h.review({ membership_last_day: "2028-01-01" });
+  assert.equal(h.lastSettlementBody().membership_last_day, "2028-01-01");
   assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
   assert.equal(h.lastSettlementBody().package_code, "premium");
   assert.equal(h.lastSettlementBody().member_email, "member@example.test");

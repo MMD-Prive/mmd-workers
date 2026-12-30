@@ -348,7 +348,11 @@ test("LIFF renewal checkout shares one proof from web upload and Telegram retry 
   let reviewedPayment;
   env.INTERNAL_TOKEN = "fixture-internal";
   env.AUTH_SERVICE_ADMIN_TO_PAYMENTS = "fixture-admin-to-payments";
-  env.PAYMENTS_WORKER = { async fetch(request) {
+  env.PAYMENTS_WORKER = { async fetch(incoming) {
+    // The term check reads tables this fixture does not have; membership-line-binding.test.mjs covers it.
+    const { membership_no_rights_checked: confirmed, ...input } = await incoming.json();
+    assert.equal(confirmed, true);
+    const request = new Request(incoming.url, { method: "POST", headers: incoming.headers, body: JSON.stringify(input) });
     return handleReviewedProof(request, env, null, async (approval) => {
       // Isolate the bank confirmation and canonical money writer from this integration.
       settlements++;
@@ -368,7 +372,7 @@ test("LIFF renewal checkout shares one proof from web upload and Telegram retry 
     return handlePaymentReviewRequest(new Request("https://www.mmdbkk.com/v1/admin/payments/review", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decision: "approve", proof_id: proofId, idempotency_key: "fixture-renewal-review", admin_reason: "Fixture reviewed by owner" }),
+      body: JSON.stringify({ decision: "approve", membership_no_rights_checked: true, proof_id: proofId, idempotency_key: "fixture-renewal-review", admin_reason: "Fixture reviewed by owner" }),
     }), env, { id: "fixture-owner", role: "owner" });
   }
 

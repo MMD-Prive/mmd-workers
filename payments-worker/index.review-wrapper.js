@@ -271,6 +271,10 @@ export default {
     }
 
     if (isReviewedProofRequest(path, method)) {
+      // Looking at a membership term writes nothing, so nothing after an approval may run either.
+      if ((await request.clone().json().catch(() => null))?.membership_preview === true) {
+        return handleReviewedProof(request, env, ctx, async () => json({ ok: false, error: "membership_preview_read_only" }, 409));
+      }
       const analyticsRequest = request.clone();
       const reconcileRequest = request.clone();
       const shopRequest = request.clone();

@@ -175,6 +175,7 @@ function reviewRequest(idempotencyKey = "manual-recovery-test-001") {
     body: JSON.stringify({
       decision: "approve",
       proof_id: PROOF_ID,
+      membership_last_day: "2028-01-01",
       admin_reason: "Owner reviewed recovered LINE renewal evidence",
     }),
   });
