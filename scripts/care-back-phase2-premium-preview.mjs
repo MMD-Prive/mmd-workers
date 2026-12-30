@@ -20,16 +20,16 @@ function instant(value) {
   return Date.parse(value);
 }
 // These are trusted bounds, not interchangeable customer/payment/processing times.
-// Legacy renewal coverage stays as it was; only the Final Call interval admits signups.
+// Preserve the historical renewal window. Signup bonuses belong to the paid term only.
 export function premium90Window({ action, paidLowerBoundMs: paid, confirmedUpperBoundMs: confirmed }) {
   if (!Number.isFinite(paid) || !Number.isFinite(confirmed) || confirmed < paid) return 'review';
   if (paid >= PHASE2_CONFIRMED_BEFORE_MS) return 'outside';
-  if (paid >= FINAL_CALL_START_MS && ['signup', 'renewal'].includes(action)) {
+  if (action === 'signup') return 'outside';
+  if (action !== 'renewal') return 'review';
+  if (paid >= FINAL_CALL_START_MS) {
     return confirmed < PHASE2_CONFIRMED_BEFORE_MS ? 'qualified' : 'review';
   }
-  if (action !== 'renewal') {
-    return confirmed >= FINAL_CALL_START_MS ? 'review' : 'outside';
-  }
+
   if (paid >= LEGACY_START && confirmed < LEGACY_CONFIRMED_BEFORE_MS) return 'qualified';
   return confirmed >= LEGACY_START ? 'review' : 'outside';
 }
@@ -60,7 +60,7 @@ export function previewPremium90(snapshot) {
       Number.isFinite(confirmed) ? confirmed : null, item.authoritative === true]);
     if (seen.has(paymentRef) && seen.get(paymentRef) !== identity) return review('payment_evidence_conflict');
     seen.set(paymentRef, identity);
-    if (tier !== 'premium' || disposition === 'reversed') continue;
+    if (action !== 'renewal' || tier !== 'premium' || disposition === 'reversed') continue;
     if (disposition !== 'confirmed' || item.authoritative !== true || !Number.isFinite(confirmed)) {
       incomplete = true;
       continue;
@@ -80,6 +80,8 @@ export function previewPremium90(snapshot) {
   if (!Number.isFinite(+adjusted) || adjusted.getUTCFullYear() > 9999) return review('invalid_current_expiry');
   return {
     status: 'preview',
+    action: 'renewal',
+    tier: 'premium',
     grantKey,
     entitlementId: entitlement.id,
     expectedRevision: entitlement.revision,
