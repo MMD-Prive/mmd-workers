@@ -150,7 +150,7 @@ const PAGE = `<!doctype html>
     <header class="detail-head"><div><h2 id="detail-title">รายละเอียดหลักฐาน</h2><p id="detail-note">ข้อมูลอ่านจากระบบหลังบ้าน · ไม่ใช่การยืนยันเงิน</p></div><a class="secondary" id="back-queue" href="/internal/admin/payments">กลับคิว</a></header>
     <nav class="detail-actions"><a id="continue-review" href="/internal/admin/payments?mmd_worker_view=existing">เปิดตรวจยอดและหลักฐาน</a></nav>
     <div class="review-layout"><div id="evidence-view" class="evidence" role="status" aria-live="polite">กำลังเปิดหลักฐาน… 0%</div><details><summary>รายละเอียดและเลขอ้างอิง</summary><dl id="detail-grid" class="detail-grid"></dl></details></div>
-    <section class="detail-cell"><p id="owner-note" role="status" aria-live="polite"></p><button type="button" id="owner-approve" hidden disabled>ยืนยันรับเงิน</button></section>
+    <section class="detail-cell"><p id="owner-note" role="status" aria-live="polite"></p><div id="owner-term" hidden><label for="owner-last-day">ใช้ได้ถึงวันที่ (แก้ได้)</label> <input type="date" id="owner-last-day"><p id="owner-term-note" role="status"></p></div><button type="button" id="owner-approve" hidden disabled>ยืนยันรับเงิน</button></section>
     <section class="detail-actions" aria-label="อ่านข้อมูลสลิป"><button id="extract-slip" type="button">อ่านยอดและเวลาจากสลิปอีกครั้ง</button><p id="extract-status" role="status" aria-live="polite"></p></section>
     <details><summary>แจ้งปัญหาหรือบันทึกการปฏิเสธ</summary><section class="detail-actions" aria-label="บันทึกผลตรวจ"><label class="detail-cell" style="flex:1"><span>เหตุผลที่บันทึก</span><textarea id="decision-reason" rows="2" style="display:block;width:100%;margin-top:6px;padding:8px;border:1px solid #cbd7ca;border-radius:8px;font:inherit" placeholder="ระบุเหตุผลก่อนบันทึกปัญหาหรือปฏิเสธ"></textarea></label><button id="log-issue" type="button" class="secondary">บันทึกปัญหาข้อมูล</button><button id="reject-proof" type="button" class="secondary">ปฏิเสธหลักฐาน</button></section>
     <section id="decision-confirm" class="detail-cell" hidden><p id="decision-prompt"></p><div class="detail-actions"><button id="confirm-decision" type="button">ยืนยันบันทึก</button><button id="cancel-decision" type="button" class="secondary">กลับไปตรวจ</button></div></section>
@@ -412,7 +412,9 @@ const PAGE = `<!doctype html>
     document.getElementById('detail-title').textContent=customerDisplay(r)+' · '+money(r.evidence_amount_thb).replace(' บาท',' บาท');
     document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint].filter(Boolean).join(' · ');
     document.getElementById('extract-slip').hidden=r.has_private_image===false;
-    const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
+    const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');
+    // Only the payments workspace can show and confirm a membership's last day.
+    if(r.payment_stage==='membership'||member){continueUrl.search='';const ref=pick(r,['payment_ref']);if(ref)continueUrl.searchParams.set('payment_ref',ref)}document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
     if(label==='ยอดที่คาด'&&!Number(value))continue;if(label==='สถานะ'&&value==='pending')value='รอตรวจ';if(label==='ช่องทางรับ')value=channel(r);
     if(label==='ประเภทเงิน')value=r.slip_category&&categoryOf(r)!=='other'?labels[categoryOf(r)]:stageLabel(value);
     if(label==='สถานะสมาชิก'&&!r.customer_display_state)continue;
@@ -477,9 +479,20 @@ const PAGE = `<!doctype html>
   document.getElementById('upload-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('upload-submit'),message=document.getElementById('upload-status'),file=document.getElementById('upload-file').files[0];if(button.disabled||!sessionFocus||loadState!=='ready')return;if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){message.textContent='เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 10 MB';return}button.disabled=true;message.textContent='กำลังอัปโหลด… 0%';try{const form=new FormData();form.set('file',file);form.set('session_id',sessionFocus);form.set('source_channel',document.getElementById('upload-source').value);form.set('payment_stage',document.getElementById('upload-stage').value);const res=await fetch('/studio/api/payments/slip-intake',{method:'POST',credentials:'include',body:form});const body=await res.json().catch(()=>null);if(!res.ok||body?.ok!==true||!/^[-A-Za-z0-9_]{1,120}$/.test(body.proof_id||''))throw new Error('upload_failed');message.textContent=body.duplicate?'พบสลิปนี้ในระบบแล้ว · ไม่ได้สร้างซ้ำ':'อัปโหลดครบ 100% · รอตรวจ ยังไม่ยืนยันรับเงิน';const link=node('a','','เปิดตรวจสลิป');link.href=(typeof body.review_path==='string'&&/^\\/internal\\/admin\\/payments(?:\\/historical-backfill)?\\?proof_id=[A-Za-z0-9_-]+$/.test(body.review_path))?body.review_path:'/internal/admin/payments?proof_id='+encodeURIComponent(body.proof_id);message.append(link);await load()}catch{message.textContent='ยังยืนยันการอัปโหลดไม่ได้ หรือข้อมูลไม่ตรงงาน · ลองใหม่ด้วยภาพเดิม ระบบตรวจสลิปซ้ำให้'}finally{button.disabled=false}});
   document.getElementById('extract-slip').addEventListener('click',async()=>{const button=document.getElementById('extract-slip'),message=document.getElementById('extract-status');if(button.disabled||!proofFocus)return;button.disabled=true;suggestionVersion++;suggestionList.replaceChildren();suggestionAmount=0;bindingReset();suggestionStatus.textContent='รอผลอ่านสลิป';message.textContent='กำลังอ่านสลิป… 20%';try{const response=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({action:'extract_evidence',proof_id:proofFocus})});const data=await response.json();if(!response.ok||data?.ok!==true)throw Error(data?.error||'extraction_unavailable');const result=data.result||{};if(!(Number(result.amount_thb)>0))throw Error(data.extraction_error||'amount_not_found');for(const [key,label,value] of [['evidence_amount_thb','ยอดที่อ่านจากสลิป',money(result.amount_thb)],['paid_at','โอนเมื่อ',result.paid_at||'ยังอ่านเวลาไม่ได้']]){let cell=detailGrid.querySelector?.('[data-field="'+key+'"]');if(!cell){cell=node('div','detail-cell');cell.dataset.field=key;detailGrid.append(cell)}cell.replaceChildren(node('dt','',label),node('dd','',value))}message.textContent='อ่านครบ 100% · ยอด '+money(result.amount_thb)+(result.paid_at?' · เวลา '+result.paid_at:'')+' · ข้อมูลรอตรวจ ยังไม่ได้บันทึกหรือยืนยันเงินเข้า';void loadSuggestions(Number(result.amount_thb),result.paid_at||'');}catch(error){message.textContent='อ่านสลิปไม่สำเร็จ · '+error.message+' · ตรวจยอดจากภาพและเปิดหน้าตรวจรับเงินต่อ';}finally{button.disabled=false}});
   const ownerButton=document.getElementById('owner-approve'),ownerNote=document.getElementById('owner-note');
-  let ownerPlan=null,ownerVersion=0,ownerLocked=false;
+  const ownerTerm=document.getElementById('owner-term'),ownerDay=document.getElementById('owner-last-day'),ownerTermNote=document.getElementById('owner-term-note');
+  let ownerPlan=null,ownerVersion=0,ownerLocked=false,ownerRights=null;
+  // The day a membership ends is shown and can be corrected before the money is recorded.
+  const thaiDay=v=>v?new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z')):'';
+  function ownerDayChanged(){
+    if(!ownerRights||!ownerPlan||ownerLocked)return;
+    const value=ownerDay.value,valid=/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value);
+    ownerPlan.membership_last_day=value;ownerButton.disabled=!valid;
+    ownerTermNote.textContent=!valid?'กรุณาใส่วันหมดอายุ':value===ownerRights.last_day?'ตรงกับที่ระบบคิดให้':'แก้จากที่ระบบคิดให้ '+thaiDay(ownerRights.last_day)+' เป็น '+thaiDay(value);
+  }
+  ownerDay?.addEventListener('input',ownerDayChanged);
   function clearOwner(){
-    ownerVersion++;ownerPlan=null;
+    ownerVersion++;ownerPlan=null;ownerRights=null;
+    if(ownerTerm&&!ownerLocked)ownerTerm.hidden=true;
     if(ownerButton){ownerButton.hidden=true;ownerButton.disabled=true;}
     if(ownerNote&&!ownerLocked)ownerNote.textContent='';
   }
@@ -498,6 +511,7 @@ const PAGE = `<!doctype html>
         (!selection && row.session_id && row.session_id!==s.session_id)){
         ownerNote.textContent='ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่';return;
       }
+      if(s.membership&&(!s.membership.ready||s.membership.stops)){ownerNote.textContent='ระบบยังให้สิทธิ์สมาชิกเองไม่ได้ · กดเปิดตรวจยอดและหลักฐาน';return;}
       const stage=s.stage==='membership'?'สมาชิก':stageLabel(s.stage);
       ownerPlan={action:'owner_receive',proof_id:proofFocus,selection,snapshot:s.snapshot};
       ownerNote.textContent=[s.customer,stage,s.package_code,s.session_id,s.model,s.job_date,s.payment_ref,s.paid_at,
@@ -506,6 +520,10 @@ const PAGE = `<!doctype html>
         'กดเมื่อเห็นเงินเข้าบัญชีจริงแล้ว'].filter(Boolean).join(' · ');
       ownerButton.textContent=(selection?'ผูกงานและรับ ':'ยืนยันรับ ')+money(s.amount);
       ownerButton.hidden=false;ownerButton.disabled=false;
+      if(s.membership){
+        ownerRights=s.membership;ownerPlan.membership_package_code=ownerRights.package_code;
+        ownerDay.value=ownerRights.last_day;ownerDay.disabled=ownerRights.already_granted;ownerTerm.hidden=false;ownerDayChanged();
+      }
       if(selection)ownerButton.scrollIntoView?.({block:'center'});
     }catch(e){
       if(version!==ownerVersion)return;
@@ -520,7 +538,7 @@ const PAGE = `<!doctype html>
     if(ownerPlan.selection && (ownerPlan.selection.session_id!==bindEl('job').value ||
         ownerPlan.selection.payment_stage!==bindEl('stage').value)){clearOwner();return;}
     const plan=ownerPlan;
-    ownerLocked=true;ownerVersion++;ownerButton.disabled=true;
+    ownerLocked=true;ownerVersion++;ownerButton.disabled=true;if(ownerDay)ownerDay.disabled=true;
     for(const id of ['log-issue','reject-proof','binding-save','binding-preview','binding-jobs','binding-stage','binding-job','extract-slip','refresh']){
       const el=document.getElementById(id);if(el)el.disabled=true;
     }

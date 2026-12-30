@@ -46,7 +46,7 @@ export async function approve(handle, { on = false, members = [], intent = 'sign
   };
   const response = await handle(new Request('https://offline.invalid/v1/admin/payments/review', {
     method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': 'fixture-approval-0001' },
-    body: JSON.stringify({ decision: 'approve', proof_id: 'proof-1', admin_reason: 'Owner checked the slip and bank', ...extra }),
+    body: JSON.stringify({ decision: 'approve', proof_id: 'proof-1', admin_reason: 'Owner checked the slip and bank', membership_last_day: '2027-12-21', ...extra }),
   }), env, { id: 'owner', role: 'owner' });
   return { status: response.status, body: await response.json(), sent, log: JSON.stringify(db.AccessLog) };
 }

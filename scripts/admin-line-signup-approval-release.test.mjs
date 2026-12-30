@@ -11,7 +11,7 @@ import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overla
 import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
 import { editLineNotice, overlayLineNotice } from './admin-line-notice-overlay.mjs';
 import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
-import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
+import { approve, checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
 import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
 
@@ -140,3 +140,11 @@ test('pins the reviewed production baseline and refuses to run without approval'
   assert.notEqual(TARGET.live, TARGET.edited);
   await assert.rejects(main({}));
 });
+
+test('a membership is not approved until its last day is confirmed', async () => {
+  const refused = await approve(handlePaymentReviewRequest, { on: true, extra: { membership_last_day: undefined } });
+  assert.deepEqual([refused.status, refused.body.error, refused.sent.length], [409, 'membership_last_day_confirmation_required', 0]);
+  const confirmed = await approve(handlePaymentReviewRequest, { on: true });
+  assert.equal(confirmed.sent.at(-1).membership_last_day, '2027-12-21');
+});
+

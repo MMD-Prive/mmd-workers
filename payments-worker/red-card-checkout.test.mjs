@@ -180,8 +180,12 @@ test("linked signup uses signed checkout, captures evidence, and keeps the two y
 
     const [proof] = fx.tables.proofs;
     proof.fields.paid_at = issuedAt; // Mock trusted bank/owner-confirmed transfer timestamp at the evidence boundary.
+    const shown = await (await handlePaymentReviewRequest(jsonRequest("https://unit.test" + PAYMENT_REVIEW_ROUTES.review, {
+      action: "membership_preview", proof_id: proof.fields.proof_id,
+    }), fx.env, actor)).json();
+    assert.deepEqual([shown.membership?.package_code, shown.membership?.last_day], ["red_card", "2028-11-24"], JSON.stringify(shown));
     const approve = (key) => handlePaymentReviewRequest(jsonRequest("https://unit.test" + PAYMENT_REVIEW_ROUTES.review, {
-      decision: "approve", proof_id: proof.fields.proof_id, reason: "Verified synthetic transfer fixture",
+      decision: "approve", membership_last_day: "2028-11-24", proof_id: proof.fields.proof_id, reason: "Verified synthetic transfer fixture",
     }, { "idempotency-key": key }), fx.env, actor);
     // Even a trusted review entry has to present the exact original account.
     const beforeBadReview = fx.writes.length;
