@@ -1,5 +1,5 @@
 // Read-only adapter for server-owned Airtable snapshots. No network and no writes.
-import { createHash } from 'node:crypto';
+import { premium90Digest } from './premium90-digest.mjs';
 import { resolveMemberEntitlements } from '../auth-worker/src/member-entitlement-resolver.js';
 import { previewPremium90 } from '../scripts/care-back-phase2-premium-preview.mjs';
 
@@ -8,7 +8,12 @@ import { review, iso, fields, norm, ref, matches, one, sessionAction, sessionRef
 // grantState is deliberately a separate repository-owned input. Absence or applied
 // must be explicitly proven by that repository, not inferred from the expiry or an
 // empty export. There is intentionally no production ledger adapter in this PR.
-export function previewCanonicalPremium90(snapshot, { memberId, asOf, grantState } = {}) {
+export async function previewCanonicalPremium90(snapshot, options) {
+  return planWithFingerprint(snapshot, options, async (input, finish) => finish(await premium90Digest(input)));
+}
+
+// The offline audit adapter must keep its synchronous return type.
+export function planWithFingerprint(snapshot, { memberId, asOf, grantState } = {}, fingerprintFor) {
   if (!['members','payments','proofs','renewals','entitlements','audits'].every(k => Array.isArray(snapshot?.[k])) ||
       snapshot.complete !== true || !Number.isFinite(iso(asOf))) return review('incomplete_authoritative_snapshot');
   if (typeof memberId !== 'string' || !memberId) return review('canonical_member_missing');
@@ -96,9 +101,8 @@ export function previewCanonicalPremium90(snapshot, { memberId, asOf, grantState
   const terminalPayment = paidTermEvidence.get(ref(fields(canonicalRow(terminal))));
   if (terminalPayment?.evidence.action !== 'renewal') return review('renewal_target_required');
   // A diagnostic fingerprint only; do not use it as a storage CAS.
-  const fingerprint = createHash('sha256').update(JSON.stringify(chain.map(e => [canonicalRow(e).id,e.entitlement_id,e.start_at,e.expire_at]))).digest('hex');
-  const plan = previewPremium90({ memberId, memberState:'premium', grantState, evidence,
+  const input = JSON.stringify(chain.map(e => [canonicalRow(e).id,e.entitlement_id,e.start_at,e.expire_at]));
+  return fingerprintFor(input, fingerprint => previewPremium90({ memberId, memberState:'premium', grantState, evidence,
     entitlement:{id:terminal.entitlement_id, memberId, tier:'premium', uniqueCurrentTerm:true,
-      expireAt:terminal.expire_at, revision:fingerprint} });
-  return plan;
+      expireAt:terminal.expire_at, revision:fingerprint} }));
 }

@@ -1,0 +1,130 @@
+{
+  "schema": "premium90.local-plan.v1",
+  "operation": "plan_only",
+  "local_only": true,
+  "release_ready": false,
+  "automatic_grants": false,
+  "model": "OFF",
+  "send": "SEND_LOCKED",
+  "campaign": "care_back_phase2_premium_90_2026",
+  "source": {
+    "pr": 3964,
+    "tested_head": "00c4761b85c9b7170f76f5b385e389adbcead79a",
+    "merge_commit": "de115b870a0056dade83f022b309bb37fdd2ea50",
+    "sha256": {
+      "payments-worker/care-back-premium90-rpc.mjs": "3ada9ef379e151afec147b2b93dd9617e81504b444e6e7cd42c5c881d0ae905f",
+      "shared/care-back-renewal-source.mjs": "d8c73776b42265191010552c2b062fab21ee8524d5da8c2cfb85732e3f816831",
+      "shared/care-back-payment-evidence.mjs": "785ca177d20716e129c21a257708d4ba854577f579b2cb812664b1ccb647923f",
+      "scripts/care-back-phase2-premium-preview.mjs": "e550296b0afb4e2e2cb5623775732fd1d00fa6606381559a45e88486c433b72e",
+      "payments-worker/care-back-premium90-authority.mjs": "b5c3c3f3fd8f7c235fe467660d2c627d6428e81f74656642de7ce0a054f96cea",
+      "payments-worker/care-back-verified-renewal.mjs": "bd0347fe01313c19cab1c6b55b9bfc548d2df689924c2670695fae3c8934feb5",
+      "shared/care-back-premium-plan.mjs": "07de46dbcb23fa0c9517bdaeb28fb17c875ca736d5844a0bc4fe91f839886ff5",
+      "auth-worker/src/member-entitlement-resolver.js": "bc96e87a4b3fcda12233bd8d9de90d77e6619f28d078cec1491eb8583270f52b",
+      "shared/membership-promotion-policy.mjs": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25",
+      "shared/membership-promotions.mjs": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649",
+      "scripts/compose-premium90-v459.mjs": "7a2d29aae387c451feaac357ae874eadfb28d02a3c8bc7854c9551f7edac3255",
+      "scripts/prepare-premium90-binding.mjs": "304ddbeeb42d283e1b153f8a0ab354b43b58b7915282a4d3b2d2c65a1000bfab",
+      "scripts/premium90-local-ledger.mjs": "5472feab0273efbcda23b29cef29dd312cb949bf6fced2cc29d5546e8a036af5",
+      "shared/premium90-digest.mjs": "95be2c65a3a577ab53f69bb4a8089d5fe185898181aa477a5699cd2222dd0873"
+    }
+  },
+  "baselines": {
+    "admin-worker": {
+      "version": 1860,
+      "id": "4e750b89-c8e9-4d08-a237-f4cd7eba5705",
+      "entry": "admin-login-hero-worker.js",
+      "bytes": 9415161,
+      "sha256": "a28ee7690d28ce49e7338effdcf42e0894fb185b367ebb4167ee0a0086aa660e",
+      "change": "binding_only"
+    },
+    "payments-worker": {
+      "version": 459,
+      "id": "a97f18d9-1c49-4eac-8ff2-5986e0f9ebba",
+      "entry": "index.session-paid-projection-wrapper.js",
+      "bytes": 1014425,
+      "sha256": "66d79cd72e008e52d0d0982c8b78ca79eca0995d9abea04f6fc69b9111967b48",
+      "change": "preserve_v459_append_named_exports_only"
+    }
+  },
+  "proposed_delta": {
+    "payments": {
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "PREMIUM90_LEDGER",
+            "class_name": "Premium90Ledger"
+          }
+        ]
+      },
+      "migration_plan": {
+        "previous_tag": null,
+        "tag": null,
+        "new_sqlite_classes": [
+          "Premium90Ledger"
+        ]
+      },
+      "vars": {
+        "PREMIUM90_MODE": "review_only",
+        "PREMIUM90_ENABLED": "false"
+      },
+      "unresolved_inputs": [
+        "PREMIUM90_HOLDS",
+        "PREMIUM90_HOLDS_SHA256",
+        "PREMIUM90_ACTIVATED_AT"
+      ]
+    },
+    "admin": {
+      "services": [
+        {
+          "binding": "PREMIUM90_RENEWALS",
+          "service": "payments-worker",
+          "entrypoint": "Premium90Renewals"
+        }
+      ]
+    }
+  },
+  "history_contract": {
+    "mode": "deny_only",
+    "coverageComplete": false,
+    "prior": 1,
+    "pending": 3,
+    "aliases": 16,
+    "terms_to_import": 0,
+    "grants_to_import": 0
+  },
+  "rollback": {
+    "order": [
+      "detach_admin_rpc",
+      "drain_and_reconcile",
+      "disable_payments_review"
+    ],
+    "preserve_namespace": true,
+    "delete_classes": false,
+    "replay_payments": false
+  },
+  "evidence": {
+    "scope": "local_node_sqlite_workerd_mock",
+    "passed": 33,
+    "skipped": 0,
+    "cloudflare_migration_verified": false,
+    "hosted_e2e_verified": false
+  },
+  "blockers": [
+    "fresh_baseline_and_config_parity",
+    "migration_tag_lineage",
+    "runtime_and_module_compatibility",
+    "private_history_and_activation_review",
+    "reconciled_account_bootstrap",
+    "rollback_compatible_build",
+    "isolated_hosted_qa",
+    "explicit_owner_approval"
+  ],
+  "compatibility_flags": [],
+  "test_sha256": {
+    "scripts/care-back-phase2-premium-rehearsal.mjs": "e85d315cb09b8c725b03ff5a8ae154017e287cfaf548374c0f9df4ee87c19cc3",
+    "scripts/premium90-v459.test.mjs": "01e70886ab78ffdf8b570916b00b90ed8ff22efa3e64d3dae5b4a8516cf00eb1",
+    "scripts/premium90-recovery.mjs": "2e72c2c83fc5a8c8174050d506ef382a349cfb1347560856067b892ef01e39f2",
+    "scripts/premium90-pair.mock.test.mjs": "ac18565fc1364c2759da8355a32948740d55d44809f9e24220f344c36cbcce33",
+    "scripts/care-back-phase2-premium-evidence.mjs": "56da92134788c0676f611399b7c7ee9dfa551b7655915407fb02bb501746cd97"
+  }
+}
