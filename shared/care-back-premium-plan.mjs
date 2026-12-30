@@ -92,6 +92,9 @@ export function previewCanonicalPremium90(snapshot, { memberId, asOf, grantState
   }
   const terminal=chain.at(-1);
   if (!terminal || ![...current,'pending'].includes(terminal.lifecycle)) return review('canonical_expiry_not_unique');
+  // A qualifying old renewal must never extend a subsequent signup.
+  const terminalPayment = paidTermEvidence.get(ref(fields(canonicalRow(terminal))));
+  if (terminalPayment?.evidence.action !== 'renewal') return review('renewal_target_required');
   // A diagnostic fingerprint only; do not use it as a storage CAS.
   const fingerprint = createHash('sha256').update(JSON.stringify(chain.map(e => [canonicalRow(e).id,e.entitlement_id,e.start_at,e.expire_at]))).digest('hex');
   const plan = previewPremium90({ memberId, memberState:'premium', grantState, evidence,

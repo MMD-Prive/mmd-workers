@@ -1,3 +1,4 @@
+import { currentPrivateMembershipPromotion, applyMembershipPromotion } from '../shared/membership-promotion-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { previewPremium90 } from './care-back-phase2-premium-preview.mjs';
@@ -6,6 +7,25 @@ const row = { memberId:id, action:'renewal', tier:'premium', paymentRef:'payment
 const entitlement = { id:'term_fixture', memberId:id, tier:'premium', uniqueCurrentTerm:true, revision:'r1', expireAt:'2029-06-30T20:00:00+07:00' };
 const input = { memberId:id, memberState:'premium', grantState:'absent', evidence:[row], entitlement };
 function preview(changes) { return previewPremium90({ ...input, ...changes }); }
+test('December signups retain exactly 180 days; only Premium renewal stacks the single grant after +1 year', () => {
+  const paid_at = '2026-12-25T12:00:00+07:00';
+  const prior_expire_at = '2027-01-05T16:59:59.000Z';
+  for (const tier of ['standard', 'premium']) {
+    const offer = currentPrivateMembershipPromotion({package_code:tier, paid_at, action:'signup', existing_member:false});
+    const base = tier === 'premium' ? '2028-12-25T05:00:00Z' : '2027-12-25T05:00:00Z';
+    const end = applyMembershipPromotion(base, offer);
+    assert.equal(+end - Date.parse(base), 180 * 86400000);
+    const signup = {...row, action:'signup', tier, provenPaidLowerBoundAt:paid_at, earliestProvenConfirmedAt:paid_at};
+    assert.equal(preview({evidence:[signup], entitlement:{...entitlement,expireAt:end.toISOString()}}).status,'skip');
+  }
+  const policy = currentPrivateMembershipPromotion({package_code:'premium',paid_at,action:'renewal',existing_member:true,prior_expire_at});
+  const paidExpiry = applyMembershipPromotion('2028-01-05T16:59:59.000Z',policy).toISOString();
+  assert.equal(paidExpiry,'2029-01-05T16:59:59.000Z');
+  const request = {evidence:[{...row,provenPaidLowerBoundAt:paid_at,earliestProvenConfirmedAt:paid_at}],
+    entitlement:{...entitlement,expireAt:paidExpiry}};
+  assert.equal(preview(request).after,'2029-04-05T16:59:59.000Z');
+  assert.equal(preview({...request,grantState:'applied'}).reason,'already_applied');
+});
 test('historical and fresh qualifying renewals have the same account key and exact expiry delta', () => {
   const old = preview();
   const fresh = preview({ evidence:[{ ...row, paymentRef:'next_fixture', earliestProvenConfirmedAt:'2026-11-28T12:00:00+07:00' }] });
@@ -28,8 +48,8 @@ test('Final Call signup and renewal obey precise Bangkok timestamp bounds', () =
     const end='2026-12-31T17:00:00.000Z';
     for (const [paid,confirmed,status] of [[start,start,'preview'],['2026-12-14T00:00:00+07:00','2026-12-15T12:00:00+07:00','preview'],[last,last,'preview'],[start,last,'preview'],[start,end,'review'],[end,end,'skip'],[last,start,'review']]) {
       const p=preview({ evidence:[{ ...row, action, provenPaidLowerBoundAt:paid, earliestProvenConfirmedAt:confirmed }] });
-      assert.equal(p.status,status);
-      if (status==='preview') assert.equal(p.days,90);
+      assert.equal(p.status,action === 'signup' ? 'skip' : status);
+      if (p.status==='preview') assert.equal(p.days,90);
     }
   }
 });
