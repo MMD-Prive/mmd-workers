@@ -444,8 +444,8 @@
   {
    "name": "member-pages-worker/src/renewal-offer.js",
    "source": "../member-pages-worker/src/renewal-offer.js",
-   "bytes": 7158,
-   "sha256": "399c6bfceb8a9b3e5cb3f91c00904333334ae51898a5bb75c11e492357553c96"
+   "bytes": 7387,
+   "sha256": "fd8ea6d0df5294916014cd2482276bfb3e0dd74e7257bcfd87660d98b4201fa0"
   },
   {
    "name": "member-pages-worker/src/membership-promotions-client.js",
