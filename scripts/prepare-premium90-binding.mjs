@@ -10,9 +10,9 @@ const historyPin = process.env.PREMIUM90_HOLDS_SHA256;
 // Admin is binding-only: never rewrite the deployed review handler.
 export function verifyAdminBinding(manifest, bundle) {
   const ref = manifest.baselines['admin-worker'];
-  if (ref.version !== 1866 || ref.id !== '47857619-7476-4d68-9279-f718c300104e' ||
+  if (ref.version !== 1869 || ref.id !== '1b19ae75-2b62-484c-b186-cc6ff0ba9d78' ||
       ref.entry !== 'admin-login-hero-worker.js' || ref.change !== 'binding_only' ||
-      ref.bytes !== 9438326 || ref.sha256 !== '46ee5c21463c8604b4cca800a467b02ccec675f4bb93cbb7f542da1712705183' ||
+      ref.bytes !== 9443303 || ref.sha256 !== '752512dc5ada2d8a487e40d698913fbd8055777322b0519d639e1237192f2a1f' ||
       bundle.length !== ref.bytes || createHash('sha256').update(bundle).digest('hex') !== ref.sha256)
     throw Error('admin_baseline_mismatch');
   const services = manifest.proposed_delta.admin.services;
@@ -51,7 +51,7 @@ export function prepareBinding(directory) {
       admin:{services:[{binding:'PREMIUM90_RENEWALS',service:'payments-worker',entrypoint:'Premium90Renewals'}]},
       payments:{
         durable_objects:{bindings:[{name:'PREMIUM90_LEDGER',class_name:'Premium90Ledger'}]},
-        migration_plan:{new_sqlite_classes:['Premium90Ledger'],tag:null},
+        migration_plan:{previous_tag:'partner-model-link-issuer-v1',new_sqlite_classes:['Premium90Ledger'],tag:null},
         vars:{PREMIUM90_ENABLED:'false',PREMIUM90_MODE:'review_only',PREMIUM90_HOLDS_SHA256:historyPin},
         required_private_inputs:['PREMIUM90_HOLDS','PREMIUM90_ACTIVATED_AT']
       },

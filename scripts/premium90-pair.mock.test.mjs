@@ -1,4 +1,4 @@
-// Offline only. Supply ADMIN_V1866_PATH and PREMIUM90_V459_PATH from the verified exports.
+// Offline only. Supply ADMIN_V1869_PATH and PREMIUM90_V461_PATH from the verified exports.
 import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -9,10 +9,10 @@ import {pathToFileURL} from 'node:url';
 import {registerHooks} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 
-if(!process.env.PREMIUM90_V459_PATH && !process.env.ADMIN_V1866_PATH){
+if(!process.env.PREMIUM90_V461_PATH && !process.env.ADMIN_V1869_PATH){
   test.skip('local pair mock requires both private baseline exports',()=>{});
 }else{
-assert.ok(process.env.PREMIUM90_V459_PATH && process.env.ADMIN_V1866_PATH);
+assert.ok(process.env.PREMIUM90_V461_PATH && process.env.ADMIN_V1869_PATH);
 globalThis.fetch = async () => { throw Error('offline'); };
 const file = name => pathToFileURL(resolve(name)).href;
 const baseManifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
@@ -41,7 +41,7 @@ const plan=prepareBinding(dir);
 const rpc=plan.admin.services[0];
 // Reuse the isolated payment rig; expose test helpers in memory without editing either Worker.
 const suite=file('scripts/premium90-v459.test.mjs');
-const adminUrl=file(process.env.ADMIN_V1866_PATH);
+const adminUrl=file(process.env.ADMIN_V1869_PATH);
 const bundle=readFileSync(new URL(adminUrl));
 verifyAdminBinding(baseManifest,bundle);
 assert.deepEqual(plan.admin,baseManifest.proposed_delta.admin);
@@ -62,12 +62,12 @@ const liveAdmin=await import(adminUrl);
 const suiteExports=await import(suite);
 const {rig,memberId}=suiteExports;
 hook.deregister();
-test('Admin v1866 rejects wrong bytes, version and RPC; preserves commitReview',()=>{
+test('Admin v1869 rejects wrong bytes, version and RPC; preserves commitReview',()=>{
   const changed=Buffer.from(bundle);
   changed[0]^=1;
   assert.throws(()=>verifyAdminBinding(baseManifest,changed),/admin_baseline_mismatch/);
   const wrong=structuredClone(baseManifest);
-  wrong.baselines['admin-worker'].version=1867;
+  wrong.baselines['admin-worker'].version=1868;
   assert.throws(()=>verifyAdminBinding(wrong,bundle),/admin_baseline_mismatch/);
   const rpcDrift=structuredClone(baseManifest);
   rpcDrift.proposed_delta.admin.services[0].entrypoint='other';
@@ -83,7 +83,7 @@ test('workerd: Web Crypto review, rollback and reconnect without flags',{skip:!p
   const {checkConnector}=await import('./premium90-recovery.mjs');
   const {composePremium90}=await import(file('scripts/compose-premium90-v459.mjs'));
   const {entry,id}=baseManifest.baselines['payments-worker'];
-  const modules={['payments-worker/'+entry]:composePremium90({name:entry,versionId:id,source:readFileSync(process.env.PREMIUM90_V459_PATH)})};
+  const modules={['payments-worker/'+entry]:composePremium90({name:entry,versionId:id,source:readFileSync(process.env.PREMIUM90_V461_PATH)})};
   for(const path of Object.keys(baseManifest.source.sha256)){
     if(path.startsWith('scripts/')&&!path.endsWith('premium-preview.mjs'))continue;
     modules[path]=readFileSync(resolve(path),'utf8');
@@ -107,7 +107,7 @@ test('digest failure cannot create a review slot or grant',async t=>{
   assert.equal(pending(),0);
   assert.equal(count(),0);
 });
-test('Admin v1866 full module supplies the actual receipt and dispatch functions',()=>{
+test('Admin v1869 full module supplies the actual receipt and dispatch functions',()=>{
   assert.equal(typeof liveAdmin.default.fetch,'function');
   for(const key of ['dispatchCareBackRenewal','safeMembershipWriteThrough']){
     assert.equal(typeof liveAdmin[key],'function');
@@ -123,9 +123,9 @@ test('migration rollback and re-open: no partial holds or grants',()=>{
     for(let i=0;i<4;i++) assert.ok(db.blocked('member','mock-'+i));
   } finally {db.close()}
 });
-for(const reconciled of [false,true]) test('Admin contract -> v459 -> detach and reconnect; reconciled='+reconciled,async t=>{
+for(const reconciled of [false,true]) test('Admin contract -> v461 -> detach and reconnect; reconciled='+reconciled,async t=>{
   assert.deepEqual(rpc,{binding:'PREMIUM90_RENEWALS',service:'payments-worker',entrypoint:'Premium90Renewals'});
-  assert.deepEqual(plan.payments.migration_plan,{new_sqlite_classes:['Premium90Ledger'],tag:null});
+  assert.deepEqual(plan.payments.migration_plan,baseManifest.proposed_delta.payments.migration_plan);
   assert.equal(plan.release_ready,false);
   assert.equal(plan.automatic_grants,false);
   const {env,service,dispatch,authority,pending,count,data}=await rig(t,reconciled);

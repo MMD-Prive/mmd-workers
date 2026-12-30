@@ -20,10 +20,10 @@ function setHistory(env, kind='member', id='another_member') {
 }
 
 globalThis.fetch = async () => { throw Error('offline test'); };
-const versionId='a97f18d9-1c49-4eac-8ff2-5986e0f9ebba';
+const versionId='44f5e598-16c1-4409-8e1a-bcb9747efd10';
 const name='index.session-paid-projection-wrapper.js';
 // GitHub runs the isolated connector; the optional local bundle is never published.
-const source=process.env.PREMIUM90_V459_PATH ? readFileSync(process.env.PREMIUM90_V459_PATH) : null;
+const source=process.env.PREMIUM90_V461_PATH ? readFileSync(process.env.PREMIUM90_V461_PATH) : null;
 const candidate=source && composePremium90({versionId,name,source});
 const url=new URL('../payments-worker/'+name,import.meta.url).href;
 const hooks = registerHooks({
@@ -48,8 +48,11 @@ const successReceipt=source ? (await import(url+'?receipt-test')).successReceipt
     expire_at:plan.proposed_expire_at,manual_reconciliation_required:false});
 const {Premium90Ledger, Premium90Renewals} = worker;
 hooks.deregister();
-test('preserve the complete v459 module, web signup #3955 and previous exports',{skip:!source},()=>{
+test('preserve the complete v461 module, web signup #3955, Job Model #3974/#3976 and previous exports',{skip:!source},()=>{
   assert.ok(candidate.subarray(0,source.length).equals(source));
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  assert.equal(candidate.length,m.candidate.payments_bytes);
+  assert.equal(digest(candidate),m.candidate.payments_module_sha256);
   assert.ok(source.includes('await webSignup3955('));
   for (const method of ['fetch','scheduled']) assert.equal(typeof worker.default[method],'function');
   for (const cls of ['DoubleMomentCoordinator','KbankSandboxCoordinator','PartnerModelLinkIssuer',
@@ -149,11 +152,11 @@ test('disabled, wrong account, unproven and caller plan are denied',async t=>{
   assert.equal((await dispatch()).care_back_premium90,'review');
   assert.equal(count(),0);
 });
-test('reject a modified v459 even with matching version ID',()=>{
-  assert.throws(()=>composePremium90({versionId:'a97f18d9-1c49-4eac-8ff2-5986e0f9ebba',
-    name:'index.session-paid-projection-wrapper.js',source:Buffer.alloc(1014425)}),/baseline_mismatch/);
+test('reject a modified v461 even with matching version ID',()=>{
+  assert.throws(()=>composePremium90({versionId:'44f5e598-16c1-4409-8e1a-bcb9747efd10',
+    name:'index.session-paid-projection-wrapper.js',source:Buffer.alloc(1015563)}),/baseline_mismatch/);
 });
-test('v459 audit for a different member, term or record cannot grant',async t=>{
+test('v461 audit for a different member, term or record cannot grant',async t=>{
   const {dispatch,count,data,write,pending}=await rig(t);
   const audit=data.snapshot.audits[0].fields;
   const original=audit['After JSON'];
@@ -274,10 +277,12 @@ test('release manifest pins reviewed sources, denies grants and keeps rollback s
   assert.deepEqual(m.proposed_delta.payments.vars,{PREMIUM90_MODE:'review_only',PREMIUM90_ENABLED:'false'});
   assert.deepEqual(m.compatibility_flags,[]);
   assert.deepEqual([m.rollback.preserve_namespace,m.rollback.delete_classes,m.rollback.replay_payments],[true,false,false]);
-  assert.equal(m.baselines['payments-worker'].id,versionId);
+  assert.deepEqual([m.baselines['payments-worker'].version,m.baselines['payments-worker'].id,m.baselines['payments-worker'].bytes,m.baselines['payments-worker'].sha256,m.baselines['payments-worker'].change],
+    [461,versionId,1015563,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2','preserve_v461_append_named_exports_only']);
+  assert.deepEqual(m.proposed_delta.payments.migration_plan,{previous_tag:'partner-model-link-issuer-v1',tag:null,new_sqlite_classes:['Premium90Ledger']});
   const admin=m.baselines['admin-worker'];
   assert.deepEqual([admin.version,admin.id,admin.bytes,admin.sha256,admin.change],
-    [1866,'47857619-7476-4d68-9279-f718c300104e',9438326,'46ee5c21463c8604b4cca800a467b02ccec675f4bb93cbb7f542da1712705183','binding_only']);
+    [1869,'1b19ae75-2b62-484c-b186-cc6ff0ba9d78',9443303,'752512dc5ada2d8a487e40d698913fbd8055777322b0519d639e1237192f2a1f','binding_only']);
   const pins={...m.source.sha256,...m.test_sha256};
   for(const path of ['shared/premium90-digest.mjs','shared/care-back-premium-plan.mjs',
     'payments-worker/care-back-premium90-rpc.mjs','payments-worker/care-back-verified-renewal.mjs'])

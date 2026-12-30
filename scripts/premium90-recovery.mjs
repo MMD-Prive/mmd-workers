@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync,mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
-const {ADMIN_V1866_PATH,PREMIUM90_V459_PATH,WORKERD_BIN}=process.env;
+const {ADMIN_V1869_PATH,PREMIUM90_V461_PATH,WORKERD_BIN}=process.env;
 const manifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.deepEqual([manifest.local_only,manifest.release_ready,manifest.automatic_grants,manifest.model,manifest.send],
@@ -15,9 +16,9 @@ function base(name,path,version,pin){
   return source;
 }
 import {verifyAdminBinding} from './prepare-premium90-binding.mjs';
-const admin=readFileSync(ADMIN_V1866_PATH);
+const admin=readFileSync(ADMIN_V1869_PATH);
 verifyAdminBinding(manifest,admin);
-const pay=base('payments-worker',PREMIUM90_V459_PATH,459,'66d79cd72e008e52d0d0982c8b78ca79eca0995d9abea04f6fc69b9111967b48');
+const pay=base('payments-worker',PREMIUM90_V461_PATH,461,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2');
 const after=Buffer.concat([pay,Buffer.from(`
 import { DurableObject as RecoveryDO, WorkerEntrypoint as RecoveryRPC } from "cloudflare:workers";
 export class Premium90Ledger extends RecoveryDO {
@@ -27,11 +28,13 @@ export class Premium90Renewals extends RecoveryRPC {
   async settleRenewal() { return {status:"review"}; }
 }
 `)]);
-const out=mkdtempSync('/private/tmp/premium90-recovery-');
+assert.ok(after.subarray(0,pay.length).equals(pay));
+assert.equal(sha(after),manifest.rollback.payments_review_disabled_module_sha256);
+const out=mkdtempSync(join(tmpdir(),'premium90-recovery-'));
 const write=(name,b)=>writeFileSync(join(out,name),b,{flag:'wx',mode:0o600});
 const files={'admin-original.mjs':admin,'payments-before.mjs':pay,'payments-preserve.mjs':after};
 for(const [name,b] of Object.entries(files)) write(name,b);
-const testDir=mkdtempSync('/private/tmp/premium90-probes-');
+const testDir=mkdtempSync(join(tmpdir(),'premium90-probes-'));
 const disk=mkdtempSync(join(testDir,'db-'));
 const emit=(name,b)=>writeFileSync(join(testDir,name),b,{flag:'wx',mode:0o600});
 function run(name,date,modules,extra=''){

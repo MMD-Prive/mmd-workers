@@ -22,28 +22,28 @@
       "auth-worker/src/member-entitlement-resolver.js": "bc96e87a4b3fcda12233bd8d9de90d77e6619f28d078cec1491eb8583270f52b",
       "shared/membership-promotion-policy.mjs": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25",
       "shared/membership-promotions.mjs": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649",
-      "scripts/compose-premium90-v459.mjs": "7a2d29aae387c451feaac357ae874eadfb28d02a3c8bc7854c9551f7edac3255",
-      "scripts/prepare-premium90-binding.mjs": "49cb1d3851b656a85ab2b4e2885beee36784d4b68e5b87a9d20dea830edf1857",
+      "scripts/compose-premium90-v459.mjs": "929fa6e523d7b234d703ae042aa4e7ce193199101dd558d6dca78064644ea489",
+      "scripts/prepare-premium90-binding.mjs": "55094224742a028fa538c0b3421ec5b091ffa7eb5661dff8b27c78a781bfe537",
       "scripts/premium90-local-ledger.mjs": "5472feab0273efbcda23b29cef29dd312cb949bf6fced2cc29d5546e8a036af5",
       "shared/premium90-digest.mjs": "95be2c65a3a577ab53f69bb4a8089d5fe185898181aa477a5699cd2222dd0873"
     }
   },
   "baselines": {
     "admin-worker": {
-      "version": 1866,
-      "id": "47857619-7476-4d68-9279-f718c300104e",
+      "version": 1869,
+      "id": "1b19ae75-2b62-484c-b186-cc6ff0ba9d78",
       "entry": "admin-login-hero-worker.js",
-      "bytes": 9438326,
-      "sha256": "46ee5c21463c8604b4cca800a467b02ccec675f4bb93cbb7f542da1712705183",
+      "bytes": 9443303,
+      "sha256": "752512dc5ada2d8a487e40d698913fbd8055777322b0519d639e1237192f2a1f",
       "change": "binding_only"
     },
     "payments-worker": {
-      "version": 459,
-      "id": "a97f18d9-1c49-4eac-8ff2-5986e0f9ebba",
+      "version": 461,
+      "id": "44f5e598-16c1-4409-8e1a-bcb9747efd10",
       "entry": "index.session-paid-projection-wrapper.js",
-      "bytes": 1014425,
-      "sha256": "66d79cd72e008e52d0d0982c8b78ca79eca0995d9abea04f6fc69b9111967b48",
-      "change": "preserve_v459_append_named_exports_only"
+      "bytes": 1015563,
+      "sha256": "4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2",
+      "change": "preserve_v461_append_named_exports_only"
     }
   },
   "proposed_delta": {
@@ -57,7 +57,7 @@
         ]
       },
       "migration_plan": {
-        "previous_tag": null,
+        "previous_tag": "partner-model-link-issuer-v1",
         "tag": null,
         "new_sqlite_classes": [
           "Premium90Ledger"
@@ -100,31 +100,83 @@
     ],
     "preserve_namespace": true,
     "delete_classes": false,
-    "replay_payments": false
+    "replay_payments": false,
+    "payments_review_disabled_module_sha256": "35ba15ed3da590e40a058616a695e0cf6bd8681b168198370d9b8d62390fac8b",
+    "candidate_scope": "local_workerd_only",
+    "migration_tag_after": null,
+    "require_actual_migrated_tag": true
   },
   "evidence": {
     "scope": "local_node_sqlite_workerd_mock",
     "passed": 34,
     "skipped": 0,
     "cloudflare_migration_verified": false,
-    "hosted_e2e_verified": false
+    "hosted_e2e_verified": false,
+    "failed": 0,
+    "node": "24.24.0",
+    "workerd": "2026-04-24",
+    "workerd_probes_passed": 10,
+    "workerd_probes": [
+      "webcrypto-admin",
+      "webcrypto-payments",
+      "admin",
+      "before",
+      "seed",
+      "preserve",
+      "reopen",
+      "connector",
+      "rollback",
+      "reattach"
+    ],
+    "synthetic_only": true,
+    "live_grants": 0,
+    "live_writes": 0
   },
   "blockers": [
-    "fresh_baseline_and_config_parity",
-    "migration_tag_lineage",
-    "runtime_and_module_compatibility",
+    "recheck_active_baseline_before_any_release",
+    "migration_new_tag_and_hosted_lineage_verification",
     "private_history_and_activation_review",
     "reconciled_account_bootstrap",
-    "rollback_compatible_build",
+    "hosted_rollback_compatible_build",
     "isolated_hosted_qa",
+    "candidate_ci_code_and_security_review",
     "explicit_owner_approval"
   ],
   "compatibility_flags": [],
   "test_sha256": {
     "scripts/care-back-phase2-premium-rehearsal.mjs": "e85d315cb09b8c725b03ff5a8ae154017e287cfaf548374c0f9df4ee87c19cc3",
-    "scripts/premium90-v459.test.mjs": "296b47abbec78e790329726fb726c03300185c3410f7e30128b568656d01dbe7",
-    "scripts/premium90-recovery.mjs": "de4416d1a762461545c1e662be33d9b426fa6e3cf7615a4c3ad109b1becb8879",
-    "scripts/premium90-pair.mock.test.mjs": "d9aa198fc478454db9bfe9d47edb77407ff55a1b930f14065a895c56acd369d5",
+    "scripts/premium90-v459.test.mjs": "05bba7094825634db8b7b94df7caea0f0e618b149ee8ad1475f51a2118dc2a77",
+    "scripts/premium90-recovery.mjs": "46966434a3255a1ed6c60e673853472d269a506e948043c079b91db58d66d0db",
+    "scripts/premium90-pair.mock.test.mjs": "b03cd3ee513ebe9e94a70cb35bce18a5021baaf4ae2cf255f135633d1a95f7c7",
     "scripts/care-back-phase2-premium-evidence.mjs": "56da92134788c0676f611399b7c7ee9dfa551b7655915407fb02bb501746cd97"
+  },
+  "production_evidence": {
+    "admin_deployment": "3c499c12-93ad-402b-ad0c-cced31003e53",
+    "payments_deployment": "8114abd7-efc4-4c55-90c9-8942e1b0f290",
+    "active_percentage": 100,
+    "admin_bindings": 154,
+    "payments_bindings": 97,
+    "binding_metadata_parity": true,
+    "runtime_handler_parity": true,
+    "admin_migration_tag": "model-discovery-v1",
+    "payments_migration_tag": "partner-model-link-issuer-v1",
+    "commit_review_sha256": "fda21a6063385f20d03e1bf3259457a0512b3081c9f624d483029e20fa0b7df6",
+    "preserved_prs": [
+      3955,
+      3973,
+      3974,
+      3976
+    ],
+    "partner_fix_merge": "b38cce0572a727e84dd661e9d864513452ed3794",
+    "source_pr_head_before_patch": "437ccb51ea713142618bf764e0aefd6bba19c0e1"
+  },
+  "candidate": {
+    "admin_change": "binding_only",
+    "admin_module_sha256": "752512dc5ada2d8a487e40d698913fbd8055777322b0519d639e1237192f2a1f",
+    "payments_change": "append_named_exports_only",
+    "payments_bytes": 1015648,
+    "payments_module_sha256": "900b69daa9897df28ec0f25304a162f3e72d79c784aba7ff5d2b06641c08742b",
+    "payments_original_prefix_verified": true,
+    "uploaded": false
   }
 }
