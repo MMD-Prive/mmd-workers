@@ -57,7 +57,30 @@ jobs:
       - name: Wrangler entrypoint contract
         run: |
           grep -F 'main = "src/my-mmd-line-identity-bridge.js"' auth-worker/wrangler.toml
-          grep -F 'import currentWorker from "./my-mmd-runtime-index.js"' auth-worker/src/my-mmd-line-identity-bridge.js
+          grep -E '^import currentWorker(, \{ readEntitlementSnapshot \})? from "\./my-mmd-runtime-index\.js";
+          grep -F 'crons = ["7 * * * *"]' auth-worker/wrangler.toml
+          grep -F 'LIFECYCLE_RECONCILIATION_ENABLED = "true"' auth-worker/wrangler.toml
+          grep -F 'LIFECYCLE_RECONCILIATION_APPLY_ENABLED = "false"' auth-worker/wrangler.toml
+          grep -F 'LIFECYCLE_RECONCILIATION_REVOKE_ENABLED = "false"' auth-worker/wrangler.toml
+          grep -F 'LIFECYCLE_HYPE_ALERT_ENABLED = "false"' auth-worker/wrangler.toml
+          test "$(grep -c '^LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED = "false"$' auth-worker/wrangler.toml)" -eq 2
+          grep -F 'main = "src/access-runtime.js"' telegram-worker/wrangler.toml
+          grep -F 'main = "src/runtime-index.js"' sigil-booking-worker/wrangler.toml
+      - name: Downstream authority contract
+        run: |
+          grep -F 'authority: "my_mmd_entitlement_resolver_v1"' auth-worker/src/member-downstream-access-reconciler.js
+          grep -F 'schema_version: "my_mmd_lifecycle_reconciliation_v1"' auth-worker/src/member-lifecycle-reconciliation.js
+          grep -F 'legacy_drive_source_disabled' auth-worker/src/my-mmd-runtime-index.js
+          grep -F 'legacy_drive_source_disabled' member-pages-worker/src/drive-member-bootstrap-runtime.js
+          grep -F 'AUTH_SERVICE_AUTH_TO_TELEGRAM' telegram-worker/src/access-runtime.js
+          grep -F 'AUTH_SERVICE_AUTH_TO_MEMBER_PAGES' member-pages-worker/src/drive-access-reconcile.js
+      - name: Booking snapshot contract
+        run: |
+          grep -F 'entitlement_snapshot_at_confirm' sigil-booking-worker/src/entitlement-runtime-worker.js
+          grep -F 'honor_after_expiry' sigil-booking-worker/src/entitlement-runtime-worker.js
+          grep -F 'currentPrivateAccess' sigil-booking-worker/src/index.js
+          grep -F 'payment_verified_at_confirm' sigil-booking-worker/src/entitlement-runtime-worker.js
+ auth-worker/src/my-mmd-line-identity-bridge.js
           grep -F 'crons = ["7 * * * *"]' auth-worker/wrangler.toml
           grep -F 'LIFECYCLE_RECONCILIATION_ENABLED = "true"' auth-worker/wrangler.toml
           grep -F 'LIFECYCLE_RECONCILIATION_APPLY_ENABLED = "false"' auth-worker/wrangler.toml
