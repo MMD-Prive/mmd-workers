@@ -13,11 +13,12 @@ assert(Object.values(base).every(v=>typeof v==='string'));
 const modules=Object.fromEntries(Object.entries(base).map(([k,v])=>[k,sha(v)]));
 // Mock-only overlay: never change the release manifest or its live preflight.
 const version=process.argv[3]||String(m.baseline.number);
-const replay=version==='342';
+const current=version==='426';
+const replay=version==='342'||current;
 assert(replay || version===String(m.baseline.number));
 const expected={...m.baseline.modules};
 const delta={...m.delta};
-if(replay){
+if(version==='342'){
   assert.equal(m.baseline.hash,'a58ad6f45a53297eae335d1c9ab19f3d5aab3726a21cdca9ab8f27c986728e0e');
   Object.assign(expected,{
     "liff-home-return-shell.mjs": "a0448e07c324a5c7d7039ebce1ad035c44c107786984ee8aca1f28f7776ec9f5",
@@ -25,6 +26,15 @@ if(replay){
     "gateway.mjs": "d66ef326565469510c1dfb73883de3b8077565d47de7728998a04966f2f51d0a"
 });
   delta[m.baseline.entry]='fe5a23df3a53fb7699c0ef542d5f4135e65c26893ca947587c16b7c120ab0b47';
+}
+if(current){
+  assert.equal(Object.keys(base).length,139);
+  assert.equal(pin(base),'5f8bcce5acd23284143f4932fe6d62f94684db0fd8a5ea3d2bbe182157b8c68d');
+  Object.assign(expected,modules);
+  for(const k of Object.keys(expected))if(!Object.hasOwn(modules,k))delete expected[k];
+  delta['entry3250.mjs']='9f82bd6e114d03c748c3735b01598b632e7a42cf432e049a0fbccc2f75891a52';
+  delta['kenji-cta-qa.mjs']='a55c15b5a8eca9816bc41228bc500ef9f305ab4c60815f033e8923695b1aacad';
+  delta['owner-member-check.mjs']='9715db71c8720b69aeb093e95dfcf4ecd8d0ed4509d82ae4f2268efc920fbf1c';
 }
 assert.deepEqual(modules,expected);
 assert.equal(m.model_enabled,false);

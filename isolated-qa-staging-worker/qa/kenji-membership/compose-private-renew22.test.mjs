@@ -50,5 +50,5 @@ test('missing evidence, invalid dates, simulation and payment authority fail clo
   assert.equal((await open({flags:{QA_STANDARD_READER:null}})).status,503);
 });
 test('refuse an unpinned Kenji module',()=>{
-  assert.throws(()=>compose({'kenji-cta-qa.mjs':'changed'}),/QA module drift/);
+  assert.throws(()=>compose({'kenji-cta-qa.mjs':'changed'}),/QA (module|bundle) drift/);
 });

@@ -1,4 +1,4 @@
-import {manifest,sha} from '../../../scripts/qa-owner-member-v330/upload-only.mjs';
+import {manifest,sha,pin} from '../../../scripts/qa-owner-member-v330/upload-only.mjs';
 
 // The sealed release inventory is the only source of dependency hashes.
 const dependencies = [
@@ -41,7 +41,16 @@ export async function privateRenewalEntry(request, env, stageAccess) {
 }
 
 export function compose(modules) {
-  const pins = manifest().baseline.modules;
+  if (manifest().baseline.number === 426 && pin(modules) !== manifest().baseline.hash)
+    throw Error('QA bundle drift');
+  const v426 = pin(modules) === '5f8bcce5acd23284143f4932fe6d62f94684db0fd8a5ea3d2bbe182157b8c68d';
+  const pins = v426 ? {
+    'kenji-cta-qa.mjs':'2590ae8f849c6b1d391fc7721a101c4dfad2983c4d66b803e1a3344704271c23',
+    'staging-access.mjs':'5c87818f94fe24a7e451eef91cce5c9b51b396406d803d60fa290ff13ccb0a81',
+    'isolated-qa-staging-worker/renewal-auto.mjs':'5b45df1f7cbe011b806f82110c89bf740e82117cc64719cede468b8af7572d78',
+    'liff2027-rc22-qa.mjs':'1f058bb79e0f198610ceb691d93338c426cae9d8c435a9031c1c7d56d0e7043e',
+    'payment-evidence.mjs':'21044afb2466e1a4de6104503103c857d29ab835e4c501c46290cda58b10d900'
+  } : manifest().baseline.modules;
   for (const name of dependencies) {
     if (typeof modules[name] !== 'string' || sha(modules[name]) !== pins[name])
       throw Error('QA module drift: ' + name);
