@@ -131,6 +131,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
   if (!isCanonicalMemberUrl(memberConfirmUrl) || (!waitingForModel && !isCanonicalModelUrl(modelConfirmUrl))) {
     return { status: "links_not_ready", dispatched: false };
   }
+  const telegramModelUrl = waitingForModel ? "" : `https://mmdbkk.com/sigil/confirm/job-model?t=${encodeURIComponent(new URL(modelConfirmUrl).searchParams.get("t"))}`;
   const partnerLink = partnerJobLink(f[PARTNER_SOURCE_SNAPSHOT_FIELD], sessionId);
   const memberUrl = customerLiffConfirmationUrl(memberConfirmUrl);
   const modelUrl = modelLiffConfirmationUrl(modelConfirmUrl);
@@ -155,8 +156,9 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
 
   const sendLine = (role, lineUserId, name, url) => once("line", { role, lineUserId, name, url },
     (retryKey) => pushLineConfirmation(env, { lineUserId, role, name, url, retryKey }));
-  const sendDm = (role, telegramUserId, name, url) => once("telegram", { role, telegramUserId, name, url },
-    () => pushTelegramConfirmation(env, { telegramUserId, role, name, url }));
+  // Keep the original per-link delivery key so a rollout cannot replay successful DMs.
+  const sendDm = (role, telegramUserId, name, url, messageUrl = url) => once("telegram", { role, telegramUserId, name, url },
+    () => pushTelegramConfirmation(env, { telegramUserId, role, name, url: messageUrl }));
   const modelWaiting = { ok: false, status: "model_link_pending" };
   const notAttempted = { ok: false, status: "not_attempted" };
   const [customerLine, modelLine] = waitingForModel
@@ -180,7 +182,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
       ]
     : [
         await sendDm("customer", targets.customer_telegram_user_id, f[SESSION_FIELDS.clientName], memberUrl),
-        await sendDm("model", targets.model_telegram_user_id, f[SESSION_FIELDS.modelName], modelUrl),
+        await sendDm("model", targets.model_telegram_user_id, f[SESSION_FIELDS.modelName], modelUrl, telegramModelUrl),
       ];
 
   const opsTarget = {
@@ -206,11 +208,10 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
       escapeHtml(memberUrl),
       "",
       "🧑‍💼 <b>ลิงก์โมเดล</b>",
-      modelUrl ? escapeHtml(modelUrl) : "รอผูกโมเดลเข้ากับ Session",
+      telegramModelUrl ? escapeHtml(telegramModelUrl) : "รอผูกโมเดลเข้ากับ Session",
       "",
-      "🌐 <b>ลิงก์สำรอง (เว็บ) · ใช้เมื่อเปิดผ่าน LINE ไม่ได้</b>",
+      "🌐 <b>ลิงก์สำรอง (เว็บ) · สำหรับลูกค้าเมื่อเปิดผ่าน LINE ไม่ได้</b>",
       `ลูกค้า: ${escapeHtml(memberConfirmUrl)}`,
-      modelConfirmUrl ? `โมเดล: ${escapeHtml(modelConfirmUrl)}` : "",
       "",
       ...(partnerLink ? [`🤝 <b>My Partner · ${escapeHtml(partnerLink.name)}</b>`, escapeHtml(partnerLink.dashboard_url), ""] : []),
       "ส่งผิดคนไม่ได้: ลูกค้าใช้ลิงก์ลูกค้า · โมเดลใช้ลิงก์โมเดล",
@@ -518,7 +519,9 @@ function isCanonicalModelUrl(value) {
     return /^https:$/.test(url.protocol)
       && new Set(["mmdbkk.com", "www.mmdbkk.com"]).has(url.hostname)
       && new Set(["/sigil/confirm/job-model", "/confirm/job-model"]).has(url.pathname)
-      && Boolean(url.searchParams.get("t"));
+      && !url.username && !url.password && !url.port && !url.hash
+      && url.searchParams.getAll("t").length === 1
+      && Boolean(url.searchParams.get("t").trim());
   } catch { return false; }
 }
 
