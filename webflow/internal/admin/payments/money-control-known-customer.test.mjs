@@ -47,3 +47,13 @@ test("transferred after the price ended: the reviewer decides, and an earlier co
   const both = await press("approve", [true, true, true], [STOP, ENDED, DONE]);
   assert.deepEqual(both.sent[2], { ...both.sent[0], ended_price_checked: true, known_customer_checked: true });
 });
+
+test("a slip used on another bill: cancelling keeps it in the queue, confirming works in any order of stops", async () => {
+  const REPEAT = { status: 409, body: { ok: false, error: "slip_used_for_another_payment_review_required" } };
+  const kept = await press("approve", [true, false], [REPEAT]);
+  assert.equal(kept.sent.length, 1); assert.match(kept.asked[1], /บิลอื่น/); assert.match(kept.toasts.at(-1), /สลิปซ้ำ/);
+  const both = await press("approve", [true, true, true], [REPEAT, STOP, DONE]);
+  assert.deepEqual(both.sent[2], { ...both.sent[0], repeated_slip_checked: true, known_customer_checked: true });
+  const again = await press("approve", [true, true], [REPEAT, REPEAT]);
+  assert.equal(again.sent.length, 2, "the same stop is never asked twice");
+});

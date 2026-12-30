@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectPaymentProof, paymentProofReviewUrl } from "./payment-proof-precheck.mjs";
+import { inspectPaymentProof, paymentProofIdentity, paymentProofReviewUrl } from "./payment-proof-precheck.mjs";
 const hash = "a".repeat(64), otherHash = "b".repeat(64);
 const fields = (id, channel = "web_pay", extra = {}) => ({ proof_id: id, channel, status: "pending", Client: ["client-1"], amount_thb: 4000, note: JSON.stringify({ schema: "mmd_web_payment_proof_v1", evidence_sha256: hash }), ...extra });
 const original = () => ({ id: "proof-record", fields: fields("webproof_first", "web_pay", { payment_ref: "pay-1", payment: ["payment-1"], session: ["session-1"] }) });
@@ -59,4 +59,12 @@ test("unreadable, failed, historical or unconfigured evidence never claims a com
  assert.equal(paymentProofReviewUrl("../unsafe"),null);
  input.fields.note=JSON.stringify({schema:"customer_note",evidence_sha256:hash});
  assert.equal((await inspectPaymentProof(fixture().env,input)).status,"insufficient_evidence");
+});
+
+test("a web slip is still recognised as a repeat after staff save its transfer time", () => {
+  const picture = "c".repeat(64), envelope = `schema=mmd_web_payment_proof_v1; r2_key=web/a.png; evidence_sha256=${picture}`;
+  const saved = JSON.stringify({ schema: "mmd_web_payment_proof_v1", original_note: envelope, manual_evidence_review: { paid_at: "2026-12-24T03:00:00Z" } });
+  assert.equal(paymentProofIdentity({ fields: { note: envelope } }).hash, picture);
+  assert.equal(paymentProofIdentity({ fields: { note: saved } }).hash, picture);
+  assert.equal(paymentProofIdentity({ fields: { note: JSON.stringify({ schema: "customer_note", original_note: envelope }) } }).hash, "");
 });
