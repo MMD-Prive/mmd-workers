@@ -193,9 +193,9 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "contentType": "text/javascript; charset=utf-8"
   },
   "r5-fold-runtime.js": {
-    "key": "r5/23d36866d8063ea13d4f4e4fad8cb35a4d6a24d816bbad63c6d66c3fa7e8fa87",
-    "sha256": "23d36866d8063ea13d4f4e4fad8cb35a4d6a24d816bbad63c6d66c3fa7e8fa87",
-    "bytes": 66771,
+    "key": "r5/90e0be1ea7ea4b831dab7de28b9668ab042683a1d08c367eaaafb986be49f21e",
+    "sha256": "90e0be1ea7ea4b831dab7de28b9668ab042683a1d08c367eaaafb986be49f21e",
+    "bytes": 66935,
     "contentType": "text/javascript; charset=utf-8"
   },
   "r5-original-app.js": {
