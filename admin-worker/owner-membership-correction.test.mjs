@@ -88,6 +88,56 @@ test("a member without rights gets a row the membership resolver accepts", async
   assert.deepEqual(snapshot.capability_state.active, ["private_premium"]);
 });
 
+// The choices that exist in the two tables (read 24 Dec 2026). A write with any other value is refused.
+const CHOICES = { "Membership Tier": ["Standard", "Premium", "Black Card", "VIP", "SVIP"], package_code: ["standard", "premium", "vip", "black_card", "guest_pass", "red_card"],
+  entitlement_level: ["public", "standard_basic", "guest_limited", "premium", "vip", "black_card", "red_card"], access_status: ["active", "grace", "expired", "pending_payment", "pending_review", "revoked"],
+  member_lifecycle_status: ["active", "grace", "expired", "pending_review", "suspended", "blocked", "revoked"], member_status: ["standard", "premium", "vip", "black_card", "guest_pass", "inactive", "blocked", "active"],
+  capability: ["public_member", "red_card", "guest_pass", "private_standard", "private_premium", "vip", "svip", "black_card"] };
+const listed = w => { for (const { fields } of [...w.members, ...w.rights]) for (const [name, allowed] of Object.entries(CHOICES)) assert.ok(fields[name] == null || allowed.includes(fields[name]), name + "=" + fields[name]); };
+const active = w => resolveMemberEntitlements(w.rights, { now: new Date(NOW + 1000).toISOString() });
+
+test("the owner can give any level until any day", async () => {
+  for (const [level, capability, tier] of [["mmd_member", "public_member", null], ["elite", "public_member", null], ["standard", "private_standard", "Standard"], ["premium", "private_premium", "Premium"],
+    ["vip", "vip", "VIP"], ["svip", "svip", "SVIP"], ["black_card", "black_card", "Black Card"]]) {
+    const w = world({ members: [member(2, { "Membership Tier": undefined })] }), [item] = await find(w, "m2");
+    const { item: saved } = await save(w, item, { level, last_day: "2028-07-31" });
+    assert.deepEqual([saved.matches, saved.right_level, saved.right_last_day, saved.right_source], [true, level, "2028-07-31", "owner"], level);
+    assert.equal(w.members[0].fields["Membership Tier"], tier);
+    assert.deepEqual(active(w).capability_state.active, [capability]);
+    if (level === "elite") assert.equal(active(w).entitlements[0].package_code, "elite");
+    listed(w);
+  }
+});
+
+test("choosing a lower level needs a clear yes, ends the higher right at once and keeps its old values", async () => {
+  const w = world({ members: [member(1, { "Membership Tier": "VIP" })], rights: [right(1, { package_code: "vip", capability: "vip", expire_at: "2028-07-31T16:59:59.999Z" })] });
+  let [item] = await find(w, "m1");
+  assert.equal(item.top_level, "vip");
+  assert.equal((await save(w, item, { level: "premium" })).error, "lower_level_unconfirmed");
+  assert.deepEqual(w.log, []);
+  assert.deepEqual((await save(w, item, { level: "premium", lower: true })).item.right_level, "premium");
+  assert.deepEqual(active(w).capability_state.active, ["private_premium"]);
+  assert.deepEqual(active(w).capability_state.grace, []);
+  assert.equal((await post(w.env, { action: "history", member_id: "m1" })).rows[0].before.ended[0].expire_at, "2028-07-31T16:59:59.999Z");
+  listed(w);
+  [item] = await find(w, "m1");
+  assert.equal((await save(w, item, { level: "vip", last_day: "2028-07-31" })).item.right_level, "vip");
+  assert.equal(w.rights.length, 2);
+  assert.ok(active(w).capability_state.active.includes("vip"));
+});
+
+test("rights from an approved payment show as the current level even when the member row is older", async () => {
+  const w = world({ members: [member(1, { "Membership Expiry": "" })], rights: [right(1, { package_code: "premium", capability: "private_premium", payment_ref: "pay_1", expire_at: "2028-12-24T16:59:59.999Z" })] });
+  const [item] = await find(w, "m1");
+  assert.deepEqual([item.right_level, item.right_last_day, item.right_source, item.matches], ["premium", "2028-12-24", "payment", false]);
+});
+
+test("an earlier customer named VIP is offered that level", async () => {
+  const w = world({ clients: [client(5, { "Client Name": "Lookkaa - SVIP -" })] }), [item] = await find(w, "lookkaa");
+  assert.equal(item.named_level, "svip");
+  assert.equal((await save(w, item, { level: "svip", joined: "2024-02-01" })).item.right_level, "svip");
+});
+
 test("a past date leaves the member expired instead of reactivating them", async () => {
   const w = world({ members: [member(3, { "Membership Status": "Expired" })], rights: [right(3)] });
   const [item] = await find(w, "m3");
@@ -98,12 +148,10 @@ test("a past date leaves the member expired instead of reactivating them", async
 
 test("cases a person must check first are refused before anything is written", async () => {
   const cases = [
-    ["protected_member", { members: [member(1, { "Membership Tier": "VIP" })] }],
-    ["protected_member", { members: [member(1)], rights: [right(1, { package_code: "svip", capability: "svip" })] }],
     ["member_blocked", { members: [member(1, { "Membership Status": "Blocked" })] }],
     ["member_blocked", { members: [member(1)], rights: [right(1, { access_status: "revoked" })] }],
     ["duplicate_member", { members: [member(1), { ...member(1), id: "recMember9" }] }],
-    ["downgrade_not_supported", { members: [member(1, { "Membership Tier": "Premium" })], rights: [right(1, { package_code: "premium", capability: "private_premium", expire_at: "2027-06-30T16:59:59.999Z" })] }],
+    ["lower_level_unconfirmed", { members: [member(1, { "Membership Tier": "Premium" })], rights: [right(1, { package_code: "premium", capability: "private_premium", expire_at: "2027-06-30T16:59:59.999Z" })] }],
     ["several_rights_rows", { members: [member(1)], rights: [right(1, { expire_at: "2029-01-01T00:00:00Z" }), right(1, { tag: "b", expire_at: "2028-06-01T00:00:00Z" })] }],
     ["last_day_before_start", { members: [member(1)], rights: [right(1, { start_at: "2028-01-01T00:00:00Z", expire_at: "2029-01-01T00:00:00Z" })] }],
   ];
@@ -113,7 +161,7 @@ test("cases a person must check first are refused before anything is written", a
     assert.deepEqual(w.log, [], error);
   }
   const w = world({ members: [member(1)], rights: [right(1)] }), [item] = await find(w, "m1");
-  for (const [error, change] of [["level_invalid", { level: "vip" }], ["last_day_invalid", { last_day: "2027-02-30" }], ["last_day_invalid", { last_day: "2099-01-01" }], ["reason_required", { reason: " " }]]) {
+  for (const [error, change] of [["level_invalid", { level: "red_card" }], ["last_day_invalid", { last_day: "2027-02-30" }], ["last_day_invalid", { last_day: "2099-01-01" }], ["reason_required", { reason: " " }]]) {
     assert.equal((await save(w, item, change)).error, error);
   }
   assert.deepEqual(w.log, []);
@@ -137,7 +185,6 @@ test("a customer who may already be known is not added twice", async () => {
   const joined = "2024-02-01";
   for (const [error, rows] of [
     ["client_line_missing", { clients: [client(5, { line_user_id: "" })] }],
-    ["protected_member", { clients: [client(5, { "Client Name": "Lookkaa - SVIP -" })] }],
     ["client_already_linked", { clients: [client(5, { Members: ["recMember7"] })] }],
     ["duplicate_client", { clients: [client(5), { ...client(5), id: "recClient8" }] }],
     ["prior_rights_review", { clients: [client(5)], rights: [right(5)] }],
@@ -178,7 +225,7 @@ test("the page finds a member, shows the difference and saves", async () => {
   const $ = id => dom.window.document.getElementById(id), wait = () => new Promise(r => setTimeout(r, 20)), send = form => form.dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
   try {
     $("query").value = "somchai"; send($("find")); await wait();
-    assert.match($("results").textContent, /สิทธิ์จริงในระบบไม่ตรง: Standard ถึง 30 พฤศจิกายน 2569/);
+    assert.match($("results").textContent, /Standard · ถึง 30 พฤศจิกายน 2569.*ตารางสมาชิกยังเป็นค่าเก่า: Standard ถึง 31 มกราคม 2570/s);
     $("results").querySelector("button").click(); await wait();
     assert.equal($("joinedRow").hidden, true);
     const field = $("form").elements;
@@ -187,5 +234,11 @@ test("the page finds a member, shows the difference and saves", async () => {
     send($("form")); await wait();
     assert.match($("message").textContent, /บันทึกแล้ว/);
     assert.equal(w.members[0].fields["Membership Expiry"], "2027-12-31");
+    $("results").querySelector("button").click(); await wait();
+    assert.equal($("lower").hidden, true);
+    field.level.value = "elite"; field.level.onchange();
+    assert.match($("lower").textContent, /สิทธิ์ Standard จะหยุดทันที/);
+    field.reason.value = "ลดระดับ"; send($("form")); await wait();
+    assert.match($("message").textContent, /บันทึกแล้ว: Elite/);
   } finally { dom.window.close(); }
 });
