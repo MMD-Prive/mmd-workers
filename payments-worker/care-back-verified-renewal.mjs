@@ -71,7 +71,7 @@ export function verifiedRenewalService({ authority, env, loadSnapshot = approval
       if (current.status === 'review') return current;
       // Rebuild the original paid-term fingerprint even for a lost response.
       // Only the authority owns the grant decision and durable revision.
-      const plan = previewCanonicalPremium90(snapshot, {
+      const plan = await previewCanonicalPremium90(snapshot, {
         memberId, asOf: new Date(clock).toISOString(), grantState: 'absent',
       });
       if (plan.status !== 'preview' || plan.entitlementId !== term.entitlement_id ||

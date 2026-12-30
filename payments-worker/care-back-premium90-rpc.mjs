@@ -2,20 +2,19 @@
 // No fetch route, payment write, bootstrap, or implicit grant-history reset.
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { approvalSnapshotReader } from '../shared/care-back-renewal-source.mjs';
-import { createHash } from 'node:crypto';
+import { premium90Digest as digest } from '../shared/premium90-digest.mjs';
 import { iso, one, ref, linkExactly, norm, sessionRefs } from '../shared/care-back-payment-evidence.mjs';
 import { createPremium90Authority, PREMIUM90_CAMPAIGN } from './care-back-premium90-authority.mjs';
 import { verifiedRenewalService } from './care-back-verified-renewal.mjs';
 
 const review = () => ({ status: 'review' });
 const key = s => typeof s === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(s);
-const digest = s => createHash('sha256').update(s).digest('hex');
 
 // Private deployment input, never supplied by the caller. A non-match is NOT
 // proof of absence: a reconciled account is still required even for review.
-function historyAllowsCheck(env, snapshot) {
+async function historyAllowsCheck(env, snapshot) {
   const raw = env.PREMIUM90_HOLDS;
-  if (typeof raw !== 'string' || !raw || digest(raw) !== env.PREMIUM90_HOLDS_SHA256) return false;
+  if (typeof raw !== 'string' || !raw || await digest(raw) !== env.PREMIUM90_HOLDS_SHA256) return false;
   const index = JSON.parse(raw);
   if (index.campaign !== PREMIUM90_CAMPAIGN || index.mode !== 'deny_only' || index.coverageComplete !== false ||
       !Array.isArray(index.holds) || !index.holds.length) return false;
@@ -29,11 +28,14 @@ function historyAllowsCheck(env, snapshot) {
       held.add(h);
     }
   }
-  const match = (kind, id) => id && held.has(digest(PREMIUM90_CAMPAIGN + ':' + kind + ':' + id));
+  const match = async (kind, id) => id && held.has(await digest(PREMIUM90_CAMPAIGN + ':' + kind + ':' + id));
   const account = snapshot.members[0];
-  return !match('member', account.fields.member_id) && !match('record', account.id) &&
-    !snapshot.entitlements.some(({fields:f}) => match('term', f.entitlement_id) || match('payment', ref(f))) &&
-    !snapshot.payments.some(({fields:f}) => match('payment', ref(f)));
+  if (await match('member', account.fields.member_id) || await match('record', account.id)) return false;
+  for (const {fields:f} of snapshot.entitlements)
+    if (await match('term', f.entitlement_id) || await match('payment', ref(f))) return false;
+  for (const {fields:f} of snapshot.payments)
+    if (await match('payment', ref(f))) return false;
+  return true;
 }
 
 // Admin stores a projection. Bind its audit to one paid row, proof, LIFF
@@ -104,9 +106,14 @@ export class Premium90Ledger extends DurableObject {
     const audits = snapshot.audits?.filter(row => row.fields?.['Event ID'] === input.eventId);
     const reviewed = iso(audits?.[0]?.fields?.['Created At (ISO)']);
     if (audits?.length !== 1 || !Number.isFinite(reviewed) || reviewed > Date.now()) return review();
+    let paymentHash, eventHash;
     try {
-      if (!historyAllowsCheck(this.env,snapshot) ||
+      if (!await historyAllowsCheck(this.env,snapshot) ||
           !matchesSource(snapshot,audits[0].fields,input.paymentRef)) return review();
+      [paymentHash,eventHash] = await Promise.all([
+        digest(PREMIUM90_CAMPAIGN + ':payment:' + input.paymentRef),
+        digest(PREMIUM90_CAMPAIGN + ':event:' + input.eventId)
+      ]);
     } catch { return review(); }
     // The verifier gets no grant capability. A valid plan can only reserve
     // one private review slot; neither the expiry nor grant receipt is written.
@@ -127,8 +134,7 @@ export class Premium90Ledger extends DurableObject {
           revision INTEGER NOT NULL, state TEXT NOT NULL CHECK(state='pending_review'))`);
         storage.sql.exec(`INSERT INTO premium90_manual_review VALUES(?,?,?,?,'pending_review')
           ON CONFLICT(campaign) DO NOTHING`, PREMIUM90_CAMPAIGN,
-          digest(PREMIUM90_CAMPAIGN + ':payment:' + input.paymentRef),
-          digest(PREMIUM90_CAMPAIGN + ':event:' + input.eventId), expectedRevision);
+          paymentHash, eventHash, expectedRevision);
         return review();
       }),
     };

@@ -266,3 +266,22 @@ for(const [label,change] of Object.entries({
   assert.equal(pending(),0);
   assert.equal(count(),0);
 });
+
+test('release manifest pins reviewed sources, denies grants and keeps rollback state',()=>{
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  assert.deepEqual([m.operation,m.local_only,m.release_ready,m.automatic_grants,m.model,m.send],
+    ['plan_only',true,false,false,'OFF','SEND_LOCKED']);
+  assert.deepEqual(m.proposed_delta.payments.vars,{PREMIUM90_MODE:'review_only',PREMIUM90_ENABLED:'false'});
+  assert.deepEqual(m.compatibility_flags,[]);
+  assert.deepEqual([m.rollback.preserve_namespace,m.rollback.delete_classes,m.rollback.replay_payments],[true,false,false]);
+  assert.equal(m.baselines['payments-worker'].id,versionId);
+  assert.equal(m.baselines['admin-worker'].version,1860);
+  const pins={...m.source.sha256,...m.test_sha256};
+  for(const path of ['shared/premium90-digest.mjs','shared/care-back-premium-plan.mjs',
+    'payments-worker/care-back-premium90-rpc.mjs','payments-worker/care-back-verified-renewal.mjs'])
+    assert.ok(Object.hasOwn(pins,path),path);
+  for(const [path,hash] of Object.entries(pins)){
+    assert.match(path,/^(?:scripts|payments-worker|shared|auth-worker\/src)\/[\w-]+(?:\.[\w-]+)*\.m?js$/);
+    assert.equal(digest(readFileSync(new URL('../'+path,import.meta.url))),hash,path);
+  }
+});
