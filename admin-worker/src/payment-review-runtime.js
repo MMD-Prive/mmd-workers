@@ -575,9 +575,12 @@ async function commitReview(request, env, actor) {
   }
   // The reviewer saw the "may be an earlier member" stop and chose to continue.
   const knownCustomerChecked = body.known_customer_checked === true && approval.context_source === "liff_line_member_binding";
+  // Same for the "transferred after this price ended" stop.
+  const endedPriceChecked = body.ended_price_checked === true && approval.payment_stage === "membership";
   const paymentsResponse = await sendReviewedProofToPayments(env, {
     ...approval,
     ...(knownCustomerChecked ? { known_customer_checked: true } : {}),
+    ...(endedPriceChecked ? { ended_price_checked: true } : {}),
     proof_id: proofId,
     evidence_record_id: proof.id,
     review_reason: reason,
@@ -594,7 +597,7 @@ async function commitReview(request, env, actor) {
     proof_id: proofId,
     proof_record_id: proof.id,
     idempotency_key: idempotencyKey,
-    reason: knownCustomerChecked ? `${reason} · known_customer_checked` : reason,
+    reason: [reason, knownCustomerChecked && "known_customer_checked", endedPriceChecked && "ended_price_checked"].filter(Boolean).join(" · "),
     result: "success",
     authority: "payments-worker",
     payment_ref: approval.payment_ref,

@@ -3,7 +3,7 @@ import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
-import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { acceptedPrices, paidAtEndedPrice } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
@@ -129,7 +129,13 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
-    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) await paymentPromotions(env);
+    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) {
+      await paymentPromotions(env);
+      // Transferred after this price ended: a reviewer has to say so before the money is recorded.
+      if (body.ended_price_checked !== true && paidAtEndedPrice(await paymentPrices(env), packageCode, amountThb, fields.paid_at || fields["Payment Date"])) {
+        throw httpError(409, "membership_price_ended_review_required");
+      }
+    }
 
     let recovery = null;
     if (emailLessRecovery) {

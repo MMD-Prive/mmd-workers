@@ -221,6 +221,6 @@ test('a returning LINE customer is approved only after a person confirms it is t
  const member={...proof,payment_stage:'membership',session_id:'',paid_at:'2026-01-02T03:04:00Z'},sent=[];
  const h=setup({jobs:[],items:[member],exact:[member],fetch:async(_url,opts)=>{if(opts.method==='POST'){sent.push(JSON.parse(opts.body));return{ok:false,status:409,json:async()=>({ok:false,error:'line_binding_known_customer_review_required'})}}}});
  try{await tick();await tick();await h.open();assert.equal(h.q('[data-pf-time]'),null);h.image();h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();h.q('[data-pf-approve]').click();await tick();await tick();
- assert.equal(sent[0].known_customer_checked,undefined);h.q('[data-pf-known]').click();await tick();await tick();assert.equal(sent[1].known_customer_checked,true);
+ assert.equal(sent[0].known_customer_checked,undefined);h.q('[data-pf-checked]').click();await tick();await tick();assert.equal(sent[1].known_customer_checked,true);
  }finally{h.dom.window.close()}
 });

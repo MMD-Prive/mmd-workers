@@ -11678,6 +11678,22 @@ function acceptedPrices(prices, audience, code) {
   const first = builtInPrice(audience, code);
   return new Set(first === undefined ? [] : [first, ...(prices || []).filter(row => row.audience === audience && row.package_code === code).map(row => row.amount_thb)]);
 }
+// An unpaid order is only for sale at the price in force now: a saved link must not keep selling a price
+// that ended. False for amounts the price list never knew (Elite, Red Card, older renewal prices).
+function priceHasEnded(prices, audience, code, amount) {
+  return acceptedPrices(prices, audience, code).has(amount) && currentPrice(prices, audience, code) !== amount;
+}
+// Was this transfer below every price in force on the Bangkok day it was made? A reviewed slip may keep
+// only the date, so the whole day counts. Paying more than the price in force is never held.
+function paidAtEndedPrice(prices, code, amount, paidAt) {
+  const paid = Date.parse(String(paidAt || ""));
+  const audience = PROMOTION_LANES.audience.find(lane => acceptedPrices(prices, lane, code).has(amount));
+  if (!audience || !Number.isFinite(paid)) return false;
+  const from = dayStart(bangkokDay(paid)), rows = (prices || []).filter(row => row.audience === audience && row.package_code === code);
+  const inForce = [currentPrice(rows.filter(row => time(row.set_at) <= from), audience, code),
+    ...rows.filter(row => time(row.set_at) > from && time(row.set_at) < from + DAY).map(row => row.amount_thb)];
+  return amount < Math.min(...inForce);
+}
 // What an amount means when only the owner's price list knows it.
 function priceMeaning(prices, amount) {
   return (prices || []).find(row => row.amount_thb === amount);
@@ -11955,7 +11971,19 @@ const renewalPromotions = items => items.filter(item => item.audience === "renew
   .map(({ package_code, starts_at, ends_at }) => ({ package_code, starts_at, ends_before: ends_at }));
 
 const PRICED = /^\/member\/api\/liff\/(?:public-membership\/(?:catalog|purchase)|private-membership\/catalog|renewal\/(?:offer|purchase|eligibility)|package|payment-intent)\/?$/;
-const READS_PRICES = /^\/(?:member\/api\/liff\/|api\/member\/|__internal\/kenji\/|my-mmd)/;
+const PAYMENT_LIST = /^\/v1\/member\/payments\/?$/;
+const READS_PRICES = /^\/(?:member\/api\/liff\/|api\/member\/|__internal\/kenji\/|my-mmd|v1\/member\/payments\/?$)/;
+
+// My MMD keeps the last unpaid bill. Once its price has ended it has no pay button, only the reason.
+const BILL_PACKAGES = { "MMD Member": "mmd_member", "Standard Membership": "standard", "Premium Membership": "premium" };
+function withoutEndedBills(records, prices) {
+  return records.map(record => {
+    const code = Object.hasOwn(BILL_PACKAGES, record?.title) ? BILL_PACKAGES[record.title] : "";
+    if (!code || !record.customer_payment_url || !["signup", "renewal"].some(audience => priceHasEnded(prices, audience, code, record.amount_thb))) return record;
+    const { customer_payment_url, ...bill } = record;
+    return { ...bill, customer_safe_reason: "ราคาของบิลนี้หมดเขตแล้ว กรุณาเปิดบิลใหม่เพื่อรับราคาปัจจุบันครับ หากโอนแล้วไม่ต้องโอนซ้ำ ให้ส่งสลิปทาง LINE ครับ" };
+  });
+}
 
 // Wraps the whole worker: prices are read before a request that may quote or sell, and the
 // signup catalog also says which promotions run now and until when.
@@ -11966,6 +11994,13 @@ async function withMembershipOffers(request, env, next, now = Date.now()) {
   if (offers) knownPrices = offers.prices;
   else if (PRICED.test(path)) return Response.json({ ok: false, error: { code: "MEMBERSHIP_PRICES_UNAVAILABLE" } }, { status: 503, headers: { "cache-control": "no-store" } });
   const response = await next();
+  if (request.method === "GET" && offers && response.ok && PAYMENT_LIST.test(path)) {
+    const list = await response.clone().json().catch(() => null);
+    if (!Array.isArray(list?.records)) return response;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(JSON.stringify({ ...list, records: withoutEndedBills(list.records, offers.prices) }), { status: response.status, headers });
+  }
   if (request.method !== "GET" || !/\/public-membership\/catalog\/?$/.test(path) || !response.ok) return response;
   const body = await response.clone().json().catch(() => null);
   if (body?.ok !== true) return response;
