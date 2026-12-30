@@ -1,6 +1,5 @@
 // HYPE_JOB_DAILY pure builder: collected data in, ranked digest items out.
 // No I/O, no mutation of inputs. Anything that cannot be stated with confidence becomes review_required.
-import { parsePerRenameDateSuffix } from "../per-rename-date-suffix.js";
 import { addDays, clean, formatThb, ictDate, ictMinutes, maskRef, parseStartMinutes, token } from "./util.js";
 
 export const SECTION_ORDER = Object.freeze([
@@ -95,10 +94,7 @@ const MONEY_LABEL = {
 
 function customerDisplay(name) {
   if (Array.isArray(name)) return name.length === 1 ? customerDisplay(name[0]) : null;
-  const text = clean(name, 120);
-  if (!text) return null;
-  const parsed = parsePerRenameDateSuffix(text);
-  return parsed?.matched && parsed.base_name && parsed.date_label ? `${parsed.base_name} ${parsed.date_label}` : text;
+  return clean(name, 120) || null;
 }
 
 // Rate context rule. The digest never prints a rate or quote; it only flags what Per must confirm.

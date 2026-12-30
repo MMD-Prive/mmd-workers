@@ -146,7 +146,6 @@ async function syncLineOfcIdentityProjection(env, context) {
   const matched = Boolean(clientId && candidates.length === 1);
   const ambiguous = candidates.length > 1;
   const now = new Date().toISOString();
-  const preferredName = firstText(input.current_line_rename, input.display_name);
   const projectionImportId = `line_ofc_verified:${input.import_id}`;
 
   const verifiedFields = {
@@ -154,7 +153,7 @@ async function syncLineOfcIdentityProjection(env, context) {
     line_user_id: input.line_user_id,
     line_display_name: input.display_name,
     line_renamed_name: input.current_line_rename,
-    normalized_name: preferredName,
+    normalized_name: input.display_name,
     match_type: matchType,
     match_confidence: matched ? 100 : ambiguous ? 40 : 0,
     review_status: matched ? "committed" : ambiguous ? "review_required" : "new",
@@ -193,7 +192,6 @@ async function syncLineOfcIdentityProjection(env, context) {
     identity_key: identityKey,
     source_type: "line_ofc_staging",
     source_record_id: verifiedRecord.id,
-    preferred_name: preferredName,
     line_user_id: input.line_user_id,
     line_display_name: input.display_name,
     legacy_signals: "Verified LINE OA identity evidence. Membership/access not inferred.",
@@ -213,7 +211,7 @@ async function syncLineOfcIdentityProjection(env, context) {
     }),
     last_synced_at: now,
     notes: matched
-      ? "Canonical Client linked from exact LINE/email/phone identity anchor. Create Job may use rename for discovery; rights remain resolver-owned."
+      ? "Canonical Client linked from exact LINE/email/phone identity anchor. The LINE rename is a draft for the owner to confirm; rights remain resolver-owned."
       : "Searchable identity candidate only. Create Job must keep public-only/manual reconcile until canonical link is reviewed.",
   };
   if (input.email) indexFields.identity_email = input.email;
@@ -225,6 +223,8 @@ async function syncLineOfcIdentityProjection(env, context) {
     "identity_key",
     identityKey,
     indexFields,
+    // Only a new row starts with the LINE display name; a name the owner confirmed is never replaced.
+    { preferred_name: input.display_name },
   );
 
   return {
@@ -295,11 +295,11 @@ async function airtableListExact(env, table, field, value, limit, fields = []) {
   return Array.isArray(data.records) ? data.records : [];
 }
 
-async function airtableUpsertExact(env, table, keyField, keyValue, fields) {
+async function airtableUpsertExact(env, table, keyField, keyValue, fields, whenNew = {}) {
   const existing = await airtableListExact(env, table, keyField, keyValue, 2, [keyField]);
   if (existing.length > 1) throw new Error(`airtable_duplicate_${clean(table, 80)}`);
   if (existing.length === 1) return airtableUpdate(env, table, existing[0].id, fields);
-  return airtableCreate(env, table, fields);
+  return airtableCreate(env, table, { ...fields, ...whenNew });
 }
 
 async function airtableCreate(env, table, fields) {

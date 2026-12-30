@@ -117,21 +117,19 @@ test("successful canonical negative lookup still allows a genuine new customer w
   assert.equal(payload.pointsRecoveryPending, true);
 });
 
-test("canonical rename can inform display only without inventing a Premium entitlement", async () => {
+test("a level written in the rename is neither shown nor granted", async () => {
   const env = await envFor({ canonicalRecords: [{
     id: "recCanonicalStage02",
     fields: {
       "LINE User ID": LINE_ID,
+      "Import ID": `line_ofc_per_rename_v1_${LINE_ID.toLowerCase()}`,
       "Current LINE Rename": "อาร์ต Premium",
     },
   }] });
 
   const payload = await (await handleMemberAppApi(request(), env, dashboardDelegate)).json();
   assert.equal(payload.lifecycle, "checking");
-  assert.equal(payload.membership.level, "premium");
+  assert.equal(payload.membership.level, "unknown");
   assert.equal(payload.membership.levelVerified, false);
-  assert.equal(payload.membership.displayOnly, true);
-  assert.equal(payload.membership.displaySource, "line_ofc_canonical_display_only");
-  assert.equal(payload.nextAction.kind, "checking");
-  assert.equal(payload.legacyDisplay.grantsEntitlement, false);
+  assert.equal(payload.membership.displayOnly, false);
 });

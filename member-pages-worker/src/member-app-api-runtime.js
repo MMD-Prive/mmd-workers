@@ -7,10 +7,8 @@ import { readOriginalBookingEvidence, mergeOriginalBookingEvidence } from "../..
 import { handleMemberAppSessionApi, isMemberAppSessionPath } from "./member-app-session.js";
 import { handleMemberAppSessionExtensionApi, isMemberAppSessionExtensionPath } from "./member-app-session-extension.js";
 import {
-  MY_MMD_FAST_TRUST_SCHEMA,
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
-  fastTrustRenamedName,
   resolveFastTrustAirtableSource,
 } from "../../shared/my-mmd-fast-trust-source.mjs";
 
@@ -368,29 +366,6 @@ function formulaString(value) {
   return `'${String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 
-function levelFromRenamedName(value) {
-  const text = asString(value, 240).replace(/\s+/g, " ");
-  if (!text) return "unknown";
-  const tokens = [
-    ["black_card", /(?:^|[^A-Za-z0-9])black\s*card(?:$|[^A-Za-z0-9])/i],
-    ["svip", /(?:^|[^A-Za-z0-9])svip(?:$|[^A-Za-z0-9])/i],
-    ["vip", /(?:^|[^A-Za-z0-9])vip(?:$|[^A-Za-z0-9])/i],
-    ["premium", /(?:^|[^A-Za-z0-9])premium(?:$|[^A-Za-z0-9])/i],
-    ["standard", /(?:^|[^A-Za-z0-9])(?:standard|lite)(?:$|[^A-Za-z0-9])/i],
-    ["trial_7d", /(?:^|[^A-Za-z0-9])(?:7\s*days?|7d|trial)(?:$|[^A-Za-z0-9])/i],
-  ];
-  for (const [level, pattern] of tokens) {
-    if (pattern.test(text)) return level;
-  }
-  return "unknown";
-}
-
-function statusFromRenamedName(value, level) {
-  if (level !== "unknown") return "member";
-  const text = asString(value, 240).replace(/\s+/g, " ");
-  return /(?:^|[^A-Za-z0-9])member(?:$|[^A-Za-z0-9])/i.test(text) ? "member" : "unknown";
-}
-
 function parsedJson(value) {
   if (value && typeof value === "object") return value;
   const text = asString(value, 20_000);
@@ -415,91 +390,22 @@ function hasHistoricalServiceEvidence(fields) {
   return containsHistoricalService(parsedJson(fields.historical_events_json));
 }
 
-function legacySignal(record) {
+// Old import rows never name a level to the customer. A row the owner had named, or one once sorted
+// as a member, only holds a new signup back until a person has looked at it. What the name says is
+// not read; the row's own import ID tells where it came from.
+function wasSortedAsMember(record) {
   const fields = asObject(record?.fields);
-  const rename = asString(fields.line_renamed_name, 240);
-  const renameLevel = levelFromRenamedName(rename);
-  const renameStatus = statusFromRenamedName(rename, renameLevel);
-  const parsedLevel = normalizeLevel(fields.parsed_client_level || fields.parsed_membership_tier);
-  const parsedStatus = normalizeLegacyStatus(fields.parsed_membership_status);
-  const renameSignal = renameLevel !== "unknown" || renameStatus !== "unknown";
-  const level = renameLevel !== "unknown" ? renameLevel : parsedLevel;
-  const membershipStatus = renameStatus !== "unknown" ? renameStatus : parsedStatus;
-  const createdAt = Number.isFinite(Date.parse(asString(record?.createdTime, 80)))
-    ? Date.parse(asString(record?.createdTime, 80))
-    : 0;
-  return {
-    level,
-    membershipStatus,
-    parseConfidence: asNumber(fields.parse_confidence),
-    renameSignal,
-    createdAt,
-  };
+  return /^line_ofc_per_rename_v\d+_/.test(asString(fields["Import ID"], 120))
+    || !["unknown", "guest"].includes(normalizeLevel(fields.parsed_client_level || fields.parsed_membership_tier))
+    || ["member", "review_required"].includes(normalizeLegacyStatus(fields.parsed_membership_status));
 }
 
-function selectLegacySignal(records) {
-  const candidates = (Array.isArray(records) ? records : [])
-    .map(legacySignal)
-    .filter((item) => item.renameSignal || item.level !== "unknown" || item.membershipStatus !== "unknown");
-  candidates.sort((a, b) => {
-    if (a.renameSignal !== b.renameSignal) return a.renameSignal ? -1 : 1;
-    if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-    const aInfo = Number(a.level !== "unknown") + Number(a.membershipStatus !== "unknown");
-    const bInfo = Number(b.level !== "unknown") + Number(b.membershipStatus !== "unknown");
-    if (aInfo !== bInfo) return bInfo - aInfo;
-    return Number(b.parseConfidence || 0) - Number(a.parseConfidence || 0);
-  });
-  return candidates[0] || null;
-}
-
-function canonicalDisplaySignal(record, source) {
-  const fields = asObject(record?.fields);
-  const rename = fastTrustRenamedName(record, source);
-  const level = levelFromRenamedName(rename);
-  const membershipStatus = statusFromRenamedName(rename, level);
-  const createdAt = Number.isFinite(Date.parse(asString(record?.createdTime, 80)))
-    ? Date.parse(asString(record?.createdTime, 80))
-    : 0;
-  return {
-    level,
-    membershipStatus,
-    parseConfidence: asNumber(fields.parse_confidence || fields["Parse Confidence"]),
-    renameSignal: level !== "unknown" || membershipStatus !== "unknown",
-    createdAt,
-  };
-}
-
-function selectCanonicalDisplaySignal(records, source) {
-  const candidates = (Array.isArray(records) ? records : [])
-    .map((record) => canonicalDisplaySignal(record, source))
-    .filter((item) => item.renameSignal);
-  candidates.sort((a, b) => {
-    if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-    const aInfo = Number(a.level !== "unknown") + Number(a.membershipStatus !== "unknown");
-    const bInfo = Number(b.level !== "unknown") + Number(b.membershipStatus !== "unknown");
-    if (aInfo !== bInfo) return bInfo - aInfo;
-    return Number(b.parseConfidence || 0) - Number(a.parseConfidence || 0);
-  });
-  return candidates[0] || null;
-}
-
-function displayFromRecords(records, selectSignal, displaySource, signalSource = undefined) {
-  const selected = selectSignal(records, signalSource);
-  const historicalServiceEvidence = (Array.isArray(records) ? records : [])
-    .some((record) => hasHistoricalServiceEvidence(asObject(record?.fields)));
-  if (!selected && !historicalServiceEvidence) return null;
-  return {
-    level: selected?.level || "unknown",
-    membershipStatus: selected?.membershipStatus || "unknown",
-    parseConfidence: selected?.parseConfidence ?? null,
-    historicalServiceEvidence,
-    source: displaySource,
-  };
-}
-
-function sourceUsesLegacyFields(source) {
-  return source?.lineUserIdField === MY_MMD_FAST_TRUST_SCHEMA.legacyLineUserIdField
-    || source?.table === MY_MMD_FAST_TRUST_SCHEMA.legacyTable;
+function displayFromRecords(records, displaySource) {
+  const rows = Array.isArray(records) ? records : [];
+  const historicalServiceEvidence = rows.some((record) => hasHistoricalServiceEvidence(asObject(record?.fields)));
+  const review = rows.some(wasSortedAsMember);
+  if (!review && !historicalServiceEvidence) return null;
+  return { level: "unknown", membershipStatus: review ? "review_required" : "unknown", historicalServiceEvidence, source: displaySource };
 }
 
 function legacyStagingTable(env = {}) {
@@ -574,12 +480,10 @@ async function readLegacyDisplayResult(env = {}, lineUserId = "", { strictIdenti
     ? canonical
     : await listExactLineAirtableRecords(env, legacyTable, `{line_user_id}=${formulaString(lineUserId)}`,
       strictIdentityRecords ? { field: "line_user_id", subject: lineUserId } : null);
-  const canonicalDisplay = sourceUsesLegacyFields(canonicalSource)
-    ? displayFromRecords(canonical.records, selectLegacySignal, "line_ofc_legacy_display_only", canonicalSource)
-    : displayFromRecords(canonical.records, selectCanonicalDisplaySignal, "line_ofc_canonical_display_only", canonicalSource);
+  const canonicalDisplay = displayFromRecords(canonical.records, "line_ofc_canonical_display_only");
   const legacyDisplay = sameAirtableTable(canonicalSource.table, legacyTable)
     ? null
-    : displayFromRecords(legacy.records, selectLegacySignal, "line_ofc_legacy_display_only");
+    : displayFromRecords(legacy.records, "line_ofc_legacy_display_only");
 
   return {
     identityState: canonical.state,
@@ -705,15 +609,7 @@ function enrichMembership(baseMembership, session, legacy, {
   identityLookupUnavailable = false,
 } = {}) {
   const membership = { ...baseMembership };
-  const canonicalLevel = membership.levelVerified === true && membership.level !== "unknown";
   let expiry = baseMembership.renewalDueAt || asString(session?.memberProfile?.membership_expires_at, 40) || null;
-  let displayOnly = false;
-
-  if (!canonicalLevel && legacy && legacy.level !== "unknown") {
-    membership.level = legacy.level;
-    membership.levelVerified = false;
-    displayOnly = true;
-  }
 
   let lifecycle = "checking";
   if (session?.memberExists === false) {
@@ -736,8 +632,8 @@ function enrichMembership(baseMembership, session, legacy, {
   membership.lifecycle = lifecycle;
   membership.expiresAt = expiry;
   membership.renewalDueAt = expiry;
-  membership.displayOnly = displayOnly;
-  membership.displaySource = displayOnly ? legacy.source : null;
+  membership.displayOnly = false;
+  membership.displaySource = null;
   membership.legacyStatus = legacy?.membershipStatus && legacy.membershipStatus !== "unknown"
     ? legacy.membershipStatus
     : null;
@@ -751,7 +647,7 @@ function legacyDisplayPayload(legacy) {
     source: legacy.source,
     level: legacy.level,
     membershipStatus: legacy.membershipStatus,
-    parseConfidence: legacy.parseConfidence,
+    parseConfidence: null,
     displayOnly: true,
     grantsEntitlement: false,
     grantsPoints: false,

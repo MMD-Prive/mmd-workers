@@ -101,14 +101,9 @@ export async function enrichLineageWithPreSessionIndex(request, response, env = 
   if (historical.state === "ambiguous") warnings.push("historical_session_alias_ambiguous_manual_review_required");
 
   const rows = await attempt("pre_session_index", () => searchPreSessionCandidates(env, query), []);
-  let candidates = rows.map((row) => toCandidateRecord(row, query)).filter(Boolean)
+  const candidates = rows.map((row) => toCandidateRecord(row, query)).filter(Boolean)
     .sort((a, b) => b.__score - a.__score).slice(0, 12).map(stripScore);
 
-  // The reviewed index is a projection, not the full Per Rename inventory.
-  // Source names without a verified Client link remain visible as evidence only.
-  if (!candidates.length) {
-    candidates = await attempt("per_rename_source", () => searchPerRenameSourceCandidates(env, query), []);
-  }
   if (errors.length) headers.set("X-MMD-Pre-Session-Index", "source-unavailable");
   if (candidates.length) warnings.push("pre_session_candidate_identity_pending_reconcile");
   const canonicalOnly = payload.canonical_only === true || payload.allow_manual_fallback === false;
@@ -119,42 +114,6 @@ export async function enrichLineageWithPreSessionIndex(request, response, env = 
   return finish(candidates, {
     pre_session_candidates: candidates.length > 0,
     pre_session_policy: "identity_candidate_only_current_rights_resolver_recheck",
-  });
-}
-
-// MMD OA archive metadata only: no transcript, MMS identity or membership inference.
-export async function searchPerRenameSourceCandidates(env, query) {
-  const needle = normalize(query).replace(/^คุณ\\s*/u, "").trim();
-  if (!needle) return [];
-  const table = clean(env.AIRTABLE_TABLE_PER_RENAME_MATCH_RESULTS_ID) || "tblkJST2MefkSZ43i";
-  const params = new URLSearchParams({ pageSize: "40", maxRecords: "40" });
-  const nameField = thaiToneFreeFormula('{Current LINE Rename}&""');
-  const compactNeedle = formulaString(needle.replace(/\\s+/g, ""));
-  params.set("filterByFormula", `FIND("${compactNeedle}",LOWER(SUBSTITUTE(${nameField}," ","")))>0`);
-  for (const field of ["Match Key", "Current LINE Rename", "Match Status", "Snapshot"]) params.append("fields[]", field);
-  const result = await fetch(`${AIRTABLE_API}/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}?${params}`, {
-    headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}`, Accept: "application/json" },
-  });
-  if (!result.ok) throw new Error(`airtable_${table}_${result.status}`);
-  const data = await result.json();
-  return (data.records || []).filter((row) => {
-    const f = row.fields || {};
-    return clean(f["Match Key"]).startsWith("per_source_v1:")
-      && !/rejected|blocked|revoked|ignored/i.test(clean(f["Match Status"]))
-      && normalize(f["Current LINE Rename"]).replace(/\\s+/g, "").includes(needle.replace(/\\s+/g, ""));
-  }).slice(0, 12).map((row) => {
-    const name = clean(row.fields["Current LINE Rename"]);
-    return {
-      client_id: "", canonical: false, selectable: false,
-      candidate_id: row.id, source_record_id: row.id,
-      remembered_name: name, client_name: name, aliases: [name],
-      matched_on: "per_rename", matched_value: name,
-      lineage_source: "mmd_per_rename_source", identity_status: "pending_reconcile",
-      manual_public_only: true, confidence: null,
-      source_snapshot_at: clean(row.fields.Snapshot),
-      entitlement_snapshot_source: "none",
-      lookup_chain: ["per_rename_source", "identity_pending_reconcile"],
-    };
   });
 }
 

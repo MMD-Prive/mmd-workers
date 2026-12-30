@@ -8,6 +8,7 @@ on:
     paths:
       - "auth-worker/**"
       - "shared/my-mmd-fast-trust-source.mjs"
+      - "shared/airtable-request-reads.mjs"
       - "scripts/validate-my-mmd-fast-trust-airtable-schema.mjs"
       - ".github/workflows/deploy-auth-worker.yml"
 

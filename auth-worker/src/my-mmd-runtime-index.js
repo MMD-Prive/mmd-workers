@@ -1,7 +1,6 @@
 import runtime from "./runtime-index.js";
 import { applyEntitlementTier } from "./entitlement-display.js";
 import { resolveMemberEntitlements } from "./member-entitlement-resolver.js";
-import { buildFastTrustEntitlement } from "./my-mmd-fast-trust-entitlement.js";
 import { planDownstreamAccess } from "./member-downstream-access-reconciler.js";
 import { lifecycleMode, readLifecycleSubject, readRenewalGuard, reconcileGuardedLifecycle, runLifecycleReconciliation } from "./member-lifecycle-reconciliation.js";
 import { buildReconciliationAuditPreview, writeReconciliationAudit } from "./member-reconciliation-audit.js";
@@ -12,7 +11,6 @@ const MEMBER_PROFILE_PATH = "/__internal/member-profile/read";
 const ACCESS_RECONCILE_PATH = "/__internal/member-access/reconcile";
 const LEGACY_DRIVE_BOOTSTRAP_PATH = "/__internal/member-drive/bootstrap";
 const ENTITLEMENT_TABLE = "MMD — Member Entitlements";
-const FAST_TRUST_SOURCE = "line_oa_renamed_name_fast_trust";
 
 export default {
   async fetch(request, env, ctx) {
@@ -247,10 +245,8 @@ async function handleGuardedLifecycle(env, body) {
     readSubject: async () => {
       const canonical = await readLifecycleSubject(env, identity);
       if (canonical.review || !canonical.snapshot || !identity.line_user_id) return canonical;
-      // Fast Trust is a protection signal only. It never authorizes a grant in
-      // this lifecycle sweep, nor overrides the canonical expiry.
       const profile = await readEntitlementSnapshot(env, { email: identity.member_email, line_user_id: identity.line_user_id });
-      if (profile.source_status !== "verified" || profile.fast_trust?.active) return { ...canonical, review: "identity_or_legacy_fast_trust_review" };
+      if (profile.source_status !== "verified") return { ...canonical, review: "identity_or_legacy_fast_trust_review" };
       return canonical;
     },
     readPayments: (snapshot) => readRenewalGuard(env, identity, snapshot),
@@ -343,32 +339,9 @@ export async function readEntitlementSnapshot(env, identity = {}) {
       },
     }));
 
-    let fastTrust = null;
-    if (lineUserId) {
-      try {
-        fastTrust = await buildFastTrustEntitlement(
-          env,
-          lineUserId,
-          (tableName, params) => airtableList(env, tableName, params),
-          records,
-        );
-        if (fastTrust) adapted.push(fastTrust);
-      } catch (error) {
-        console.warn({ event: "my_mmd_fast_trust_entitlement_unavailable", failure_class: safeFailure(error) });
-      }
-    }
-
     const snapshot = resolveMemberEntitlements(adapted);
-    return {
-      ...snapshot,
-      source_status: "verified",
-      fast_trust: fastTrust ? {
-        active: true,
-        tier: fastTrust.fields.capability,
-        tier_source: FAST_TRUST_SOURCE,
-        history_state: "recovery_pending",
-      } : null,
-    };
+    // Older readers still look for this key. A LINE rename no longer gives anybody a level.
+    return { ...snapshot, source_status: "verified", fast_trust: null };
   } catch (error) {
     console.warn({ event: "my_mmd_entitlement_snapshot_unavailable", failure_class: safeFailure(error) });
     return empty();

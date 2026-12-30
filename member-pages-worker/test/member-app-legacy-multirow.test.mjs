@@ -123,7 +123,7 @@ async function withAirtablePages(pages, fn) {
   }
 }
 
-test("multi-row legacy lookup follows pagination and lets operator Rename beat guest webhook rows", async () => {
+test("multi-row legacy lookup follows pagination and holds an earlier member for review", async () => {
   const env = await envForSession({ memberExists: false });
   env.AIRTABLE_FAST_TRUST_LINE_OFC_STAGING_TABLE = "LINE OFC Client Import Staging";
   env.AIRTABLE_LINE_OFC_CLIENT_IMPORT_STAGING_TABLE_ID = "LINE OFC Client Import Staging";
@@ -155,11 +155,11 @@ test("multi-row legacy lookup follows pagination and lets operator Rename beat g
 
   assert.equal(calls, 2);
   assert.equal(payload.lifecycle, "checking");
-  assert.equal(payload.membership.level, "svip");
+  assert.equal(payload.membership.level, "unknown");
   assert.equal(payload.membership.levelVerified, false);
-  assert.equal(payload.membership.displayOnly, true);
-  assert.equal(payload.membership.legacyStatus, "member");
-  assert.equal(payload.legacyDisplay.level, "svip");
+  assert.equal(payload.membership.displayOnly, false);
+  assert.equal(payload.membership.legacyStatus, "review_required");
+  assert.equal(payload.legacyDisplay.level, "unknown");
   assert.equal(payload.legacyDisplay.grantsEntitlement, false);
 });
 

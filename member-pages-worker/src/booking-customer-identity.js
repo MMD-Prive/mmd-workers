@@ -56,17 +56,17 @@ async function project(env, uid, rows, signal) {
   const legacyStaging = await listAll(env, env.AIRTABLE_LINE_OFC_CLIENT_IMPORT_STAGING_TABLE_ID || 'tbl1u0foFBvgFpT9G', 'line_user_id', uid, signal);
   for (const row of currentStaging) {
     const f=row.fields || {};
-    if (f['LINE User ID'] !== uid || f['Import Status'] !== 'matched' || !Array.isArray(f['Canonical Client']) || f['Canonical Client'].length !== 1 || f['Canonical Client'][0] !== id || clean(f['Current LINE Rename']) !== [...names][0]) return null;
+    if (f['LINE User ID'] !== uid || f['Import Status'] !== 'matched' || !Array.isArray(f['Canonical Client']) || f['Canonical Client'].length !== 1 || f['Canonical Client'][0] !== id) return null;
   }
   for (const row of legacyStaging) {
     const f=row.fields || {};
-    if (f.line_user_id !== uid || f.review_status !== 'committed' || f.decision !== 'link_existing_client' || f.match_type !== 'line_user_id_exact' || f.dry_run_only === true || !Array.isArray(f.matched_client) || f.matched_client.length !== 1 || f.matched_client[0] !== id || (clean(f.line_renamed_name) && clean(f.line_renamed_name) !== [...names][0])) return null;
+    if (f.line_user_id !== uid || f.review_status !== 'committed' || f.decision !== 'link_existing_client' || f.match_type !== 'line_user_id_exact' || f.dry_run_only === true || !Array.isArray(f.matched_client) || f.matched_client.length !== 1 || f.matched_client[0] !== id) return null;
   }
   for (const row of matches) {
     const f=row.fields;
     let ownerEvidence=false;
     try { ownerEvidence=f.source_record_id === 'owner:'+id && f.confidence === 'owner_confirmed' && JSON.parse(f.source_snapshot_json || '{}').schema === 'mmd_owner_customer_identity_v1'; } catch {}
-    if (!ownerEvidence && !currentStaging.some(source=>source.id===f.source_record_id) && !legacyStaging.some(source=>source.id===f.source_record_id && clean(source.fields?.line_renamed_name) === [...names][0])) return null;
+    if (!ownerEvidence && !currentStaging.some(source=>source.id===f.source_record_id) && !legacyStaging.some(source=>source.id===f.source_record_id)) return null;
   }
 
   const direct = await read(env, clients, new URLSearchParams({filterByFormula:`{line_user_id}=${quote(uid)}`,maxRecords:'2'}), signal);

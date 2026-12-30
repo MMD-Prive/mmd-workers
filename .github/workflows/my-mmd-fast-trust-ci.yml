@@ -4,14 +4,14 @@ on:
   pull_request:
     paths:
       - "auth-worker/src/my-mmd-line-identity-bridge.js"
-      - "auth-worker/src/my-mmd-fast-trust-entitlement.js"
       - "auth-worker/src/my-mmd-runtime-index.js"
       - "auth-worker/test/my-mmd-fast-trust.test.mjs"
-      - "auth-worker/test/my-mmd-fast-trust-entitlement.test.mjs"
       - "member-pages-worker/src/my-mmd-fast-trust-response.js"
       - "member-pages-worker/src/runtime-index.js"
       - "member-pages-worker/test/my-mmd-fast-trust-response.test.mjs"
       - "shared/my-mmd-fast-trust-source.mjs"
+      - "shared/airtable-request-reads.mjs"
+      - "shared/airtable-request-reads.test.mjs"
       - "shared/my-mmd-fast-trust-source.test.mjs"
       - "scripts/validate-my-mmd-fast-trust-airtable-schema.mjs"
       - ".github/workflows/my-mmd-fast-trust-ci.yml"
@@ -20,14 +20,14 @@ on:
       - main
     paths:
       - "auth-worker/src/my-mmd-line-identity-bridge.js"
-      - "auth-worker/src/my-mmd-fast-trust-entitlement.js"
       - "auth-worker/src/my-mmd-runtime-index.js"
       - "auth-worker/test/my-mmd-fast-trust.test.mjs"
-      - "auth-worker/test/my-mmd-fast-trust-entitlement.test.mjs"
       - "member-pages-worker/src/my-mmd-fast-trust-response.js"
       - "member-pages-worker/src/runtime-index.js"
       - "member-pages-worker/test/my-mmd-fast-trust-response.test.mjs"
       - "shared/my-mmd-fast-trust-source.mjs"
+      - "shared/airtable-request-reads.mjs"
+      - "shared/airtable-request-reads.test.mjs"
       - "shared/my-mmd-fast-trust-source.test.mjs"
       - "scripts/validate-my-mmd-fast-trust-airtable-schema.mjs"
       - ".github/workflows/my-mmd-fast-trust-ci.yml"
@@ -49,7 +49,6 @@ jobs:
       - name: Syntax
         run: |
           node --check auth-worker/src/my-mmd-line-identity-bridge.js
-          node --check auth-worker/src/my-mmd-fast-trust-entitlement.js
           node --check auth-worker/src/my-mmd-runtime-index.js
           node --check member-pages-worker/src/my-mmd-fast-trust-response.js
           node --check member-pages-worker/src/runtime-index.js
@@ -58,9 +57,9 @@ jobs:
       - name: Fast Trust tests
         run: |
           node --experimental-global-webcrypto --test auth-worker/test/my-mmd-fast-trust.test.mjs
-          node --experimental-global-webcrypto --test auth-worker/test/my-mmd-fast-trust-entitlement.test.mjs
           node --experimental-global-webcrypto --test member-pages-worker/test/my-mmd-fast-trust-response.test.mjs
           node --test shared/my-mmd-fast-trust-source.test.mjs
+          node --test shared/airtable-request-reads.test.mjs
       - name: Existing resolver regressions
         run: |
           npm run test:auth-liff-profile

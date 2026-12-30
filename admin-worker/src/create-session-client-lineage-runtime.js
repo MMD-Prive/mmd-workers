@@ -5,7 +5,7 @@ const AIRTABLE_API = "https://api.airtable.com/v0";
 export const CREATE_SESSION_CLIENT_LINEAGE_LOOKUP_PATH = "/v1/admin/clients/lineage-lookup";
 export const CREATE_SESSION_CLIENT_RECENT_PATH = "/v1/admin/clients/recent";
 export const CUSTOMER_LOOKUP_CHAIN = Object.freeze([
-  "per_manual_rename",
+  "owner_client_name",
   "canonical_client",
   "aliases",
   "application",
@@ -14,7 +14,7 @@ export const CUSTOMER_LOOKUP_CHAIN = Object.freeze([
 ]);
 
 export const CUSTOMER_LOOKUP_PRIORITY = Object.freeze([
-  "per_manual_rename",
+  "owner_client_name",
   "historical_name",
   "line_display_name",
   "phone",
@@ -96,12 +96,7 @@ const LINE_STAGING_FIELDS = [
   "import_id",
   "line_user_id",
   "line_display_name",
-  "line_renamed_name",
   "line_tags_raw",
-  "normalized_name",
-  "parsed_membership_status",
-  "parsed_membership_tier",
-  "parsed_membership_package",
   "matched_client",
   "matched_client_id",
   "review_status",
@@ -363,11 +358,11 @@ async function buildClientLineageRecords(env, { query = "", limit = 40, recent =
     const fields = record.fields || {};
     if (linkIds(fields.matched_client).length || clean(fields.matched_client_id)) return false;
     if (/^(ignored|rejected|blocked|revoked)$/.test(normalizeSearch(fields.review_status))) return false;
-    return [fields.line_renamed_name, fields.line_display_name, fields.normalized_name, fields.line_user_id]
+    return [fields.line_display_name, fields.line_user_id]
       .some((value) => searchVariants(value).some((candidate) => needles.some((needle) => candidate.includes(needle))));
   }).slice(0, 8).map((record) => ({
     line_record_id: record.id,
-    remembered_name: clean(record.fields?.line_renamed_name),
+    remembered_name: "",
     line_display_name: clean(record.fields?.line_display_name),
     line_user_id: clean(record.fields?.line_user_id),
     identity_status: "pending_client_link",
@@ -392,7 +387,7 @@ function toClientLineageRecord(clientRecord, memberRecord, entitlementRecord, st
   const entitlement = entitlementRecord?.fields || {};
   const staging = stagingRecords?.[0]?.fields || {};
 
-  const rememberedName = firstText(...(stagingRecords || []).map((record) => record.fields?.line_renamed_name));
+  const rememberedName = firstText(client.mmd_client_name);
   const canonicalName = firstText(
     client["Client Name (Display)"],
     client["Client Name"],
@@ -409,8 +404,8 @@ function toClientLineageRecord(clientRecord, memberRecord, entitlementRecord, st
   const lineDisplayName = firstText(client.line_display_name, staging.line_display_name, rememberedName);
   const memberEmail = firstText(member["Contact Email"], entitlement.member_email, client.email, client["Contact Email"]);
   const phone = firstText(client["Phone Number"], member["Phone Number"]);
-  const packageCode = firstText(entitlement.package_code, member["Membership Tier"], staging.parsed_membership_package);
-  const tier = firstText(entitlement.entitlement_level, member["Membership Tier"], staging.parsed_membership_tier);
+  const packageCode = firstText(entitlement.package_code, member["Membership Tier"]);
+  const tier = firstText(entitlement.entitlement_level, member["Membership Tier"]);
   const membershipStatus = firstText(
     entitlement.member_lifecycle_status,
     entitlement.member_status,
@@ -476,7 +471,7 @@ function collectAliases(client, member, stagingRecords, rememberedName, canonica
   ];
   for (const record of stagingRecords || []) {
     const fields = record.fields || {};
-    values.push(fields.line_renamed_name, fields.line_display_name, fields.normalized_name);
+    values.push(fields.line_display_name);
   }
 
   const seen = new Set();
@@ -689,13 +684,7 @@ function buildStagingIndexes(records) {
       pushMap(indexes.byClientRecordId, clean(fields.matched_client_id), record);
     }
     pushMap(indexes.byLine, normalizeSearch(fields.line_user_id), record);
-    for (const value of [
-      fields.normalized_name,
-      fields.line_renamed_name,
-      fields.line_display_name,
-    ]) {
-      pushMap(indexes.byName, normalizeSearch(value), record);
-    }
+    pushMap(indexes.byName, normalizeSearch(fields.line_display_name), record);
   }
   return indexes;
 }
@@ -707,13 +696,10 @@ function lineageSearchEntries(client, member, entitlement, stagingRecords) {
     if (text) entries.push({ source, value: text, priority });
   };
 
-  // Canon lock: the name Per manually renamed in LINE OFC is source priority #1.
-  for (const record of stagingRecords || []) {
-    add("per_manual_rename", record.fields?.line_renamed_name, 1000);
-  }
+  // The name the owner uses, from the customer's own field, is source priority #1.
+  add("owner_client_name", client.mmd_client_name, 1000);
 
   for (const value of [
-    client.mmd_client_name,
     client.nickname,
     client["Client Name (Display)"],
     client["Client Name"],
@@ -874,8 +860,6 @@ function stagingSearchFormula(query) {
   // Keep this list restricted to fields present in the verified staging schema.
   // Referencing an unknown Airtable field makes the entire staging enrichment fail.
   const fields = [
-    "line_renamed_name",
-    "normalized_name",
     "line_display_name",
     "line_tags_raw",
     "line_user_id",

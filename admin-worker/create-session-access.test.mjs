@@ -351,24 +351,12 @@ assert.equal(svipByCanonicalClient.entitlement_authority, "my_mmd_entitlement_re
 assert.equal(svipByCanonicalClient.canonical_client_record_id, "recClientQue00001");
 assert.deepEqual(svipByCanonicalClient.allowed_folders, ["standard", "premium", "vip", "exclusive"]);
 
-const fastTrustSvip = await resolveAuthoritativeMemberAccess(env, { client_id: "recClientFastSvip01" });
-assert.equal(fastTrustSvip.resolved, true);
-assert.equal(fastTrustSvip.tier, "black_card");
-assert.equal(fastTrustSvip.package_code, "svip");
-assert.equal(fastTrustSvip.fast_trust, true);
-assert.equal(fastTrustSvip.entitlement_recovery_source, "line_oa_renamed_name_fast_trust");
-assert.equal(fastTrustSvip.canonical_client_record_id, "recClientFastSvip01");
-assert.deepEqual(fastTrustSvip.allowed_folders, ["standard", "premium", "vip", "exclusive"]);
-
-{
-  const fastTrustCreate = await enforcePrivateCreateAccess(
-    env,
-    privateBody("recClientFastSvip01", "premium", "recPremiumModel001"),
-  );
-  assert.equal(fastTrustCreate.memberAccess.fast_trust, true);
-  assert.equal(fastTrustCreate.memberAccess.package_code, "svip");
-  assert.equal(fastTrustCreate.ownerJobGrant, null);
-}
+// A level written in the LINE rename opens nothing: rights come from the entitlement row.
+assert.equal((await resolveAuthoritativeMemberAccess(env, { client_id: "recClientFastSvip01" })).resolved, false);
+await rejectsWithCode(
+  enforcePrivateCreateAccess(env, privateBody("recClientFastSvip01", "premium", "recPremiumModel001")),
+  "AUTHORITATIVE_MEMBER_NOT_FOUND",
+);
 await rejectsWithCode(
   enforcePrivateCreateAccess(env, privateBody("recClientFastMismatch01", "premium", "recPremiumModel001")),
   "AUTHORITATIVE_MEMBER_NOT_FOUND",

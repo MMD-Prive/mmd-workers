@@ -227,29 +227,14 @@ test("normal already-resolved Member profile is preserved without recovery or wr
   const env = baseEnv(async request => {
     calls.push({ method: request.method, table: tableName(request.url) });
     assert.equal(request.method, "GET");
-    assert.equal(tableName(request.url), "MMD — LINE OFC Client Import Staging", "existing mapping must skip recovery");
     return response([]);
   });
   const result = await worker.fetch(profileRequest(), env, {});
   assert.deepEqual(await result.json(), payload);
   assert.equal(result.headers.get("x-mmd-line-identity-recovery"), null);
-  assert.deepEqual(calls, [{ method: "GET", table: "MMD — LINE OFC Client Import Staging" }]);
+  assert.deepEqual(calls, []);
 });
 
-test("existing Fast Trust projection remains read-only and skips Member-link recovery", async t => {
-  t.mock.method(currentWorker, "fetch", async () => Response.json({ ok: true, data: { member_exists: false } }));
-  const env = baseEnv(async request => {
-    assert.equal(request.method, "GET");
-    assert.equal(tableName(request.url), "MMD — LINE OFC Client Import Staging");
-    return response([{ id: "recTrusted01", fields: { "LINE User ID": LINE_ID, "Current LINE Rename": "Synthetic VIP" } }]);
-  });
-  const result = await worker.fetch(profileRequest(), env, {});
-  const payload = await result.json();
-  assert.equal(payload.data.fast_trust, true);
-  assert.equal(payload.data.profile.tier, "VIP");
-  assert.match(payload.data.member_id, /^fasttrust_/);
-  assert.equal(result.headers.get("x-mmd-line-identity-recovery"), null);
-});
 
 const STAGING = "MMD — LINE OFC Client Import Staging", ENTITLEMENTS = "MMD — Member Entitlements";
 const contactRow = (extra = {}) => ({ id: "recStaging01", fields: { "LINE User ID": LINE_ID, "Import ID": `line_ofc_identity_${LINE_ID.toLowerCase()}`,
@@ -291,4 +276,30 @@ for (const [name, tables, hint] of [
   });
   const result = (await worker.fetch(profileRequest(), env, {})).headers.get("x-mmd-line-identity-recovery");
   if (hint instanceof RegExp) assert.match(result, hint); else assert.equal(result, hint);
+});
+
+test("one status check reads each row once and an unknown caller reads nothing", async () => {
+  const reads = [];
+  const env = { ...baseEnv(async request => { reads.push(request.url); return response([]); }), MEMBER_STATUS_RESOLVER_SECRET: "s".repeat(32) };
+  const ask = headers => worker.fetch(new Request("https://auth.internal/__internal/member-status/resolve", {
+    method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ line_user_id: LINE_ID, purpose: "liff_identity_resolution" }),
+  }), env, {});
+  assert.notEqual((await ask({})).status, 200);
+  assert.equal(reads.length, 0);
+  const answer = await ask({ "x-mmd-member-resolver-secret": "s".repeat(32) });
+  assert.equal((await answer.json()).data.member_exists, false);
+  assert.ok(reads.length > 1);
+  assert.equal(new Set(reads).size, reads.length);
+});
+
+test("a profile asks for the entitlement rows with its first read, once, and only for an accepted caller", async () => {
+  const seen = [];
+  const env = { ...baseEnv(async request => { seen.push(tableName(request.url)); return response([]); }), MEMBER_STATUS_RESOLVER_SECRET: "s".repeat(32) };
+  assert.notEqual((await worker.fetch(profileRequest(), env, {})).status, 200);
+  assert.equal(seen.length, 0);
+  const accepted = profileRequest();
+  accepted.headers.set("x-mmd-member-resolver-secret", "s".repeat(32));
+  assert.equal((await worker.fetch(accepted, env, {})).status, 200);
+  assert.equal(seen.indexOf("MMD — Member Entitlements"), 1);
+  assert.equal(seen.filter(name => name === "MMD — Member Entitlements").length, 1);
 });

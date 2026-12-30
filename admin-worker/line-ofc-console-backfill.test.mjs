@@ -78,8 +78,8 @@ test("merges repeated messages into one deterministic LINE identity", () => {
   assert.equal(snapshot.line_user_id, LINE_A);
   assert.equal(snapshot.email, "j@example.com");
   assert.equal(snapshot.phone, "0985501084");
-  assert.equal(snapshot.display_name, "เจ SVIP");
-  assert.deepEqual(snapshot.aliases.slice(0, 2), ["เจ SVIP", "เจ"]);
+  assert.equal(snapshot.display_name, "เจ");
+  assert.deepEqual(snapshot.aliases, ["เจ"]);
 });
 
 test("uses an internal fallback name only when LINE OFC has no usable customer name", () => {

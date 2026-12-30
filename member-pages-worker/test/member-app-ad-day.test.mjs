@@ -152,7 +152,7 @@ test("New: LINE-verified non-member returns 200 lifecycle=new with immediate sig
   });
 });
 
-test("Legacy-only: exact LINE match may display parsed tier/status but never grants entitlement or Points", async () => {
+test("Legacy-only: a tier sorted from the old import is not shown as a level and grants nothing", async () => {
   const env = await envForSession({ memberExists: false });
   env.AIRTABLE_FAST_TRUST_LINE_OFC_STAGING_TABLE = "LINE OFC Client Import Staging";
   env.AIRTABLE_LINE_OFC_CLIENT_IMPORT_STAGING_TABLE_ID = "LINE OFC Client Import Staging";
@@ -171,11 +171,10 @@ test("Legacy-only: exact LINE match may display parsed tier/status but never gra
 
     assert.equal(response.status, 200);
     assert.equal(payload.lifecycle, "checking");
-    assert.equal(payload.membership.level, "premium");
+    assert.equal(payload.membership.level, "unknown");
     assert.equal(payload.membership.levelVerified, false);
-    assert.equal(payload.membership.displayOnly, true);
-    assert.equal(payload.membership.displaySource, "line_ofc_legacy_display_only");
-    assert.equal(payload.membership.legacyStatus, "member");
+    assert.equal(payload.membership.displayOnly, false);
+    assert.equal(payload.membership.legacyStatus, "review_required");
     assert.equal(payload.nextAction.kind, "checking");
     assert.equal(payload.legacyDisplay.grantsEntitlement, false);
     assert.equal(payload.legacyDisplay.grantsPoints, false);
