@@ -2,6 +2,7 @@ import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { calculateVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../../shared/payment-notification-outbox.mjs";
 import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
+import { webTwins } from "../../shared/web-slip-twin.mjs";
 import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
 import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
@@ -301,6 +302,11 @@ async function listReviewQueue(request, env, actor) {
     });
   }
 
+  const waiting = new Set(items.map(item => item.proof_record_id));
+  const twins = await webTwins(records.filter(row => waiting.has(row.id)), formula => listWebSlips(env, formula));
+  const twinOf = new Map([...twins].map(([row, twin]) => [row.id, twin]));
+  items = items.map(item => twinOf.has(item.proof_record_id) ? { ...item, web_twin: twinOf.get(item.proof_record_id),
+    can_approve: false, context_issues: [...item.context_issues, "duplicate_web_slip"] } : item);
   items = items.map(item => ({ ...item, slip_category: queuePurpose(item), pending_cents: receiptCents(item) }));
   if (sessionId) items = items.map(item => ({ ...item, session_id: sessionId }));
   return json({
@@ -324,6 +330,39 @@ async function listReviewQueue(request, env, actor) {
       owner_context_names_are_audit_only: true,
     },
   });
+}
+
+function listWebSlips(env, formula) {
+  return airtableList(env, paymentProofTable(env), { filterByFormula: formula, maxRecords: 100, sort: [{ field: "created_at", direction: "desc" }] });
+}
+
+async function patchPaymentProof(env, recordId, fields, error) {
+  const response = await airtableFetch(env, new Request(`${airtableUrl(env, paymentProofTable(env))}/${encodeURIComponent(recordId)}`, {
+    method: "PATCH", headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields, typecast: false }),
+  }));
+  if (!response.ok) throw httpError(503, error);
+}
+
+// Takes a LINE copy of a website slip out of the queue. The website slip, its bill and the money stay as they are.
+async function closeWebDuplicate(env, actor, body, idempotencyKey) {
+  if (!["owner", "admin"].includes(actor.role)) throw httpError(403, "close_duplicate_forbidden");
+  const proofId = safeText(body.proof_id, 120), webProofId = safeText(body.web_proof_id, 120), key = safeText(idempotencyKey, 180);
+  if (!proofId || !webProofId) throw httpError(400, "proof_id_required");
+  if (!key) throw httpError(400, "idempotency_key_required");
+  const proof = await requireReceiptProof(env, proofId);
+  if (!proof) throw httpError(404, "payment_proof_not_found");
+  const note = parseNote(proof.fields?.note);
+  const done = { ok: true, action: "close_web_duplicate", proof_id: proofId, web_proof_id: webProofId, authority: "admin-worker", money_truth_changed: false };
+  if (proof.fields?.status === "rejected" && note.web_slip_duplicate?.proof_id === webProofId) return { ...done, already_closed: true };
+  if (!safeQueueItem(proof)?.reviewable) throw httpError(409, "payment_proof_not_reviewable");
+  const twin = (await webTwins([proof], formula => listWebSlips(env, formula))).get(proof);
+  if (twin?.proof_id !== webProofId) throw httpError(409, "web_slip_twin_changed");
+  const audit = await writeAudit(env, { actor, decision: "reject", proof_id: proofId, proof_record_id: proof.id, idempotency_key: key,
+    reason: `สลิปซ้ำกับใบเว็บ ${webProofId}`, result: "success", authority: "admin-worker" });
+  await patchPaymentProof(env, proof.id, { status: "rejected", note: JSON.stringify({ ...note,
+    web_slip_duplicate: { proof_id: webProofId, payment_ref: twin.payment_ref, closed_at: new Date().toISOString(), closed_by: actor.id } }) }, "close_duplicate_write_unconfirmed");
+  return { ...done, audit_event_id: audit.event_id };
 }
 
 async function saveEvidenceCorrection(request, env, actor, body, internalReference = null) {
@@ -485,6 +524,7 @@ async function commitReview(request, env, actor) {
       money_truth_changed: false, evidence_changed: false });
   }
   if (body.action === "bind_session") return json(await bindProofSession({...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key}, actor, proofBindingDependencies(env, actor)));
+  if (body.action === "close_web_duplicate") return json(await closeWebDuplicate(env, actor, body, request.headers.get("Idempotency-Key") || body.idempotency_key));
   if (body.action === "correct_evidence") return json(await saveEvidenceCorrection(request, env, actor, body));
   if (body.action === "extract_evidence") return json(await previewSlipExtraction(env, actor, body));
   if (body.action === "retry_confirmation") return json(await followthrough(env, body, { retry: true, actor }));
@@ -537,6 +577,8 @@ async function commitReview(request, env, actor) {
   if (!item || item.historical_backfill) throw httpError(409, "historical_proof_requires_historical_backfill_review");
   if (!item.reviewable) throw httpError(409, "payment_proof_not_reviewable");
   if (decision === "approve" && bindingNote(proof.fields?.note).session_binding?.duplicate_of) throw httpError(409, "proof_already_received_duplicate_evidence");
+
+  if (decision === "approve" && (await webTwins([proof], formula => listWebSlips(env, formula))).has(proof)) throw httpError(409, "slip_already_on_web_bill");
 
   if (decision === "issue" || decision === "reject") {
     const audit = await writeAudit(env, {
@@ -879,11 +921,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
 }
 
 async function patchProofPaidDay(env, recordId, day) {
-  const response = await airtableFetch(env, new Request(`${airtableUrl(env, paymentProofTable(env))}/${encodeURIComponent(recordId)}`, {
-    method: "PATCH", headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: { paid_at: day }, typecast: false }),
-  }));
-  if (!response.ok) throw httpError(503, "payment_proof_datetime_write_unconfirmed");
+  await patchPaymentProof(env, recordId, { paid_at: day }, "payment_proof_datetime_write_unconfirmed");
 }
 
 async function buildLinkedRenewalRecoveryContext(env, proof, item, actor, { paymentRef, amountThb }) {

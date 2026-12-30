@@ -9,6 +9,7 @@ import { heldEvidenceAuditRecord, holdUncertainEvidence, reprocessHeldEvidence, 
 import { runPaymentObserverHealth } from "./payment-observer-health.mjs";
 import { resolveLineCanonicalPayment, withPaymentEvidenceLock } from "../../shared/canonical-payment-evidence.mjs";
 import { inspectPaymentProof, paymentProofReviewUrl, proofPrecheckLines } from "../../shared/payment-proof-precheck.mjs";
+import { webTwins } from "../../shared/web-slip-twin.mjs";
 import { paymentProofOpsSummary, lineReceiptPurpose, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { PAYMENT_PROOF_OPS_COPY_TH } from "./mmd-i18n.mjs";
 
@@ -662,6 +663,30 @@ async function notifyDirectCustomerPaymentEvidence(env = {}, evidence = {}, resu
   }
 }
 
+// The customer may already have sent this transfer on the website, where it has a bill.
+async function findWebSlipTwin(env, analysis = {}) {
+  const extraction = analysis.extraction || {}, links = analysis.links || {};
+  const row = { createdTime: new Date().toISOString(), fields: { channel: "line_ofc", amount_thb: extraction.amount_thb,
+    payment: links.payment ? [links.payment] : [], session: links.session ? [links.session] : [], Client: links.client ? [links.client] : [],
+    note: JSON.stringify({ sender_display_name: asString(analysis.customer?.display_name), extraction: { amount_thb: extraction.amount_thb, paid_at: extraction.paid_at } }) } };
+  const twins = await webTwins([row], async formula => (await airtableRequest(env,
+    `${encodeURIComponent(paymentProofsTable(env))}?${new URLSearchParams({ maxRecords: "20", filterByFormula: formula })}`)).records || []);
+  return twins.get(row) || null;
+}
+
+function webTwinOpsText(evidence, result, summary, customer, twin) {
+  return [
+    "🔁 สลิปเดียวกับที่ลูกค้าส่งบนเว็บ",
+    `ลูกค้า: ${customer}`,
+    `ยอด: ${summary.amount} · อย่านับซ้ำ`,
+    `สถานะใบเว็บ: ${twin.verified ? "ยืนยันเงินเข้าแล้ว" : "รอยืนยันเงินเข้า"}`,
+    twin.verified ? "ขั้นต่อไป: ปิดใบ LINE นี้ว่าซ้ำ" : "ขั้นต่อไป: ยืนยันเงินเข้าที่ใบเว็บใบเดียว แล้วปิดใบ LINE นี้ว่าซ้ำ",
+    `เปิดใบเว็บ: ${paymentProofReviewUrl(twin.proof_id)}`,
+    `เปิดใบ LINE: ${paymentProofReviewUrl(result.proofId || evidence.proofId)}`,
+    `เลขอ้างอิงบิล: ${twin.payment_ref}`,
+  ].join("\n");
+}
+
 async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   if (result?.deduped === true && !result?.proofId && evidence.analysis?.proof_precheck?.status !== "duplicate") return { skipped: true, reason: "deduped" };
   const chatId = paymentOpsChatId(env);
@@ -700,7 +725,8 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   if (unresolved && route.should_alert !== true && !["duplicate","needs_review"].includes(analysis.proof_precheck?.status)) {
     nextStep = isMembership ? "ตรวจลูกค้าและประเภทสมาชิกก่อนยืนยันเงินเข้า (Official Verify)" : "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
   }
-  const text = [
+  const twin = route.should_alert !== true && analysis.web_slip_twin;
+  const text = twin ? webTwinOpsText(evidence, result, summary, customer, twin) : [
     analysis.classification?.image_class === "bank_transfer_slip"
       ? (unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
     `ลูกค้า: ${customer}`,
@@ -958,6 +984,8 @@ async function persistAcceptedEvidence(env = {}, input = {}) {
     analysis.links = { ...analysis.links, payment: canonicalPayment.payment_record_id };
   }
   analysis = await bindLineJobEvidence(env, analysis, { proofId, contextText: input.contextText, sourceContext: input.sourceContext, evidenceSha256: image.sha256 });
+  const webTwin = await findWebSlipTwin(env, analysis);
+  if (webTwin) analysis = { ...analysis, web_slip_twin: webTwin };
   const source = asString(input.sourceType);
   const userId = asString(input.lineUserId);
   const now = new Date();
