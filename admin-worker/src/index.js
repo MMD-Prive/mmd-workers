@@ -197,6 +197,7 @@ const MODEL_SESSION_MODEL_ALLOWED_ACTIONS = new Set([
   "accept_job",
   "decline_job",
   "start_travel",
+  "mark_nearby",
   "mark_arrived",
   "mark_met_customer",
   "mark_work_finished",
@@ -3172,6 +3173,11 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   }
 
   const currentSession = modelSessionResponseSession(reread.tables, reread.session);
+  if (action === "mark_nearby" && (
+    currentSession.model_work_lane !== "private_model" || state !== "en_route" ||
+    !isBangkokJobDay(currentSession.job_date) ||
+    !modelSessionOwnsRecord(env, { ...reread.payload, session_id: body.session_id }, reread.session)
+  )) return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
   let locationEta=null;
   if (locationReport) {
     const modelId=str(reread.payload.model_record_id),models=canonicalModelIds(reread.session);

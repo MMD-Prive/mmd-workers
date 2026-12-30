@@ -2,6 +2,7 @@ import { customerChoiceTerms, customerDepositChoiceTerms, customerDepositChoiceO
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
 import { acceptedPrices, priceHasEnded } from "../shared/membership-promotions.mjs";
+import { WEB_MEMBERSHIP_CLOSES_AT, isWebMembershipNote, webMembershipOrder } from "../shared/web-membership-order.mjs";
 import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
@@ -452,7 +453,8 @@ async function membershipOrderDetails(env, claims) {
   const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
   const renewal = /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.exec(sid)?.[1];
   const publicRenewal = publicRenewalPackage(sid), ownerRenewal = ownerRenewalApprovalId(sid);
-  if (!publicOrder && !renewal && !publicRenewal && !ownerRenewal && !isLiffSignupSessionId(sid)) return null;
+  const web = webMembershipOrder(sid);
+  if (!web && !publicOrder && !renewal && !publicRenewal && !ownerRenewal && !isLiffSignupSessionId(sid)) return null;
   if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
   const order = await findPayment(env, claims.payment_ref, sid);
   if (!order) return null;
@@ -462,7 +464,12 @@ async function membershipOrderDetails(env, claims) {
   const notes = text(fields.fldjsZIKoJPawlb2u, 2000);
   if (stage !== "membership") return null;
   let expected, prices = [], audience = "signup";
-  if (publicOrder) {
+  if (web) {
+    if (web.package_code !== packageCode || !isWebMembershipNote(web, notes)) return null;
+    audience = web.audience;
+    prices = await paymentPrices(env);
+    expected = acceptedPrices(prices, audience, packageCode);
+  } else if (publicOrder) {
     if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
     if (publicOrder[1] === "mmd_member") prices = await paymentPrices(env);
     expected = publicOrder[1] === "mmd_member" ? acceptedPrices(prices, audience, packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
@@ -501,6 +508,7 @@ async function membershipOrderDetails(env, claims) {
     payment.accepting_payment = false;
     payment.price_ended = true;
   }
+  if (web && Date.now() >= Date.parse(WEB_MEMBERSHIP_CLOSES_AT)) payment.accepting_payment = false;
   return {ok: true, authority: "payments-worker", schema: "confirmation_details_v1", role: "customer",
     session_id: sid, payment_ref: claims.payment_ref, package_code: packageCode, payment_type: stage,
     amount_thb: amount, payment};

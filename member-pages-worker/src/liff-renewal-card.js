@@ -13,6 +13,7 @@ import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
 import { resolveCanonicalRenewalOffer } from "./renewal-offer.js";
 import { resolvePublicRenewalOffer } from "./public-renewal-offer.js";
 import { payableRenewalOffer } from "./renewal-signup-terms.js";
+import { offeredPromotion } from "./care-back-one-plus-one-offer.js";
 import { renewalPaymentRef } from "./care-back-renewal-status.js";
 import { RENEWAL_VERIFIED_SESSION, sameRenewalIdentity } from "./renewal-session-context.js";
 
@@ -124,6 +125,7 @@ async function resolveOffer(request, env, quoteAt) {
     const input = sessionForOffer(session);
     offer = await resolvePublicRenewalOffer(env, input, quoteAt)
       || await payableRenewalOffer(env, input, await resolveCanonicalRenewalOffer(env, input, quoteAt), quoteAt);
+    if (offer?.promotion) offer = { ...offer, promotion: await offeredPromotion(env, input, offer.promotion, quoteAt) };
   }
   catch { offer = { status: "review_required", reason: "renewal_offer_resolution_failed" }; }
   return { session, offer };

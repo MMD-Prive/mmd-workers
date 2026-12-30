@@ -38,6 +38,8 @@ export const ASSET_NAMES = [
   'assets/hero/public-unavailable.webp', 'assets/hero/private-smoke.webp',
   'assets/hero/private-return.webp', 'assets/hero/care-back.webp', 'assets/hero/black-card.webp'
 ];
+// Owner-approved photo for the two unresolved MY STATUS screens; not part of the v316 set.
+export const LOCAL_ASSETS = { 'assets/hero/my-status-hiro.webp': 'hero-my-status/my-status-hiro.webp' };
 // Heroes connected in v316 (#3683) from the owner mapping (#3680, as refreshed in e5385e8 and shipped in v316 a7fe6665), signup scope only.
 // 01 stays on its v316 hero as in v316.
 // screen -> [mapping world, worlds the hero is used in]
@@ -73,6 +75,12 @@ export async function buildPresentation() {
     const digest = sha256(bytes);
     assets[name] = { type, version: digest.slice(0, 12), data: bytes.toString('base64') };
     assetReceipt.push({ name, bytes: bytes.length, sha256: digest, source: name === 'style.css' ? 'v316 style.css (font urls rewritten)' : 'v316 art()' });
+  }
+
+  for (const [name, file] of Object.entries(LOCAL_ASSETS)) {
+    const bytes = fs.readFileSync(path.join(here, file)), digest = sha256(bytes);
+    assets[name] = { type: TYPES[name.split('.').pop()], version: digest.slice(0, 12), data: bytes.toString('base64') };
+    assetReceipt.push({ name, bytes: bytes.length, sha256: digest, source: file });
   }
 
   const map = JSON.parse(fs.readFileSync(path.join(repo, 'docs/design/liff-payment-2027-hero-assets.json'), 'utf8'));

@@ -1,3 +1,4 @@
+import { deliveryReceiptQaRequested, handleKenjiDeliveryReceiptQaEvents } from "../../shared/kenji-delivery-receipt-qa.mjs";
 import {canReviewJobs} from './owned-job-history.mjs';
 import {oaMembershipMessage} from './kenji-oa-membership.mjs';
 import { isKenjiPerVoiceEvent, kenjiPerVoiceCaseDecision } from "./kenji-line-per-voice-cases.mjs";
@@ -601,7 +602,7 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
   const membershipMessage = oaMembershipMessage(env, env[CATEGORY_REPLY_GRANT], answer);
   const careBackStatusButton = restrictedReplyCategories(env) &&
     ((replyButton?.label === 'เช็กสิทธิ์และต่ออายุ' &&
-      replyButton.uri === 'https://www.mmdbkk.com/member/liff?intent=status&world=public') ||
+      replyButton.uri === 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22') ||
       (replyButton?.label === 'ดูข้อเสนอต่ออายุ' && env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true' &&
        replyButton.uri === 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22')) &&
     answer.split('\n').at(-1) === replyButton.uri;
@@ -722,7 +723,8 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     return json({ ok: false, error: "invalid_json" }, 400);
   }
 
-  const events = Array.isArray(body.events) ? body.events : [];
+  const events = Array.isArray(body?.events) ? body.events : [];
+  if (deliveryReceiptQaRequested(env)) return handleKenjiDeliveryReceiptQaEvents(env,events);
   const intakeReceipts = new Map();
   const menuTap = restrictedReplyCategories(env) && events.length === 1 && richMenuNavigation(events[0]);
   const [legacyOutcome, menuRuntime] = await Promise.all([

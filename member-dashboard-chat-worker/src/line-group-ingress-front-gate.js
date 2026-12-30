@@ -1040,17 +1040,30 @@ export async function runLineSlipEvidenceMaintenance(env = {}, options = {}) {
   const held = await reprocessHeldEvidence(env, {
     now,
     limit: options.heldLimit,
-    analyze: ({ env: scopedEnv, image, lineUserId, contextText, holdReason, imageClass }) => analyzeProductionPaymentProof({
-      env: scopedEnv,
-      image,
-      lineUserId,
-      contextText,
-      // Only an image the reader never answered for is read again. Every
-      // other held item keeps its original verdict.
-      automatedExtraction: imageClass === PENDING_EXTRACTION_CLASS && holdReason === "extractor_unavailable_or_failed",
-      extractorTimeoutMs: options.extractorTimeoutMs,
-      paymentContextConfirmed: hasPaymentContext(contextText),
-    }),
+    analyze: async ({ env: scopedEnv, image, lineUserId, contextText, holdReason, imageClass, sourceType, userHash }) => {
+      const partial = sourceType === "user" && imageClass === "unclassified_document"
+        && holdReason === "insufficient_transaction_evidence";
+      const keep = { accepted: false, classification: { gate: "hold", reason: holdReason } };
+      // Only re-read a retained direct image with its original sender and bytes.
+      if (partial && (!lineUserId || userHash !== await sha256Hex(lineUserId)
+        || !image.sha256 || image.sha256 !== await sha256Hex(image.body))) return keep;
+      const result = await analyzeProductionPaymentProof({
+        env: scopedEnv,
+        image,
+        lineUserId,
+        contextText,
+        automatedExtraction: partial || (imageClass === PENDING_EXTRACTION_CLASS && holdReason === "extractor_unavailable_or_failed"),
+        extractorTimeoutMs: options.extractorTimeoutMs,
+        paymentContextConfirmed: hasPaymentContext(contextText),
+      });
+      if (!partial) return result;
+      // No inference from expected balance, customer text or a prior partial read.
+      // An inconclusive reread must not discard the original review document.
+      const read = result.extraction || {};
+      if (!result.accepted || result.classification?.image_class !== "bank_transfer_slip"
+        || !(read.amount_thb > 0) || !(read.payment_ref || safePaidDate(read.paid_at))) return keep;
+      return result;
+    },
     promote: async ({ env: scopedEnv, state, image, analysis, lineUserId, contextText }) => {
       // A follow-up message may already have produced this proof.
       const existing = await findExistingProof(scopedEnv, state.proof_id);

@@ -1,0 +1,169 @@
+<style>
+#cbp{--wine:#5a1427;--ink:#2f1c22;--soft:#6b545a;--line:#dfcfc6;--paper:#f8f4ef;width:min(100% - 32px,560px);max-width:none;max-height:min(880px,100dvh - 32px);margin:auto;padding:0;border:0;border-radius:18px;background:var(--paper);color:var(--ink);font:400 16px/1.6 'LINE Seed Sans TH','Noto Sans Thai',sans-serif;overflow:auto;overscroll-behavior:contain}
+#cbp.wide{width:min(100% - 32px,860px)}
+#cbp::backdrop{background:#1a060cd9}
+#cbp *{box-sizing:border-box;letter-spacing:normal}
+#cbp [hidden]{display:none!important}
+#cbp :is(h2,h3,p,fieldset,legend,dl,dd){margin:0;padding:0;border:0}
+#cbp header{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:18px 24px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
+#cbp h2{font-size:21px;line-height:1.35;font-weight:700;color:var(--wine)!important}
+#cbp .sum{font-size:15px;color:var(--soft)}
+#cbp .sum b{color:var(--ink);font-variant-numeric:tabular-nums}
+#cbp .x{flex:none;width:44px;height:44px;margin:-6px -10px 0 0;border:0;border-radius:50%;background:none;color:var(--wine);font:400 26px/1 sans-serif;cursor:pointer}
+#cbp .x:hover{background:#5a142712}
+#cbp .body{padding:20px 24px 26px}
+#cbp form{display:grid;gap:16px}
+#cbp label.f{display:grid;gap:5px;font-weight:700;font-size:15px}
+#cbp label.f small{font-weight:400;font-size:14px;color:var(--soft)}
+#cbp .f input{width:100%;min-height:50px;margin:0;padding:10px 14px;border:1px solid #a98d85;border-radius:10px;background:#fff;color:var(--ink);font-family:inherit;font-weight:400;font-size:16px;line-height:1.4}
+#cbp .f input[aria-invalid=true]{border-color:#a3142f;box-shadow:0 0 0 1px #a3142f}
+#cbp legend{font-weight:700;font-size:15px;margin-bottom:6px}
+#cbp .r{display:flex;gap:11px;align-items:center;min-height:48px;padding:9px 14px;border:1px solid var(--line);background:#fff;font-size:16px;cursor:pointer}
+#cbp .r:first-of-type{border-radius:10px 10px 0 0}#cbp .r:last-of-type{border-radius:0 0 10px 10px}#cbp .r+.r{border-top:0}
+#cbp :is(.r,.ck) input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--wine)}
+#cbp .ck{display:flex;gap:11px;align-items:flex-start;font-size:15px;line-height:1.55;cursor:pointer}
+#cbp .ck input{margin-top:2px}
+#cbp .go{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;padding:12px 18px;border:1px solid var(--wine);border-radius:10px;background:var(--wine);color:#fffaf3;-webkit-text-fill-color:currentColor;font-family:inherit;font-weight:700;font-size:17px;line-height:1.35;text-align:center;text-decoration:none;cursor:pointer}
+#cbp .go:hover{background:#7a1f38}
+#cbp .go[disabled]{background:#cbb8b1;border-color:#cbb8b1;color:#5b464c;cursor:default}
+#cbp .go.lite{background:none;color:var(--wine)}#cbp .go.lite:hover{background:#5a142712}
+#cbp .note{font-size:14px;line-height:1.55;color:var(--soft)}
+#cbp .err{padding:11px 14px;border-radius:10px;background:#f7dfe1;color:#7d1026;font-size:15px;font-weight:700}
+#cbp .err a,#cbp .note a,#cbp .ck a{color:var(--wine);text-decoration:underline;text-underline-offset:3px}
+#cbp .pay2{display:grid;gap:24px}
+#cbp h3{font-size:17px;line-height:1.4;font-weight:700;color:var(--ink)!important;margin-bottom:10px}
+#cbp .big{font-size:38px;line-height:1.15;font-weight:700;color:var(--wine);font-variant-numeric:tabular-nums;margin-bottom:14px}
+#cbp .m{display:grid;gap:8px}
+#cbp .m>button{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:52px;padding:10px 16px;border:1px solid #a98d85;border-radius:10px;background:#fff;color:var(--ink);font-family:inherit;font-weight:700;font-size:16px;line-height:1.4;text-align:left;cursor:pointer}
+#cbp .m>button::after{content:"+";font-size:22px;font-weight:400;color:var(--wine)}
+#cbp .m>button[aria-expanded=true]{border-color:var(--wine);background:var(--wine);color:#fffaf3}
+#cbp .m>button[aria-expanded=true]::after{content:"\2212";color:inherit}
+#cbp .p{padding:14px 0 10px}
+#cbp .p img{display:block;width:min(100%,250px);aspect-ratio:1;margin:0 auto 10px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:12px;object-fit:contain}
+#cbp .p p{text-align:center;font-size:15px}
+#cbp dl{display:grid;gap:9px;padding-bottom:12px}
+#cbp dt{font-size:14px;color:var(--soft)}#cbp dd{font-weight:700;font-size:17px}
+#cbp dd.no{font-size:23px;font-variant-numeric:tabular-nums}
+#cbp .drop{position:relative;display:grid;place-items:center;gap:2px;min-height:112px;padding:14px;border:1.5px dashed #a98d85;border-radius:12px;background:#fff;text-align:center;cursor:pointer}
+#cbp .drop b{overflow-wrap:anywhere}
+#cbp .drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#cbp .drop:focus-within,#cbp :is(button,a,input):focus-visible{outline:3px solid #be8e48;outline-offset:2px}
+#cbp .slip{display:grid;gap:12px;align-content:start}
+#cbp .slip h3{margin:0}
+#cbp .done{display:grid;gap:14px;text-align:center;padding:14px 0 4px}
+#cbp .done .ok{width:58px;height:58px;margin:0 auto;border-radius:50%;background:var(--wine);color:#fff;display:grid;place-items:center}
+#cbp .done h3{font-size:22px;margin:0}
+#cbp .ref{font:400 14px/1.5 ui-monospace,Menlo,monospace;color:var(--soft);overflow-wrap:anywhere}
+#cbp .wait{padding:36px 0;text-align:center;color:var(--soft)}
+@media(min-width:760px){#cbp .pay2{grid-template-columns:1fr 1fr;gap:36px}#cbp .slip{padding-left:36px;border-left:1px solid var(--line)}}
+@media(max-width:600px){#cbp,#cbp.wide{width:100%;height:100dvh;max-height:none;margin:0;border-radius:0}#cbp header{padding:14px 18px 12px}#cbp .body{padding:18px 18px 30px}#cbp .slip{padding-top:20px;border-top:1px solid var(--line)}}
+</style>
+<dialog id="cbp" aria-labelledby="cbp-h"><header><div><h2 id="cbp-h" tabindex="-1"></h2><p class="sum"></p></div><button type="button" class="x" data-x>×</button></header><div class="body"></div></dialog>
+<script>
+(function(){
+'use strict';
+var root=document.getElementById('cb26'),box=document.getElementById('cbp');
+if(!root||!box||box.dataset.on||!box.showModal)return;box.dataset.on='1';
+var API='https://sigil.mmdbkk.com',LINE='https://lin.ee/xRqsALs',KEY='mmd-cb-pay-v1',END=Date.parse('2027-01-01T00:00:00+07:00');
+var PLANS={stNew:['signup','standard',1199],prNew:['signup','premium',2999],stRenew:['renewal','standard',1000],prRenew:['renewal','premium',2500]};
+var L={th:{signup:'สมัคร {t}',renewal:'ต่ออายุ {t}',thb:'{n} บาท',close:'ปิด',line:'ชื่อใน LINE',lineH:'ชื่อที่เปอร์เห็นในแชตของคุณ',lineHn:'เปอร์ใช้ชื่อนี้ทักกลับหลังตรวจยอด',mail:'อีเมล',mailR:'ใช้อีเมลเดิมที่เคยให้ไว้ ถ้าจำได้ครับ',tel:'เบอร์โทร',opt:'ไม่กรอกก็ได้',st:'สถานะสมาชิกตอนนี้',active:'ยังไม่หมดอายุ',expired_90:'หมดอายุแล้ว ไม่เกิน 90 วัน',over:'หมดอายุเกิน 90 วัน',overMsg:'กรณีนี้เปอร์ต้องตรวจประวัติและแจ้งเรทของคุณก่อนครับ ยังไม่ต้องชำระเงิน',ask:'ทักเปอร์ทาง LINE',ckN:'ฉันอายุ 20 ปีขึ้นไป และสมัครสมาชิก MMD ครั้งแรก',ckR:'ยอดใช้บริการของฉันใน 365 วันที่ผ่านมาถึง {s} บาท และเข้าใจว่าเปอร์จะตรวจสิทธิ์จากบัญชีเดิมก่อนเพิ่มวันสมาชิก',rules:'อ่านกติกาและการคืนเงิน',next:'ไปหน้าชำระเงิน',busy:'กำลังเปิดรายการ…',load:'กำลังโหลดรายการของคุณ…',pay:'1. เลือกวิธีชำระ',qr:'สแกน QR พร้อมเพย์',bank:'โอนเข้าบัญชี',card:'บัตรผ่าน PayPal',qrH:'ยอด {a} อยู่ใน QR แล้ว',qrM:'กรอกยอด {a} เองตอนโอนครับ',bk:'ธนาคาร',an:'ชื่อบัญชี',no:'เลขบัญชี',copy:'คัดลอกเลขบัญชี',copied:'คัดลอกแล้ว',cardH:'PayPal คิดค่าธรรมเนียม {p}% รวมจ่าย {a}',cardGo:'เปิด PayPal',slip:'2. แนบสลิป',pick:'เลือกรูปสลิป',pickH:'JPG, PNG, WEBP หรือ PDF ไม่เกิน 10 MB',change:'เปลี่ยนไฟล์',send:'ส่งสลิป',sending:'กำลังส่ง…',after:'ชำระและส่งสลิปภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ปิดหน้านี้แล้วกลับมาทำต่อในเบราว์เซอร์เดิมได้',redo:'แก้ข้อมูล เปิดรายการใหม่',ok:'ได้รับสลิปแล้วครับ',okN:'เปอร์จะตรวจยอดเงินเข้า แล้วทักไปทาง LINE เพื่อเปิดสิทธิ์สมาชิกให้ครับ ถ้ายังไม่เคยคุยกัน ทัก LINE มาบอกชื่อที่กรอกไว้ได้เลย',okR:'เปอร์จะตรวจยอดเงินเข้าและสิทธิ์จากบัญชีเดิม แล้วแจ้งวันหมดอายุใหม่ให้ทาง LINE ครับ',paid:'ยืนยันยอดเงินแล้วครับ',noRe:'ไม่ต้องชำระหรือส่งสลิปซ้ำครับ',ref:'เลขอ้างอิง',eLine:'กรอกชื่อใน LINE ด้วยนะครับ',eMail:'ตรวจอีเมลอีกครั้งนะครับ',eTel:'ตรวจเบอร์โทรอีกครั้งนะครับ',eSt:'เลือกสถานะสมาชิกก่อนครับ',eCk:'อ่านและติ๊กยืนยันก่อนครับ',eNet:'ยังเปิดรายการไม่ได้ครับ ลองอีกครั้ง หรือ',ePrice:'ราคานี้เปลี่ยนแล้วครับ ยังไม่ต้องชำระเงิน',eEnd:'โปรนี้ปิดรับแล้วครับ',eFile:'ใช้ไฟล์ JPG, PNG, WEBP หรือ PDF ไม่เกิน 10 MB ครับ',eSend:'ยังส่งสลิปไม่สำเร็จครับ ไม่ต้องโอนซ้ำ ลองส่งอีกครั้ง หรือ',t2:'ถ้าหมดอายุไม่เกิน 90 วัน ชำระบนหน้านี้ได้เลยครับ เปอร์จะตรวจสิทธิ์จากบัญชีเดิมก่อนเพิ่มวันสมาชิก'},
+en:{signup:'Join {t}',renewal:'Renew {t}',thb:'THB {n}',close:'Close',line:'Your LINE name',lineH:'The name Per sees in your chat',lineHn:'Per will use it to message you after checking the payment',mail:'Email',mailR:'Use the email you gave us before, if you remember it.',tel:'Phone',opt:'optional',st:'Your membership today',active:'Still active',expired_90:'Expired within the last 90 days',over:'Expired more than 90 days ago',overMsg:'Per needs to check your history and confirm your rate first. Please don’t pay yet.',ask:'Message Per on LINE',ckN:'I am 20 or older and joining MMD for the first time.',ckR:'I have spent at least THB {s} on services in the past 365 days, and I understand Per checks my original account before adding membership days.',rules:'Read the rules and refund terms',next:'Continue to payment',busy:'Opening…',load:'Loading your payment…',pay:'1. Choose how to pay',qr:'PromptPay QR',bank:'Bank transfer',card:'Card via PayPal',qrH:'The QR already includes {a}',qrM:'Enter {a} yourself when you transfer',bk:'Bank',an:'Account name',no:'Account number',copy:'Copy account number',copied:'Copied',cardH:'PayPal adds a {p}% fee. Total {a}',cardGo:'Open PayPal',slip:'2. Attach your slip',pick:'Choose your slip',pickH:'JPG, PNG, WEBP or PDF, up to 10 MB',change:'Change file',send:'Send slip',sending:'Sending…',after:'Pay and send your slip by 23:59 on 31 Dec 2026, Bangkok time. You can close this and come back in the same browser.',redo:'Change details and start again',ok:'We have your slip',okN:'Per will check the payment, then message you on LINE to open your membership. If we haven’t chatted before, message us on LINE with the name you entered.',okR:'Per will check the payment and your original account, then confirm your new expiry date on LINE.',paid:'Payment confirmed',noRe:'No need to pay or send the slip again.',ref:'Reference',eLine:'Please enter your LINE name.',eMail:'Please check your email.',eTel:'Please check your phone number.',eSt:'Please choose your membership status.',eCk:'Please read and tick to confirm.',eNet:'We couldn’t open your payment. Try again, or',ePrice:'This price has changed. Please don’t pay yet.',eEnd:'This offer has ended.',eFile:'Please use a JPG, PNG, WEBP or PDF up to 10 MB.',eSend:'Your slip wasn’t sent. Don’t pay again. Try sending once more, or',t2:'If your membership expired within the last 90 days, you can pay on this page. Per checks your original account before adding membership days.'},
+zh:{signup:'申请 {t}',renewal:'续费 {t}',thb:'{n} 泰铢',close:'关闭',line:'LINE 名称',lineH:'Per 在聊天中看到的名称',lineHn:'核对付款后，Per 会用此名称联系您',mail:'电子邮箱',mailR:'如记得，请填写您以前提供的邮箱。',tel:'电话',opt:'选填',st:'目前会员状态',active:'仍在有效期内',expired_90:'已过期，未超过 90 天',over:'已过期超过 90 天',overMsg:'Per 需先核对会员记录并确认价格，请先不要付款。',ask:'通过 LINE 联系 Per',ckN:'我已年满 20 岁，且首次加入 MMD。',ckR:'我过去 365 天的消费已满 {s} 泰铢，并了解 Per 会先核对原账户，再增加会员天数。',rules:'查看规则与退款条款',next:'前往付款',busy:'正在打开…',load:'正在载入您的订单…',pay:'1. 选择付款方式',qr:'PromptPay 二维码',bank:'银行转账',card:'PayPal 刷卡',qrH:'二维码已包含金额 {a}',qrM:'转账时请自行输入 {a}',bk:'银行',an:'账户名称',no:'账号',copy:'复制账号',copied:'已复制',cardH:'PayPal 加收 {p}% 手续费，合计 {a}',cardGo:'打开 PayPal',slip:'2. 上传付款凭证',pick:'选择凭证图片',pickH:'JPG、PNG、WEBP 或 PDF，最大 10 MB',change:'更换文件',send:'提交凭证',sending:'正在提交…',after:'请于泰国时间 2026 年 12 月 31 日 23:59 前付款并提交凭证。关闭后可在同一浏览器继续。',redo:'修改资料，重新开始',ok:'已收到您的凭证',okN:'Per 核对到账后，会通过 LINE 联系您开通会员。如尚未聊过，请在 LINE 告知您填写的名称。',okR:'Per 核对到账及原账户后，会通过 LINE 告知新的到期日。',paid:'付款已确认',noRe:'无需重复付款或提交凭证。',ref:'参考编号',eLine:'请填写 LINE 名称。',eMail:'请检查电子邮箱。',eTel:'请检查电话号码。',eSt:'请选择会员状态。',eCk:'请阅读并勾选确认。',eNet:'暂时无法打开订单，请重试，或',ePrice:'价格已变更，请先不要付款。',eEnd:'优惠已结束。',eFile:'请使用不超过 10 MB 的 JPG、PNG、WEBP 或 PDF。',eSend:'凭证未提交成功，请勿重复转账。请重试，或',t2:'过期未超过 90 天，可直接在本页付款。Per 会先核对原账户，再增加会员天数。'}};
+var plan='',view='',run=0,form={},bill=null,open='',file=null,sending=false;
+var $=function(s){return box.querySelector(s)};
+function lang(){return /^zh/.test(root.lang)?'zh':root.lang==='en'?'en':'th'}
+function t(k,v){var s=L[lang()][k];for(var i in v||{})s=s.replace('{'+i+'}',v[i]);return s}
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
+function cash(n){return t('thb',{n:Number(n).toLocaleString('en-US',{maximumFractionDigits:2})})}
+function https(v){try{var u=new URL(v);return u.protocol==='https:'?u.href:''}catch(e){return''}}
+function store(v){try{var all=JSON.parse(localStorage.getItem(KEY)||'{}');if(v===undefined)return all[plan]||null;if(v)all[plan]=v;else delete all[plan];localStorage.setItem(KEY,JSON.stringify(all))}catch(e){return null}}
+function newId(){var b=crypto.getRandomValues(new Uint8Array(12)),h='';b.forEach(function(x){h+=('0'+x.toString(16)).slice(-2)});return'webmem_'+PLANS[plan][0]+'_'+PLANS[plan][1]+'_'+h}
+function call(path,body,ms){var c=new AbortController(),k=setTimeout(function(){c.abort()},ms||20000),f=body instanceof FormData;
+ return fetch(API+path,{method:'POST',credentials:'omit',cache:'no-store',signal:c.signal,headers:f?{Accept:'application/json'}:{Accept:'application/json','Content-Type':'application/json'},body:f?body:JSON.stringify(body)})
+ .then(function(r){return r.json().catch(function(){return null}).then(function(j){return{ok:r.ok&&!!j&&j.ok===true,j:j||{}}})}).catch(function(){return{ok:false,j:{}}}).finally(function(){clearTimeout(k)})}
+function ask(k){return esc(t(k))+' <a href="'+LINE+'" target="_blank" rel="noopener">'+esc(t('ask'))+'</a>'}
+function fail(html,el){var e=$('.err');if(!e)return;e.innerHTML=html;e.hidden=!html;if(el){el.setAttribute('aria-invalid','true');el.focus()}else if(html)e.scrollIntoView({block:'nearest'})}
+
+function draw(v){
+ if(v)view=v;var p=PLANS[plan],tier=p[1]==='premium'?'Premium':'Standard',b=$('.body');
+ $('h2').textContent=t(p[0],{t:tier});$('.sum').innerHTML='<b>'+esc(cash(bill?bill.amount:p[2]))+'</b>';$('.sum').hidden=view==='pay';
+ $('.x').setAttribute('aria-label',t('close'));box.classList.toggle('wide',view==='pay');box.lang=root.lang;
+ b.innerHTML=view==='form'?formHtml(p):view==='pay'?payHtml():view==='done'?doneHtml(p):'<p class="wait" role="status">'+esc(t('load'))+'</p>';
+ if(view==='form')bindForm(p);if(view==='pay')bindPay();
+}
+function field(n,k,h,a){return'<label class="f"><span>'+esc(t(k))+(n==='phone'?' <small>('+esc(t('opt'))+')</small>':'')+'</span><input name="'+n+'" '+a+' value="'+esc(form[n])+'">'+(h?'<small>'+esc(h)+'</small>':'')+'</label>'}
+function formHtml(p){var renew=p[0]==='renewal',over=form.status==='over';
+ var ck=renew?t('ckR',{s:p[1]==='premium'?'20,000':'10,000'}):t('ckN');
+ return'<form novalidate>'+(renew?'<fieldset><legend>'+esc(t('st'))+'</legend>'+['active','expired_90','over'].map(function(s){return'<label class="r"><input type="radio" name="status" value="'+s+'"'+(form.status===s?' checked':'')+'><span>'+esc(t(s))+'</span></label>'}).join('')+'</fieldset>':'')
+ +(over?'<p>'+esc(t('overMsg'))+'</p><a class="go" href="'+LINE+'" target="_blank" rel="noopener">'+esc(t('ask'))+'</a>'
+ :field('line_name','line',t(renew?'lineH':'lineHn'),'maxlength="80" autocomplete="nickname" required')
+ +field('email','mail',renew?t('mailR'):'','type="email" maxlength="160" autocomplete="email" inputmode="email" required')
+ +field('phone','tel','','type="tel" maxlength="24" autocomplete="tel"')
+ +'<div><label class="ck"><input type="checkbox" name="ck"'+(form.ck?' checked':'')+'><span>'+esc(ck)+'</span></label><p class="note" style="padding:6px 0 0 31px"><a href="/rules/customer" target="_blank" rel="noopener">'+esc(t('rules'))+'</a></p></div>'
+ +'<p class="err" role="alert" hidden></p><button class="go" type="submit">'+esc(t('next'))+'</button>')+'</form>'}
+function bindForm(p){var f=$('form');
+ function read(){form={line_name:f.line_name?f.line_name.value:form.line_name||'',email:f.email?f.email.value:form.email||'',phone:f.phone?f.phone.value:form.phone||'',ck:f.ck?f.ck.checked:form.ck,status:p[0]==='renewal'?(f.querySelector('[name=status]:checked')||{}).value||'':'new'}}
+ f.addEventListener('input',function(e){e.target.removeAttribute('aria-invalid');fail('');read()});
+ f.addEventListener('change',function(e){read();if(e.target.name==='status'&&(form.status==='over')===!!f.email){draw();$('[name=status]:checked').focus()}});
+ f.addEventListener('submit',function(e){e.preventDefault();read();fail('');
+  var mail=form.email.trim(),tel=form.phone.trim();
+  if(p[0]==='renewal'&&!form.status)return fail(esc(t('eSt')),f.querySelector('[name=status]'));
+  if(!form.line_name.trim())return fail(esc(t('eLine')),f.line_name);
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail))return fail(esc(t('eMail')),f.email);
+  if(tel&&!/^\+?[0-9() -]{8,24}$/.test(tel))return fail(esc(t('eTel')),f.phone);
+  if(!form.ck)return fail(esc(t('eCk')),f.ck);
+  var go=f.querySelector('.go'),id=++run,s=store()||{};go.disabled=true;go.textContent=t('busy');
+  // The same session id is kept until a bill opens, so a retry never opens a second one.
+  if(!s.sid){s={sid:newId()};store(s)}
+  call('/v1/pay/verify',{session_id:s.sid,payment_stage:'membership',package_code:p[1],amount:p[2],customer:{line_name:form.line_name,email:mail,phone:tel,status:form.status}}).then(function(r){
+   if(id!==run)return;
+   if(r.ok&&r.j.session_id===s.sid&&r.j.customer_t){store({sid:s.sid,t:r.j.customer_t,n:form.line_name.trim()});return resume()}
+   go.disabled=false;go.textContent=t('next');var c=r.j.error||'';
+   fail(c==='web_membership_closed'?esc(t('eEnd')):c==='web_membership_price_changed'?ask('ePrice'):c==='web_membership_email_required'?esc(t('eMail')):ask('eNet'))})})}
+
+function resume(){var s=store(),id=++run;bill=null;open='';file=null;
+ if(!s||!s.t){draw('form');return}
+ draw('load');
+ call('/v1/confirm/payment-instructions',{t:s.t}).then(function(r){if(id!==run)return;
+  var d=r.j,same=r.ok&&d.authority==='payments-worker'&&d.session_id===s.sid;
+  if(same&&d.available===true&&d.amount_due_thb>0){bill={ref:d.payment_ref,sid:d.session_id,amount:d.amount_due_thb,i:d.instructions||{},t:s.t,n:s.n};draw('pay');return}
+  if(!same&&!r.j.error){draw('form');fail(ask('eNet'));return}
+  return call('/v1/confirm/details',{t:s.t,expected_role:'customer'}).then(function(q){if(id!==run)return;var y=q.j.payment||{};
+   if(q.ok&&(y.verified||y.proof_received)){bill={ref:q.j.payment_ref,amount:q.j.amount_thb,verified:!!y.verified};draw('done');return}
+   if(q.ok||q.j.error)store(null);draw('form');fail(Date.now()>=END?esc(t('eEnd')):ask('eNet'))})})}
+function payHtml(){var i=bill.i,q=i.promptpay||{},b=i.bank_transfer||{},c=i.paypal_card||{},m=[];
+ if(q.enabled&&https(q.qr_url))m.push('qr');if(b.enabled&&b.account_number)m.push('bank');if(c.enabled&&https(c.url))m.push('card');
+ return'<div class="pay2"><div><h3>'+esc(t('pay'))+'</h3><p class="big">'+esc(cash(bill.amount))+'</p><div class="m">'+m.map(function(k){return'<button type="button" data-m="'+k+'" aria-expanded="'+(open===k)+'">'+esc(t(k))+'</button><div class="p" data-p="'+k+'"'+(open===k?'':' hidden')+'></div>'}).join('')+'</div></div>'
+ +'<div class="slip"><h3>'+esc(t('slip'))+'</h3><label class="drop"><b data-name>'+esc(file?file.name:t('pick'))+'</b><span class="note">'+esc(file?t('change'):t('pickH'))+'</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="err" role="alert" hidden></p><button type="button" class="go" data-send'+(file&&!sending?'':' disabled')+'>'+esc(t(sending?'sending':'send'))+'</button><p class="note">'+esc(t('after'))+'</p><p class="note">'+esc(t('ref'))+' <span class="ref">'+esc(bill.ref)+'</span></p><p class="note"><a href="#" data-redo>'+esc(t('redo'))+'</a></p></div></div>'}
+// Account details and the QR address enter the page only while the customer has that method open.
+function fill(){box.querySelectorAll('[data-m]').forEach(function(x){var k=x.dataset.m,p=$('[data-p='+k+']'),on=k===open,i=bill.i;x.setAttribute('aria-expanded',on);p.hidden=!on;p.innerHTML='';if(!on)return;
+ if(k==='qr'){var man=i.promptpay.amount_entry==='customer_manual';p.innerHTML='<img alt="'+esc(t('qr'))+'" width="250" height="250"><p>'+esc(t(man?'qrM':'qrH',{a:cash(bill.amount)}))+'</p>';p.querySelector('img').src=https(i.promptpay.qr_url)}
+ if(k==='bank'){var b=i.bank_transfer,th=lang()==='th';p.innerHTML='<dl><div><dt>'+esc(t('bk'))+'</dt><dd>'+esc(th?b.bank_name_th||b.bank_name_en:b.bank_name_en||b.bank_name_th)+'</dd></div><div><dt>'+esc(t('an'))+'</dt><dd>'+esc(th?b.account_name_th||b.account_name_en:b.account_name_en||b.account_name_th)+'</dd></div><div><dt>'+esc(t('no'))+'</dt><dd class="no">'+esc(b.account_number)+'</dd></div></dl><button type="button" class="go lite" data-copy>'+esc(t('copy'))+'</button>';
+  p.querySelector('[data-copy]').addEventListener('click',function(){var y=this;navigator.clipboard.writeText(b.account_number.replace(/[^0-9]/g,'')).then(function(){y.textContent=t('copied')}).catch(function(){})})}
+ if(k==='card'){var c=i.paypal_card;p.innerHTML='<p style="margin-bottom:12px">'+esc(t('cardH',{p:c.fee_percent,a:cash(c.amount_due_thb)}))+'</p><a class="go lite" target="_blank" rel="noopener noreferrer">'+esc(t('cardGo'))+'</a>';p.querySelector('a').href=https(c.url)}})}
+function bindPay(){fill();
+ box.querySelectorAll('[data-m]').forEach(function(x){x.addEventListener('click',function(){open=open===x.dataset.m?'':x.dataset.m;fill()})});
+ $('input[type=file]').addEventListener('change',function(){var f=this.files[0];if(!f)return;fail('');
+  if(f.size>10485760||!f.size||!(/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)||/\.(jpe?g|png|webp|pdf)$/i.test(f.name))){this.value='';return fail(esc(t('eFile')))}
+  file=f;$('[data-name]').textContent=f.name;$('.drop .note').textContent=t('change');$('[data-send]').disabled=false});
+ $('[data-redo]').addEventListener('click',function(e){e.preventDefault();if(sending)return;run++;store(null);bill=null;file=null;draw('form');$('h2').focus()});
+ $('[data-send]').addEventListener('click',function(){if(!file||sending)return;sending=true;var id=++run,go=this,was=plan,d=new FormData();go.disabled=true;go.textContent=t('sending');fail('');
+  var v={payment_ref:bill.ref,session_id:bill.sid,payment_type:'membership',payment_stage:'membership',proof_type:'payment_slip',source_page:'pay_membership',payment_method:{qr:'promptpay',bank:'bank_transfer',card:'paypal_card'}[open]||'',payer_name:bill.n||'',t:bill.t};
+  for(var k in v)d.append(k,v[k]);d.append('file',file);
+  call('/v1/pay/slip/evidence',d,60000).then(function(r){sending=false;if(id!==run||was!==plan)return;
+   if(r.ok&&r.j.evidence_submitted){draw('done');$('h2').focus();return}
+   go=$('[data-send]');go.disabled=false;go.textContent=t('send');fail(ask('eSend'))})})}
+function doneHtml(p){return'<div class="done"><div class="ok" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.5 4.5L19 7.5"/></svg></div><h3>'+esc(t(bill.verified?'paid':'ok'))+'</h3><p>'+(bill.verified?'':esc(t(p[0]==='signup'?'okN':'okR'))+' ')+esc(t('noRe'))+'</p><p class="note">'+esc(t('ref'))+' <span class="ref">'+esc(bill.ref)+'</span></p><a class="go" href="'+LINE+'" target="_blank" rel="noopener">'+esc(t('ask'))+'</a></div>'}
+
+function start(k){if(Date.now()>=END)return;if(k!==plan&&!sending){plan=k;form={};bill=null}
+ if(!box.open)box.showModal();document.documentElement.style.overflow='hidden';if(!sending)resume();$('h2').focus()}
+box.addEventListener('close',function(){document.documentElement.style.overflow=''});
+$('[data-x]').addEventListener('click',function(){box.close()});
+box.addEventListener('click',function(e){if(e.target===box&&view!=='form'&&!file)box.close()});
+new MutationObserver(function(){t2();if(box.open&&!sending)draw()}).observe(root,{attributes:true,attributeFilter:['lang']});
+// The page's own links only open a QA preview. Each is replaced by a button with the same label.
+root.querySelectorAll('a[data-web-plan]').forEach(function(a){var k=a.dataset.webPlan;if(!PLANS[k])return;var b=document.createElement('button');b.type='button';b.className='pay';b.style.cssText='width:100%;border:0;text-align:left';b.setAttribute('aria-haspopup','dialog');b.innerHTML=a.innerHTML;b.addEventListener('click',function(){start(k)});a.replaceWith(b)});
+var rule=root.querySelector('[data-t=t2]');if(rule)rule.removeAttribute('data-t');
+function t2(){if(rule)rule.textContent=t('t2')}t2();
+})();
+</script>

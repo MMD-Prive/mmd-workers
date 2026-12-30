@@ -19,6 +19,14 @@ async function fixture(days=-30,tier='standard') {
     PAYMENTS_WORKER:{async fetch(request){if(request.method==="GET")return new Response("",{status:404});const body=await request.json();payments.push(body);return Response.json({ok:true,payment_ref:'fixture-ref',session_id:body.session_id,customer_payment_url:'https://mmdbkk.com/pay/checkout?t=fixture',unified_payment_flow:'v1'})}}};
   const request=(path,body)=>new Request('https://mmdbkk.com/member/api/liff/renewal/'+path,{method:body?'POST':'GET',headers:{origin:'https://mmdbkk.com',cookie:'__Host-mmd_liff_session='+token,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   withSpend(env,{},{[state.line_user_id]:state.member_id});
+  // The Premium offer reads join date and prior awards after 3 Dec.
+  env.AIRTABLE_HTTP={async fetch(req){
+    const url=new URL(req.url);
+    if(url.origin!=='https://api.airtable.com'||req.method!=='GET') throw Error('Unexpected fixture request');
+    if(url.pathname==='/v0/appTest/tblgWc5VRon5o8Mhk') return Response.json({records:[{fields:{member_id:state.member_id,'Date Joined':'2026-09-01'}}]});
+    if(url.pathname==='/v0/appTest/tblNImdF9PKAxhXGi') return Response.json({records:[]});
+    throw Error('Unexpected table');
+  }};
   return {env,request,payments,values,sessionKey,state};
 }
 describe('actual Worker runtime Renewal Standard/Premium activation readiness',()=>{

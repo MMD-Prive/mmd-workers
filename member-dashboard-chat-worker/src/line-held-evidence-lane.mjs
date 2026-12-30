@@ -397,6 +397,8 @@ export async function reprocessHeldEvidence(env = {}, options = {}) {
         image,
         lineUserId: text(state.private?.line_user_id, 100),
         contextText: text(state.private?.context_text, 400),
+        sourceType: safeCode(state.source_type, 20),
+        userHash: text(state.user_hash, 64),
         holdReason: safeCode(state.hold_reason, 80),
         imageClass: safeCode(state.image_class, 60),
       });

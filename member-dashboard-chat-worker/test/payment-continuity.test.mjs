@@ -78,8 +78,8 @@ test('CARE BACK alias reuses deadline, CTA and promotion switch',async()=>{
   const end=Date.parse('2027-01-01T00:00:00+07:00');
   assert.equal(isExplicitCategoryCommand(event('ต่อโปร CARE BACK'),env),true);
   const direct=await chat('CARE BACK',{time:end-1});
-  assert.equal(direct.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
-  assert.match(direct.sent[0].answer,/โอนเงิน/);
+  assert.equal(direct.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
+  assert.match(direct.sent[0].answer,/180 วัน/);
   const r=await chat('ต่อโปร CARE BACK',{time:end-1});
   assert.ok(r.delivered);assert.equal(r.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
   assert.match((await chat('1+1',{time:end-1})).sent[0].button.uri,/intent=status/);
@@ -249,8 +249,8 @@ test('CARE BACK handoff rejects drift and replies once to the iPhone keyword',as
   for (const text of ['Care back','CARE BACK',' care back ']) {
     const r=await chat(text);
     assert.equal(r.sent.length,1);
-    assert.equal(r.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
-    assert.match(r.sent[0].answer,/โอนเงิน/);
+    assert.equal(r.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
+    assert.match(r.sent[0].answer,/180 วัน/);
     assert.doesNotMatch(r.sent[0].answer,/promotion\/6-years-care-back/);
   }
 });

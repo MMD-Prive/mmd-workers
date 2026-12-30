@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildKenjiLineIngressSnapshot,
   handleKenjiLineWithIngressTrace,
+  archiveExpiredKenjiLineIngressTraces,
 } from "../src/kenji-line-ingress-trace.mjs";
 
 async function withFetch(mock, fn) {
@@ -176,4 +177,46 @@ test("LINE ingress trace persistence failure never blocks canonical handler", as
   assert.equal(handlerCalls, 1);
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "still-ok");
+});
+
+function traceRetentionFixture({ corrupt = false, changed = false, ineligible = false, prod = false } = {}) {
+  const objects = new Map(); let reads = 0, deletes = 0;
+  const row = { id: "rec00000000000001", createdTime: "2026-12-01T00:00:00Z",
+    fields: { trace_status: "completed", handler_status: ineligible ? 500 : 200,
+      retention_expires_at: "2026-12-08T00:00:00Z", safe_error: "" } };
+  const baseId = prod ? "appsV1ILPRfIjkaYg" : "app00000000000000";
+  return { objects, counters: () => ({ reads, deletes }), env: { AIRTABLE_API_KEY: "synthetic-key",
+    AIRTABLE_BASE_ID: baseId, MMD_AIRTABLE_ARCHIVE_MODE: "qa", MMD_AIRTABLE_ARCHIVE_QA_BASE_ID: baseId,
+    MMD_AIRTABLE_ARCHIVE: { async put(k, v) { objects.set(k, v); }, async get(k) {
+      return objects.has(k) ? { async text() { return corrupt ? "wrong" : objects.get(k); } } : null;
+    } },
+    AIRTABLE_HTTP: { async fetch(req) {
+      if (req.method === "DELETE") {
+        deletes++; assert.equal(objects.size, 1);
+        return Response.json({ records: [{ id: row.id, deleted: true }] });
+      }
+      reads++;
+      return Response.json({ records: [changed && reads === 2 ?
+        { ...row, fields: { ...row.fields, safe_error: "incident" } } : row] });
+    } }
+  } };
+}
+const retentionNow = new Date("2026-12-28T00:00:00Z");
+test("QA archive expired completed trace verifies backup and reread before delete", async () => {
+  const f = traceRetentionFixture();
+  const result = await archiveExpiredKenjiLineIngressTraces(f.env, retentionNow);
+  assert.equal(result.deleted, 1); assert.deepEqual(f.counters(), { reads: 2, deletes: 1 });
+  assert.equal(JSON.parse([...f.objects.values()][0]).records.length, 1);
+});
+test("QA trace archive refuses backup mismatch, changed and error rows", async () => {
+  for (const opts of [{ corrupt: true }, { changed: true }, { ineligible: true }]) {
+    const f = traceRetentionFixture(opts);
+    await assert.rejects(() => archiveExpiredKenjiLineIngressTraces(f.env, retentionNow));
+    assert.equal(f.counters().deletes, 0);
+  }
+});
+test("QA trace archive blocks production regardless of flag", async () => {
+  const f = traceRetentionFixture({ prod: true });
+  assert.equal((await archiveExpiredKenjiLineIngressTraces(f.env, retentionNow)).skipped, true);
+  assert.deepEqual(f.counters(), { reads: 0, deletes: 0 });
 });
