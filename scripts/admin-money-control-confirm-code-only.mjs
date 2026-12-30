@@ -7,13 +7,15 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { overlay, digest, SOURCE_SHA, CANDIDATE_BUNDLE_SHA256 } from './admin-money-control-confirm-overlay.mjs';
-import { releaseCurrentSession, createTransport, validateSourceState, createBuildEvidence, ROOT } from './admin-current-session-code-only.mjs';
+import { overlay, digest, SOURCE_SHA, SOURCE_PATH, PAGE_SOURCE_SHA256, BASE_SOURCE_SHA256,
+  EXPECTED_VERSION, EXPECTED_DEPLOYMENT, ACTIVE_BUNDLE_SHA256, CANDIDATE_BUNDLE_SHA256 } from './admin-money-control-confirm-overlay.mjs';
+import { releaseCurrentSession, createTransport, validateSourceState, createBuildEvidence, ROOT, uploadMetadata } from './admin-current-session-code-only.mjs';
 import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 
-// Active Production version reviewed for this release (admin-worker v1856).
-export const EXPECTED_VERSION = '12f333ea-5c2a-4b56-9320-813d59103243';
+import { readModule } from './admin-money-control-reason-3952.mjs';
+
+const entry = 'admin-login-hero-worker.js';
 function parseWranglerVersion(output) {
   const plain = String(output).replace(/\u001b\[[0-9;]*m/g, '').trim();
   const match = plain.match(/^(?:[^\w]*wrangler\s+)?(\d+\.\d+\.\d+)$/i);
@@ -46,23 +48,48 @@ assert.equal(process.argv[2], '--execute-approved');
 assert.equal(process.env.PRODUCTION_APPROVED, 'true');
 assert.equal(process.env.EXPECTED_VERSION, EXPECTED_VERSION, 'release is pinned to the reviewed active version');
 assert.match(process.env.EXPECTED_DEPLOYMENT || '', UUID, 'exact active deployment UUID required');
+assert.equal(process.env.EXPECTED_DEPLOYMENT, EXPECTED_DEPLOYMENT, 'unreviewed deployment');
 const approve = async () => {
   await verifyProductionApproval(process.env);
   assert.equal((await inspectEnvironment(process.env)).ready, true);
   validateSourceState({expectedSha: sha, headSha: git('rev-parse', 'HEAD'), dirtyStatus: git('status', '--porcelain=v1', '--untracked-files=all')});
-  git('merge-base', '--is-ancestor', SOURCE_SHA, sha); // throws unless the reviewed page source is in this release
+  git('merge-base', '--is-ancestor', SOURCE_SHA, sha);
+  const show = ref => execFileSync('git', ['show', ref + ':' + SOURCE_PATH]);
+  assert.equal(digest(show(SOURCE_SHA)), BASE_SOURCE_SHA256, 'unexpected #3955 page');
+  assert.equal(digest(show(sha)), PAGE_SOURCE_SHA256, 'approved commit has a different page');
 };
 const journal = join(process.env.RUNNER_TEMP, 'money-control-confirm-code-only-receipt.json');
+const call = createTransport(process.env.CLOUDFLARE_API_TOKEN);
 await releaseCurrentSession({
   sha, approve, expectedVersion: EXPECTED_VERSION, expectedDeployment: process.env.EXPECTED_DEPLOYMENT,
-  call: createTransport(process.env.CLOUDFLARE_API_TOKEN),
+  entry,
+  metadataFactory(version, sourceSha) {
+    const metadata = uploadMetadata(version, sourceSha);
+    metadata.main_module = entry;
+    metadata.annotations['workers/message'] = 'Money Control #3948 confirm and package receipt on v1859';
+    return metadata;
+  },
+  async call(path, init) {
+    const result = await call(path, init);
+    // Verify the exact module after upload (before promotion) and after promotion.
+    const prefix = ROOT + '/versions/';
+    if (path.startsWith(prefix) && path !== prefix + EXPECTED_VERSION) {
+      const id = path.slice(prefix.length);
+      assert.equal(result.id, id);
+      await readModule(call, id, CANDIDATE_BUNDLE_SHA256);
+    }
+    return result;
+  },
   // The active bundle digest pinned in the overlay is the source identity here; the
   // baseline annotation is recorded for the receipt, not trusted on its own.
   sourceCheck: async baseline => ({commit_sha: sha, dirty_tree: false, method: 'verified-3948-page-overlay',
     baseline_version: baseline.id, baseline_annotation: baseline.annotations?.['workers/commit_sha'] ?? null,
-    page_source_sha: SOURCE_SHA}),
+    page_base_sha: SOURCE_SHA, page_source_sha: sha, page_source_sha256: PAGE_SOURCE_SHA256,
+    baseline_sha256: ACTIVE_BUNDLE_SHA256, candidate_sha256: CANDIDATE_BUNDLE_SHA256}),
   bundle: async () => {
     const live = await readActiveModule(process.env.CLOUDFLARE_API_TOKEN);
+    const active = await readModule(call, EXPECTED_VERSION, ACTIVE_BUNDLE_SHA256);
+    assert.ok(active.equals(Buffer.from(live.code)), 'active bytes differ from approved version');
     const code = overlay(live.code);
     assert.equal(digest(code), CANDIDATE_BUNDLE_SHA256);
     const copy = join(mkdtempSync(join(tmpdir(), 'money-control-3948-')), 'candidate.mjs');

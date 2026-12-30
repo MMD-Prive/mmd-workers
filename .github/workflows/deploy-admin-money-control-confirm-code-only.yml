@@ -6,6 +6,7 @@ on:
       - 'scripts/admin-money-control-confirm-*'
       - '.github/workflows/deploy-admin-money-control-confirm-code-only.yml'
       - 'admin-worker/src/money-control-worker-home.js'
+      - 'scripts/admin-money-control-reason-3952.mjs'
   workflow_dispatch:
     inputs:
       production_approved:
@@ -54,6 +55,7 @@ jobs:
       - name: Overlay, original release guard and delivered-browser contracts (no credentials)
         run: |
           node --test scripts/admin-money-control-confirm-overlay.test.mjs admin-worker/test/money-control-worker-home.test.mjs admin-worker/test/owner-receive.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
+          node --test admin-worker/test/payment-review-reason.test.mjs admin-worker/test/web-membership-slip-auto.test.mjs scripts/admin-money-control-reason-3952.test.mjs
           node --check scripts/admin-money-control-confirm-code-only.mjs
 
   production-approval:

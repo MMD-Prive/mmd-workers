@@ -569,13 +569,16 @@ const PAGE = `<!doctype html>
     if(isMember(s.stage)||isMember(r.payment_stage)||r.manual_membership_review_required||write){
       const granted=write?.status==='materialized'||(r.entitlement_materialized===true&&!write?.status);
       const manual=r.manual_membership_review_required||write?.manual_reconciliation_required;
-      const wanted=s.package_code?String(s.package_code).toLowerCase():'',got=write?.package_code?String(write.package_code).toLowerCase():'';
-      if(granted&&!manual&&wanted&&got&&wanted!==got){
+      const packageCode=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9_-]*$/i.test(value.trim())?value.trim().toLowerCase():'';
+      const wanted=packageCode(s.package_code),got=packageCode(write?.package_code);
+      if(granted&&!manual&&(!wanted||!got)){
+        ownerReceipt.append(node('p','owner-line alert','ข้อมูลแพ็กเกจไม่ครบ ยังยืนยันสิทธิ์สมาชิกไม่ได้ กรุณาตรวจสิทธิ์ก่อนแจ้งลูกค้า ห้ามรับเงินซ้ำ'));
+      }else if(granted&&!manual&&wanted!==got){
         ownerReceipt.append(node('p','owner-line alert','แพ็กเกจที่ระบบให้ ('+got.toUpperCase()+') ไม่ตรงกับที่ตรวจ ('+wanted.toUpperCase()+') กรุณาตรวจสิทธิ์ก่อนแจ้งลูกค้า'));
       }else if(granted&&!manual){
         const date=write?.expire_at||r.membership_expire_at;
         const until=date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'}).format(new Date(date)):'';
-        ownerReceipt.append(node('p','owner-line ok',[write?.action==='renewal'?'ต่ออายุสมาชิกแล้ว':'ยืนยันสิทธิ์สมาชิกแล้ว',write?.package_code?String(write.package_code).toUpperCase():'',until?'ถึง '+until:''].filter(Boolean).join(' · ')));
+        ownerReceipt.append(node('p','owner-line ok',[write?.action==='renewal'?'ต่ออายุสมาชิกแล้ว':'ยืนยันสิทธิ์สมาชิกแล้ว',got.toUpperCase(),until?'ถึง '+until:''].filter(Boolean).join(' · ')));
       }else ownerReceipt.append(node('p','owner-line alert','ระบบยังไม่ยืนยันสิทธิ์สมาชิก กรุณาตรวจสิทธิ์ก่อนแจ้งลูกค้า'));
     }
     if(r.audit_write_failed||r.manual_audit_required)ownerReceipt.append(node('p','owner-line alert','ต้องตรวจบันทึกประวัติ ห้ามรับเงินซ้ำ'));
