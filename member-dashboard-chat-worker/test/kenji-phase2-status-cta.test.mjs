@@ -4,7 +4,7 @@ import {phase2MyStatusReply, membershipUriButton, withCategoryReplyGrant, catego
 const env={KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',KENJI_LINE_APPROVED_PROMO_ENABLED:'true'};
 const event=text=>({type:'message',message:{type:'text',text},source:{type:'user'}});
 const now=Date.parse('2026-12-31T23:59:59.999+07:00');
-const url='https://www.mmdbkk.com/member/liff?intent=status&world=public';
+const url='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 for(const cmd of ['CARE BACK','Promotion','โปรเดือนนี้','โปรสมาชิก']) test(cmd+' sends one exact CTA',()=>{
   const d=phase2MyStatusReply(event(cmd),env,now);
   const but=membershipUriButton(d);
