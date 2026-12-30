@@ -26,3 +26,29 @@ test('maintained source routes before frozen baseline',()=>{
  assert.match(s,/import \{isDriveReconcileRequest,handleDriveReconcile\} from '\.\/drive-access-reconcile\.js'/);
  assert.ok(s.indexOf('if(isDriveReconcileRequest(request))')<s.indexOf('return withReferenceWorker'));
 });
+
+test('Drive conflicts require exact provider readback without replay or bypassing review',async t=>{
+  const {handleDriveReconcile}=await import('../member-pages-worker/src/drive-access-reconcile.js');
+  const email='fixture@example.invalid',reader={id:'qa',type:'user',role:'reader',emailAddress:email,permissionDetails:[{inherited:false}]};
+  const env={AUTH_SERVICE_AUTH_TO_MEMBER_PAGES:'qa',GOOGLE_DRIVE_CLIENT_ID:'qa',GOOGLE_DRIVE_CLIENT_SECRET:'qa',GOOGLE_DRIVE_REFRESH_TOKEN:'qa',DRIVE_STANDARD_PACKAGE_FOLDER_ID:'qa',DRIVE_PREMIUM_PACKAGE_FOLDER_ID:'other'};
+  let reads,writes,action,after,reason;
+  t.mock.method(globalThis,'fetch',async(url,opts={})=>{
+    if(String(url).includes('oauth2.googleapis.com'))return Response.json({access_token:'qa'});
+    if(opts.method==='POST'||opts.method==='DELETE'){
+      writes++;return Response.json({error:{errors:[{reason}]}},{status:409});
+    }
+    const permissions=++reads===1?(action==='grant'?[]:[reader]):after;
+    return Response.json({permissions});
+  });
+  for(const [op,expected,code,ok] of [['grant',[reader],'conflict',true],['grant',[],'conflict',false],
+    ['grant',[{...reader,permissionDetails:[]}],'conflict',false],['grant',[reader,reader],'duplicate',false],['grant',[reader],'cannotInviteNonGoogleUser',false],
+    ['revoke',[],'conflict',true],['revoke',[reader],'conflict',false],['revoke',[],'cannotDeletePermission',false]]){
+    reads=writes=0;action=op;after=expected;reason=code;
+    const req=new Request('https://qa.invalid/__internal/member-drive/reconcile',{method:'POST',headers:{'x-mmd-auth-reconcile-secret':'qa'},body:JSON.stringify({member_email:email,lifecycle_guard:true,actions:{[op]:['standard']}})});
+    const response=await handleDriveReconcile(req,env);
+    assert.equal(response.status,ok?200:409);assert.equal(writes,1);
+    assert.equal(reads,code.startsWith('cannot')?1:2);
+    const data=await response.json();
+    if(ok)assert.equal(data.results[0].conflict_verified,true);else assert.ok(data.error);
+  }
+});

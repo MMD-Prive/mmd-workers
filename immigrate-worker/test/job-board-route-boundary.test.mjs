@@ -88,13 +88,14 @@ test("existing owner composer submits the district and optional venue through se
   const values = new Map([["board_text", "Fixture job"], ["world", "public"], ["area", " สาทร "], ["venue_name", " Fixture Venue "], ["media_count", "12"]]);
   const elements = new Map();
   const element = id => {
-    if (!elements.has(id)) elements.set(id, { events: {}, dataset: {}, addEventListener(type, handler) { this.events[type] = handler; } });
+    if (!elements.has(id)) elements.set(id, { events: {}, dataset: {}, addEventListener(type, handler) { this.events[type] = handler; }, removeAttribute(name) { delete this[name]; } });
     return elements.get(id);
   };
   const requests = [], storage = new Map();
   const fetch = async (url, options) => {
     assert.equal(url, "/v1/admin/job-board/publish");
     assert.equal(options.credentials, "include");
+    assert.equal(element("job-board-link").href, undefined, "A new publish must clear the previous link before requesting");
     requests.push(JSON.parse(options.body));
     return Response.json({ ok: true, broadcast_url: "https://mmdbkk.com/j/ABCDEF123456" });
   };

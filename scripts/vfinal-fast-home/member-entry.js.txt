@@ -1,0 +1,30 @@
+import {finish as finishHome} from './session-boundary.mjs';
+async function homeProof(request,env,domain){
+ const s=await loadMemberAppSessionState(request,env);
+ if(!s||!Number.isFinite(Number(s.session.expires_at))||!s.session.session_id||!s.session.member_id||s.session.member_exists!==true)return '';
+ return hmacHex2(env.LIFF_SESSION_SECRET,JSON.stringify([domain,s.session.session_id,s.lineUserId,s.session.member_id]));
+}
+const homeOuter={...membership_offers_entrypoint,async fetch(request,env,ctx){
+ const path=new URL(request.url).pathname.replace(/\/+$/,'');
+ const get=request.method==='GET';
+ const read=get&&['membership','dashboard','points','profile','coupons','care','credits','history'].some(k=>path==='/api/member/app/'+k);
+ const proof=r=>homeProof(r,env,'home-owner-v2');
+ if(path==='/api/member/app/session-proof'){
+   const tag=get?await proof(request):'';
+   return new Response(null,{status:tag?204:401,headers:{'cache-control':'private, no-store','X-MMD-Session-Proof':tag}});
+ }
+ const before=read?proof(request):null;
+ const res=await membership_offers_entrypoint.fetch(request,env,ctx);
+ const sessionReq=token=>new Request(request.url,{headers:{cookie:'__Host-mmd_liff_session='+token}});
+ let issued;
+ const final=await finishHome(res,{sessionEpoch:async token=>{
+    issued=sessionReq(token);
+    return homeProof(issued,env,'home-epoch-v2');
+ }});
+ if(!read||!final.ok)return final;
+ const tag=await before;
+ if(!tag||tag!==await proof(issued||request))return new Response(null,{status:401,headers:{'cache-control':'no-store'}});
+ const headers=new Headers(final.headers);
+ headers.set('X-MMD-Session-Proof',tag);headers.set('cache-control','private, no-store');
+ return new Response(final.body,{status:final.status,headers});
+}};

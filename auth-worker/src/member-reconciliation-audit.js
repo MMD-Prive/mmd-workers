@@ -1,3 +1,5 @@
+import { archiveQaContext, verifiedArchivePut } from "../../shared/airtable-archive-qa.mjs";
+
 const ACCESS_LOG_TABLE = "System — Access Log";
 const MAX_JSON_LENGTH = 12000;
 
@@ -32,6 +34,23 @@ export async function writeReconciliationAudit(env = {}, input = {}) {
     Actor: safeActor(input.actor),
   });
 
+  const archive = archiveQaContext(env);
+  if (env.MMD_AIRTABLE_ARCHIVE_MODE === "qa" && !archive) throw new Error("archive_qa_isolation_required");
+  // Never move failures, manual/operator actions, or access changes off the
+  // existing audit ledger. The scheduled no-op retains its full bounded
+  // evidence in private R2 with byte-for-byte verification.
+  if (archive && input.actor === "lifecycle_cron" && result === "success" && !input.review_required &&
+      (reason === "resolver_authoritative" || isGuardedCronNoop(input, reason, observations, applied)) && !errorCode &&
+      canonicalIdentityRef(input) !== "unknown" && isSuccessfulNoop(plan, applied)) {
+    try {
+      const archiveKey = await verifiedArchivePut(archive,
+        `access-noop/${createdAt.slice(0, 10)}/${eventId}.json`,
+        { schema_version: 1, table: ACCESS_LOG_TABLE, base_id: archive.baseId, fields });
+      return { ok: true, event_id: eventId, record_id: null, result, reason, archived: true, archive_key: archiveKey };
+    } catch (_) {
+      // A failed or unavailable archive must not suppress the existing audit.
+    }
+  }
   const table = String(env.AIRTABLE_TABLE_ACCESS_LOG || ACCESS_LOG_TABLE).trim() || ACCESS_LOG_TABLE;
   const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(String(env.AIRTABLE_BASE_ID).trim())}/${encodeURIComponent(table)}`);
   const request = new Request(url.toString(), {
@@ -59,6 +78,29 @@ export function buildReconciliationAuditPreview(input = {}) {
     snapshot: snapshotSubset(input.snapshot),
     target: targetSummary(plan, applied, observations),
   };
+}
+
+// Guarded lifecycle returns "reconciled" for retain-only runs. Its internal
+// manual endpoint also labels the actor lifecycle_cron, so require the
+// scheduler's exact source format and evidence of a successful inspection.
+function isGuardedCronNoop(input, reason, observations, applied) {
+  if (reason !== "reconciled" || input.snapshot?.source_status !== "verified" ||
+      !/^lifecycle:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.source_ref || "") ||
+      !input.applied || Array.isArray(applied) || typeof input.applied !== "object" ||
+      Object.keys(applied).length) return false;
+  const checks = Object.entries(observations);
+  return checks.length > 0 && checks.every(([key, check]) =>
+    (key === "drive" || key === "telegram") && check?.ok === true &&
+    !check.error && !check.payload?.error &&
+    Array.isArray(check.payload?.[key === "drive" ? "drive_layers" : "telegram_rooms"]));
+}
+
+function isSuccessfulNoop(plan, applied) {
+  return ["drive", "telegram"].every(key => {
+    const item = plan?.[key];
+    return Array.isArray(item?.grant) && item.grant.length === 0 &&
+      Array.isArray(item?.revoke) && item.revoke.length === 0;
+  }) && Object.values(applied).every(value => value?.ok === true && !value?.error && !value?.payload?.error);
 }
 
 function observedState(observations = {}) {

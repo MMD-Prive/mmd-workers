@@ -1,7 +1,7 @@
 /* MMD Model Confirm Flow — website-only V3.
  * Replaces the existing Webflow MMDModelConfirmFlowV2 binding, never alongside it.
  * Keeps the V2 payout guard. Only navigation/re-entry and observer idempotence change.
- * A one-shot history marker preserves Back/retry without a redirect loop.
+ * Stay on the receipt until the model chooses My Console.
  * No API calls, tokens in storage, payment verification or session writes.
  */
 (() => {
@@ -11,43 +11,7 @@
   const R = document.getElementById('mmd-model-confirm-v15');
   if (!R || window.__mmdModelConfirmFlowWebV3) return;
   window.__mmdModelConfirmFlowWebV3 = true;
-  const MARK = '__mmdWebConfirmVisitedV3';
-  let busy = false, attempted = false, ready = false, timer = null;
-
-  function destination() {
-    const u = new URL('/sigil/model/dashboard', location.origin);
-    const p = new URLSearchParams(location.search);
-    u.searchParams.set('handoff', 'job-confirmed');
-    const lang = p.get('lang');
-    const env = p.get('liff_env');
-    if (['th', 'en', 'zh'].includes(lang)) u.searchParams.set('lang', lang);
-    if (env && /^[A-Za-z0-9_-]{1,32}$/.test(env)) u.searchParams.set('liff_env', env);
-    return u.pathname + u.search;
-  }
-
-  function jumpOnce() {
-    const ok = R.querySelector('[data-m-success]');
-    if (attempted || !ok || ok.hidden) return;
-    attempted = true;
-    try {
-      const previous = history.state;
-      if (previous && previous[MARK] === true) return;
-      // Do not discard another application's non-object history state.
-      if (previous != null && (typeof previous !== 'object' || Array.isArray(previous))) return;
-      history.replaceState({ ...(previous || {}), [MARK]: true }, '');
-      if (!history.state || history.state[MARK] !== true) return;
-    } catch (_) {
-      return; // History is unavailable: retain the manual website link.
-    }
-    timer = setTimeout(() => {
-      timer = null;
-      const current = R.querySelector('[data-m-success]');
-      if (location.pathname.replace(/\/+$/, '') !== PATH || !current || current.hidden) return;
-      try { location.assign(destination()); } catch (_) {
-        // Keep the signed source entry and manual link usable; do not auto-retry.
-      }
-    }, 120);
-  }
+  let busy = false, ready = false;
 
   function sync() {
     if (busy) return;
@@ -84,7 +48,6 @@
         if (warning && warning.textContent !== message) warning.textContent = message;
       } else if (amount > 0 && warning) warning.remove();
     } finally { busy = false; }
-    jumpOnce();
   }
 
   const observer = new MutationObserver(sync);
@@ -95,8 +58,6 @@
   sync();
   observe();
   window.addEventListener('pagehide', () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
     observer.disconnect();
   });
   window.addEventListener('pageshow', event => {

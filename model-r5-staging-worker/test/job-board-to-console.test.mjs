@@ -309,11 +309,18 @@ async function createThroughOwnerPage(t, backend, modelId, date) {
   doc.querySelector('input[name="visibility"][value="public"]').click();
   fill("publicFormat", "event"); fill("publicFolder", "travel"); await click("next2"); await step(3);
   fill("mq", "Mira"); await click("ms"); await choose("#models .result"); await click("next3"); await step(4);
-  fill("date", date); fill("time", "19:00"); fill("duration", "120"); fill("location", "SYNTHETIC venue");
-  fill("duties", "SYNTHETIC event host"); fill("customerCount", "1"); await click("next4"); await step(5);
+  fill("date", date); fill("time", "19:00"); fill("duration", "180"); fill("location", "SYNTHETIC venue");
+  fill("duties", "SYNTHETIC event host"); fill("customerCount", "1"); fill("careCount", "0"); await click("next4"); await step(5);
   assert.equal(el("modelWorkLane").value, "", "Public presentation must not silently choose the model's compensation lane");
   fill("modelWorkLane", "public_model"); fill("amount", "10000"); fill("payout", "7000");
-  fill("curatedDeposit", "0"); fill("curatedBalanceDue", "after_work");
+  const zeroDeposit = doc.querySelector('[data-public-deposit="0"]');
+  if (zeroDeposit) {
+    zeroDeposit.click();
+    assert.equal(zeroDeposit.getAttribute("aria-checked"), "true");
+  } else {
+    fill("curatedDeposit", "0");
+  }
+  fill("curatedBalanceDue", "after_work");
   el("brief").closest("details").open = true;
   fill("brief", "SYNTHETIC job from " + JOB); fill("note", "SYNTHETIC only · no real customer");
   await click("next5"); await step(7);

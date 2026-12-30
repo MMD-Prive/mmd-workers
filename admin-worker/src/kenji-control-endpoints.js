@@ -1,3 +1,5 @@
+import { archiveQaContext } from "../../shared/airtable-archive-qa.mjs";
+import { resolveKenjiMatrixReply, historyArchiveRequested, readKenjiHistoryArchive, mergeKenjiHistoryRows, historyRowBelongsTo } from "../../shared/kenji-history-archive.mjs";
 const DEFAULT_BASE_ID = "appsV1ILPRfIjkaYg";
 const DEFAULT_TABLES = Object.freeze({
   clients: "tblVv58TCbwh5j1fS",
@@ -131,7 +133,8 @@ export async function handleKenjiControlRequest(request, env) {
     return json(await readApprovals(url.searchParams, env, limit));
   } catch (error) {
     const code = String(error?.message || "endpoint_error");
-    if (code === "query_required") return json({ ok: false, error: code }, 400);
+    if (code === "query_required" || code === "archive_identity_required" || code === "archive_identity_mismatch") return json({ ok: false, error: code }, 400);
+    if (code === "archive_qa_isolation_required") return json({ ok: false, error: code }, 503);
     if (code === "airtable_config_missing") return json({ ok: false, error: code }, 503);
     return json({ ok: false, error: "endpoint_unavailable" }, 503);
   }
@@ -270,29 +273,49 @@ function dedupeHistoryTurns(turns = []) {
 
 async function readConversationHistory(params, env) {
   requireIdentity(params);
+  const archiveRequested = historyArchiveRequested(env);
+  if (archiveRequested && !archiveQaContext(env)) throw new Error("archive_qa_isolation_required");
+  // The internal Admin history reader must resolve a canonical identity, not
+  // use a name/email supplied by a caller as a key into the archive.
+  if (archiveRequested && !isRecordId(params.get("client_id")) && !/^U[0-9a-f]{32}$/i.test(clean(params.get("line_user_id")))) {
+    throw new Error("archive_identity_required");
+  }
   const client = await resolveClient(params, env);
   if (!client) {
     return { ok: true, data_status: "empty", count: 0, turns: [], memory: null, context_only: true, live_truth_wins: true, privacy: "internal_admin_projection" };
   }
   const clientFields = client.fields || {};
-  const lineUserId = firstNonEmpty(params.get("line_user_id"), clientFields.line_user_id);
+  const lineUserId = archiveRequested ? clean(clientFields.line_user_id) : firstNonEmpty(params.get("line_user_id"), clientFields.line_user_id);
+  if (archiveRequested && (!/^U[0-9a-f]{32}$/i.test(lineUserId) ||
+      (params.get("line_user_id") && params.get("line_user_id") !== lineUserId) ||
+      (isRecordId(params.get("client_id")) && params.get("client_id") !== client.id))) {
+    throw new Error("archive_identity_mismatch");
+  }
   if (!lineUserId) {
     return { ok: true, data_status: "empty", count: 0, turns: [], memory: { display_name: safeValue(clientFields, ["Client Name", "mmd_client_name", "nickname", "username"]) }, context_only: true, live_truth_wins: true, privacy: "internal_admin_projection" };
   }
 
-  const [consoleRows, aiRows, matrixProjection] = await Promise.all([
+  const archiveRead = readKenjiHistoryArchive(env, lineUserId);
+  const [consoleRows, aiRows, matrixProjection, archived] = await Promise.all([
     listRecords(env, tableName(env, "consoleInbox"), [{ field: "line_user_id", value: lineUserId }], 25, HISTORY_CONSOLE_FIELDS, "created_at"),
     listRecords(env, tableName(env, "aiMessageEvents"), [{ field: "line_user_id", value: lineUserId }], 25, HISTORY_AI_FIELDS, "created_at"),
-    readMatrix(params, env),
+    readMatrix(archiveRequested ? new URLSearchParams({client_id:client.id, line_user_id:lineUserId}) : params, env, archiveRead),
+    archiveRead,
   ]);
+  const hotInbox = archiveRequested ? consoleRows.filter(row => historyRowBelongsTo(row, lineUserId)) : consoleRows;
+  const hotAI = archiveRequested ? aiRows.filter(row => historyRowBelongsTo(row, lineUserId)) : aiRows;
+  const inbox = archiveRequested ? mergeKenjiHistoryRows(hotInbox, archived.inbox, "inbox_id") : hotInbox;
+  const ai = archiveRequested ? mergeKenjiHistoryRows(hotAI, archived.ai, "event_id") : hotAI;
 
   const query = clean(params.get("q")).toLowerCase();
   const requested = Number(params.get("history_limit") || params.get("limit") || 40);
   const limit = Number.isFinite(requested) ? Math.max(1, Math.min(50, Math.floor(requested))) : 40;
-  const turns = dedupeHistoryTurns([
-    ...consoleRows.map(historyTurnFromConsole),
-    ...aiRows.map(historyTurnFromAi),
-  ])
+  const projected = archiveRequested ? [
+    ...hotInbox.map(historyTurnFromConsole), ...hotAI.map(historyTurnFromAi),
+    ...inbox.filter(row => !hotInbox.includes(row)).map(historyTurnFromConsole),
+    ...ai.filter(row => !hotAI.includes(row)).map(historyTurnFromAi),
+  ] : [...inbox.map(historyTurnFromConsole), ...ai.map(historyTurnFromAi)];
+  const turns = dedupeHistoryTurns(projected)
     .sort((a, b) => String(a.occurred_at || "").localeCompare(String(b.occurred_at || "")))
     .filter((turn) => !query || turn.content.toLowerCase().includes(query))
     .slice(-limit);
@@ -317,6 +340,7 @@ async function readConversationHistory(params, env) {
       max_ai_records: 25,
       max_returned_turns: 50,
       full_legacy_line_archive: false,
+      ...(archiveRequested ? { archive_status: archived.status, archive_inbox_rows: archived.inbox.length, archive_ai_rows: archived.ai.length } : {}),
     },
     context_only: true,
     live_truth_wins: true,
@@ -324,13 +348,19 @@ async function readConversationHistory(params, env) {
   };
 }
 
-async function readMatrix(params, env) {
+async function readMatrix(params, env, archiveRead) {
   requireIdentity(params);
+  const archiveRequested = historyArchiveRequested(env);
+  if (archiveRequested && !archiveQaContext(env)) throw new Error("archive_qa_isolation_required");
+  if (archiveRequested && !isRecordId(params.get("client_id")) && !/^U[0-9a-f]{32}$/i.test(clean(params.get("line_user_id")))) throw new Error("archive_identity_required");
   const client = await resolveClient(params, env);
   if (!client) return emptyMatrixProjection();
 
   const clientFields = client.fields || {};
-  const lineUserId = firstNonEmpty(params.get("line_user_id"), clientFields.line_user_id);
+  const lineUserId = archiveRequested ? clean(clientFields.line_user_id) : firstNonEmpty(params.get("line_user_id"), clientFields.line_user_id);
+  if (archiveRequested && (!/^U[0-9a-f]{32}$/i.test(lineUserId) ||
+     (params.get("line_user_id") && params.get("line_user_id") !== lineUserId) ||
+     (isRecordId(params.get("client_id")) && params.get("client_id") !== client.id))) throw new Error("archive_identity_mismatch");
   let matrixRecord = null;
 
   if (lineUserId) {
@@ -340,10 +370,12 @@ async function readMatrix(params, env) {
       tableName(env, "conversationMatrix"),
       [{ field: "conversation_id_hash", value: conversationHash }],
       1,
-      MATRIX_FIELDS,
+      archiveRequested ? [...MATRIX_FIELDS, "conversation_id_hash"] : MATRIX_FIELDS,
       "state_updated_at"
     );
     matrixRecord = records[0] || null;
+    if (archiveRequested && matrixRecord && (matrixRecord.fields?.conversation_id_hash !== conversationHash ||
+       (matrixRecord.fields?.Client?.length && !linkedRecordIncludes(matrixRecord.fields.Client, client.id)))) throw new Error("archive_identity_mismatch");
   } else {
     const recent = await listRecords(
       env,
@@ -360,16 +392,44 @@ async function readMatrix(params, env) {
 
   const matrix = projectMatrix(matrixRecord);
   let lastEvent = null;
+  let lastEventSource = "none";
   if (matrix.last_event_id) {
     const events = await listRecords(
       env,
       tableName(env, "aiMessageEvents"),
       [{ field: "event_id", value: matrix.last_event_id }],
-      1,
-      CONVERSATION_FIELDS,
+      archiveRequested ? 2 : 1,
+      archiveRequested ? [...CONVERSATION_FIELDS,"linked_console_inbox_id","generated_reply","payload_json"] : CONVERSATION_FIELDS,
       "created_at"
     );
-    if (events[0]) lastEvent = projectMatrixEvent(events[0]);
+    if (!archiveRequested) {
+      if (events[0]) lastEvent = projectMatrixEvent(events[0]);
+    } else {
+      const candidate = events.length === 1 && events[0].fields?.event_id === matrix.last_event_id ? events[0] : null;
+      let event = historyRowBelongsTo(candidate,lineUserId) ? candidate : null;
+      const suffix = /^kai_line_([A-Za-z0-9._:-]{3,120})$/.exec(matrix.last_event_id)?.[1];
+      if (candidate && !candidate.fields.line_user_id && suffix && historyRowBelongsTo(candidate,lineUserId,true)) {
+        const outbound = await listRecords(env,tableName(env,"consoleInbox"),
+          [{field:"inbox_id",value:"line_outbound_"+suffix}],2,HISTORY_CONSOLE_FIELDS,"created_at");
+        if (outbound.length) event = resolveKenjiMatrixReply(candidate,outbound,lineUserId);
+        else {
+          const history = await (archiveRead || readKenjiHistoryArchive(env,lineUserId));
+          if (history.status === "ready") event = resolveKenjiMatrixReply(candidate,
+            history.inbox.filter(r=>r.fields.inbox_id==="line_outbound_"+suffix),lineUserId);
+        }
+      }
+      if (event) { lastEvent = projectMatrixEvent(event); lastEventSource = "live"; }
+      else if (events.length) { lastEventSource = "identity_mismatch"; }
+      else {
+        const archived = await (archiveRead || readKenjiHistoryArchive(env,lineUserId));
+        const matches = archived.ai.filter(row=>row.fields?.event_id === matrix.last_event_id);
+        if (archived.status==="ready" && matches.length===1) {
+          lastEvent=projectMatrixEvent(matches[0]); lastEventSource="archive";
+        } else {
+          lastEventSource=archived.status==="ready" ? (matches.length>1?"ambiguous":"not_found") : archived.status;
+        }
+      }
+    }
   }
 
   return {
@@ -377,6 +437,7 @@ async function readMatrix(params, env) {
     data_status: "live",
     matrix,
     last_event: lastEvent,
+    ...(archiveRequested ? { last_event_source: lastEventSource } : {}),
     context_only: true,
     live_truth_wins: true,
     privacy: "internal_admin_projection",
@@ -618,10 +679,10 @@ async function listRecordsByFormula(env, table, formula, limit, fields = [], sor
   }
   for (const field of fields) query.append("fields[]", field);
 
-  const response = await fetch(
-    `https://api.airtable.com/v0/${encodeURIComponent(config.baseId)}/${encodeURIComponent(table)}?${query.toString()}`,
-    { headers: { Authorization: `Bearer ${config.token}` } }
-  );
+  const url = `https://api.airtable.com/v0/${encodeURIComponent(config.baseId)}/${encodeURIComponent(table)}?${query.toString()}`;
+  const init = { headers: { Authorization: `Bearer ${config.token}` } };
+  if (historyArchiveRequested(env) && !archiveQaContext(env)) throw new Error("archive_qa_isolation_required");
+  const response = historyArchiveRequested(env) ? await env.AIRTABLE_HTTP.fetch(new Request(url, init)) : await fetch(url, init);
   if (!response.ok) throw new Error(`airtable_${response.status}`);
   const data = await response.json();
   return Array.isArray(data.records) ? data.records.slice(0, bounded) : [];

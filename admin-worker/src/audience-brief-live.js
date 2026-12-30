@@ -1,3 +1,5 @@
+import { archiveQaContext } from "../../shared/airtable-archive-qa.mjs";
+import { historyArchiveRequested, readKenjiHistoryArchive } from "../../shared/kenji-history-archive.mjs";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 
 const LINE_OFC_SYNC_RUNS_TABLE_DEFAULT = "tbl2yGlf8XyswZ0Yw";
@@ -98,6 +100,11 @@ function airtableCredentials(env = {}) {
   };
 }
 
+function metricFetch(env, url, init) {
+  if (!historyArchiveRequested(env)) return fetch(url, init);
+  if (!archiveQaContext(env)) throw new Error("archive_qa_isolation_required");
+  return env.AIRTABLE_HTTP.fetch(new Request(url, init));
+}
 async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
   const { token, baseId } = airtableCredentials(env);
   const canonicalTableId = clean(tableId, 120);
@@ -107,6 +114,7 @@ async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
 
   const records = [];
   let offset = "";
+  const seenOffsets = new Set(), seenRecords = new Set();
   for (let page = 0; page < AIRTABLE_METRIC_MAX_PAGES; page += 1) {
     const url = new URL(`${AIRTABLE_API}/${baseId}/${canonicalTableId}`);
     url.searchParams.set("pageSize", "100");
@@ -118,7 +126,7 @@ async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
     let readError = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        response = await fetch(url.toString(), {
+        response = await metricFetch(env, url.toString(), {
           method: "GET",
           headers: { authorization: `Bearer ${token}`, accept: "application/json" },
           signal: AbortSignal.timeout(8000),
@@ -143,9 +151,16 @@ async function readAirtableMetricRecords(env = {}, tableId, fieldIds = []) {
       return { ok: false, records: [], reason: `airtable_metric_http_${response.status}` };
     }
 
-    if (Array.isArray(payload?.records)) records.push(...payload.records);
+    if (!Array.isArray(payload?.records)) return { ok: false, records: [], reason: "airtable_metric_page_invalid" };
+    for (const row of payload.records) {
+      if (row?.id && seenRecords.has(row.id)) return { ok: false, records: [], reason: "airtable_metric_duplicate_record" };
+      if (row?.id) seenRecords.add(row.id);
+      records.push(row);
+    }
     offset = clean(payload?.offset, 300);
     if (!offset) return { ok: true, records, reason: "" };
+    if (seenOffsets.has(offset)) return {ok:false,records:[],reason:"airtable_metric_offset_repeated"};
+    seenOffsets.add(offset);
   }
 
   return { ok: false, records: [], reason: "airtable_metric_page_limit_exceeded" };
@@ -166,7 +181,7 @@ async function readLatestLineAudienceSnapshot(env = {}) {
 
   let response;
   try {
-    response = await fetch(url.toString(), {
+    response = await metricFetch(env, url.toString(), {
       method: "GET",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       signal: AbortSignal.timeout(8000),
@@ -236,15 +251,80 @@ async function readKnownLineContacts(env = {}) {
   };
 }
 
-async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
+export async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
   const tableId = clean(env.AIRTABLE_TABLE_AI_MESSAGE_EVENTS_ID || env.AIRTABLE_TABLE_AI_MESSAGE_EVENTS || AI_MESSAGE_EVENTS_TABLE_DEFAULT, 120);
-  const read = await readAirtableMetricRecords(env, tableId, Object.values(AI_MESSAGE_FIELDS));
+  const qa = historyArchiveRequested(env);
+  const eventField = "fldLKqJoqprDDM7t6";
+  const fieldIds = Object.values(AI_MESSAGE_FIELDS);
+  const linkField = "fldvFSHjZQ5tLBLd4";
+  if (qa) fieldIds.push(eventField,linkField);
+  const read = await readAirtableMetricRecords(env, tableId, fieldIds);
   if (!read.ok) return { available: false, state: "waiting", reason: read.reason };
 
   const cutoff = nowMs - AUDIENCE_WINDOW_MS;
   let events = 0;
   const contacts = new Set();
-  for (const record of read.records) {
+  const rows = read.records.slice();
+  if (qa) {
+    // Include archive-only contacts. Never infer the archive roster from hot rows.
+    const roster = env.KENJI_REPORT_ARCHIVE_USERS;
+    const waiting = reason => ({available:false,state:"waiting",reason});
+    if (!archiveQaContext(env) || !Array.isArray(roster) || !roster.length ||
+        roster.length > 32 || !roster.every(id=>typeof id==="string" && validLineUserId(id)) ||
+        new Set(roster.map(id=>id.toLowerCase())).size !== roster.length)
+      return waiting("archive_report_scope_invalid");
+    const ids = new Map(), keys = new Set();
+    const unique = [];
+    const accept = (row, owner, event) => {
+      if (row.id && ids.has(row.id) && ids.get(row.id)!==owner) return false;
+      const key = owner && event ? JSON.stringify([owner,event]) : null;
+      const duplicate = (row.id && ids.has(row.id)) || (key && keys.has(key));
+      if (row.id) ids.set(row.id,owner);
+      if (key) keys.add(key);
+      if (!duplicate) unique.push(row);
+      return true;
+    };
+    const archived = [], byEvent = new Map(), byRecord = new Map();
+    for (const owner of roster) {
+      const history = await readKenjiHistoryArchive(env,owner);
+      if (history.status!=="ready") return waiting("archive_report_incomplete");
+      for (const row of history.ai) {
+        const event = row.fields.event_id;
+        const item = {row,owner,event};
+        archived.push(item);
+        byEvent.set(event,byEvent.has(event) ? null : item);
+        byRecord.set(row.id,byRecord.has(row.id) ? null : item);
+      }
+    }
+    for (const row of rows) {
+      const fields = row.fields || {}, event = fields[eventField];
+      let owner = clean(fields[AI_MESSAGE_FIELDS.lineUserId],80);
+      let current = row;
+      if (!owner && (byRecord.has(row.id) || byEvent.has(event))) {
+        const exact = byRecord.has(row.id);
+        const match = exact ? byRecord.get(row.id) : byEvent.get(event);
+        // A remapped record needs a unique event, original link and timestamp.
+        if (!match || match.event !== event || !parsedTime(fields[AI_MESSAGE_FIELDS.createdAt]) ||
+            parsedTime(fields[AI_MESSAGE_FIELDS.createdAt]) !== parsedTime(match.row.fields.created_at) ||
+            (fields[linkField] && match.row.fields.linked_console_inbox_id !== fields[linkField]) ||
+            (!exact && (!fields[linkField] || !/^kai_line_[A-Za-z0-9._:-]{3,120}$/.test(event) ||
+              fields[linkField] !== "line_" + event.slice(9))))
+          return waiting("archive_identity_conflict");
+        owner = match.owner;
+        current = {...row,fields:{...fields,[AI_MESSAGE_FIELDS.lineUserId]:owner}};
+      }
+      if (!accept(current,owner,event)) return waiting("archive_identity_conflict");
+    }
+    for (const {row,owner,event} of archived) {
+      const fields = {[AI_MESSAGE_FIELDS.createdAt]:row.fields.created_at,
+        [AI_MESSAGE_FIELDS.lineUserId]:owner};
+      if (!accept({id:row.id,createdTime:row.createdTime,fields},owner,event))
+        return waiting("archive_identity_conflict");
+    }
+    rows.length = 0;
+    rows.push(...unique);
+  }
+  for (const record of rows) {
     const fields = record?.fields || {};
     const eventTime = parsedTime(fields[AI_MESSAGE_FIELDS.createdAt] || record?.createdTime);
     if (!eventTime || eventTime < cutoff || eventTime > nowMs + 5 * 60 * 1000) continue;
@@ -259,7 +339,7 @@ async function readCustomerActivity30d(env = {}, nowMs = Date.now()) {
     events_30d: events,
     unique_contacts_30d: contacts.size,
     window_days: AUDIENCE_WINDOW_DAYS,
-    source: "airtable_ai_message_events",
+    source: qa ? "airtable_r2_ai_message_events" : "airtable_ai_message_events",
   };
 }
 
