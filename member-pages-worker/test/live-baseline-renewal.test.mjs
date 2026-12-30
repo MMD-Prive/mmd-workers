@@ -5,7 +5,8 @@ import { registerHooks } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withSpend } from "./fixtures/renewal-spend.mjs";
-import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion } from "../../shared/membership-promotion-policy.mjs";
+import { addBangkokCalendarYears, applyMembershipPromotion } from "../../shared/membership-promotion-policy.mjs";
+import { careBackPromotion } from "../../shared/care-back-premium-90.mjs";
 
 registerHooks({ resolve: (specifier, context, next) => specifier === "cloudflare:workers"
   ? { url: "data:text/javascript,export class WorkerEntrypoint{};export class DurableObject{};export const env={};", shortCircuit: true }
@@ -29,12 +30,15 @@ const hmac = async value => {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))).toString("hex");
 };
-async function card({ mode, spend = {}, tier = "Standard", days = 20 } = {}) {
+const TERM = { start_at: "2025-01-10T00:00:00Z" }; // an old term, so 1+1 is still open
+async function card({ mode, spend = {}, tier = "Standard", days = 20, terms = [TERM] } = {}) {
   const expiry = new Date(clock + days * 86400000).toISOString();
   const kv = new Map([["liff:session:" + await hmac("session:cookie"), JSON.stringify({ line_user_id: UID, expires_at: clock + 600000,
     member_exists: true, member_id: "mem_1", member_profile: { tier, membership_status: "active", membership_expires_at: expiry } })]]);
   const calls = [], saved = [];
-  const env = withSpend({ LIFF_RENEWAL_CARD_ENABLED: "true", LIFF_SESSION_SECRET: secret, LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT: mode,
+  const env = withSpend({ AIRTABLE_API_KEY: "test", AIRTABLE_BASE_ID: "appTest", AIRTABLE_HTTP: { async fetch(r) { assert.equal(r.method, "GET");
+    return Response.json({ records: r.url.includes("tblgWc5VRon5o8Mhk") ? [{ id: "recM", fields: { member_id: "mem_1" } }] : terms.map(fields => ({ id: "recT", fields })) }); } },
+    LIFF_RENEWAL_CARD_ENABLED: "true", LIFF_SESSION_SECRET: secret, LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT: mode,
     LIFF_IDENTITY_KV: { async get(k, t) { const v = kv.get(k); return v == null ? null : t === "json" || t?.type === "json" ? JSON.parse(v) : v; },
       async put(k, v) { kv.set(k, v); }, async delete(k) { kv.delete(k); } },
     LIFF_GATEWAY_STORE: { async upsertSession() {}, async recordDecision() {}, async loadScreen() {}, async resolvePackage() {}, async hasHallAudienceInventory() {},
@@ -60,8 +64,8 @@ for (const now of ["2026-11-02T12:00:00+07:00", "2026-11-04T15:59:59+07:00", "20
     test(`${now} ${tier} ${days} days: the card shows the expiry approval grants`, at(now, async () => {
       const { offer, expiry } = await card({ tier, days });
       const start = days > 0 ? expiry : new Date().toISOString();
-      const promotion = currentPrivateMembershipPromotion({ package_code: tier.toLowerCase(), paid_at: new Date().toISOString(),
-        action: "renewal", existing_member: true, prior_expire_at: expiry });
+      const { promotion } = careBackPromotion({ package_code: tier.toLowerCase(), paid_at: new Date().toISOString(),
+        action: "renewal", existing_member: true, prior_expire_at: expiry }, { rows: [{ fields: TERM }] });
       const base = addBangkokCalendarYears(new Date(start), 1);
       const granted = promotion ? applyMembershipPromotion(base, promotion, { start_at: start }) : base;
       assert.equal(offer.status, "ready");
@@ -71,10 +75,12 @@ for (const now of ["2026-11-02T12:00:00+07:00", "2026-11-04T15:59:59+07:00", "20
     }));
   }
 }
-test("today: Standard +180 days, Premium +1 year, no ended campaign date", async () => {
+test("today: Standard +180 days, Premium +1 year and 90 days, no ended campaign date", async () => {
   const standard = (await card()).offer, premium = (await card({ tier: "Premium" })).offer;
   assert.equal(standard.promotion_label, "โปรต่ออายุ: เพิ่ม 180 วัน");
-  assert.equal(premium.promotion_label, "โปรต่ออายุ: เพิ่ม 1 ปี");
+  assert.equal(premium.promotion_label, "โปรต่ออายุ: เพิ่ม 1 ปี + 90 วัน");
+  const again = (await card({ tier: "Premium", terms: [{ ...TERM, membership_term: "1_year_plus_1_year", notes: "promotion=care_back_premium_90_2026" }] })).offer;
+  assert.deepEqual([again.promotion_label, again.bonus_years, again.bonus_days], ["", 0, 0]);
   assert.equal(standard.promotion_ends_before, null);
   assert.equal(premium.promotion_ends_before, null);
 });

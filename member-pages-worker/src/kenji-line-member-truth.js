@@ -4,7 +4,6 @@ import { readMyMmdVerifiedPointsContext } from "./my-mmd-lifetime-points.js";
 import { projectKenjiRenewalPromotion, readKenjiCareBackCoupon } from "./kenji-member-benefits.js";
 import { readKenjiPrivateSignupCatalog } from "./kenji-private-interest.js";
 import { readCurrentPromotions } from "./membership-promotions-client.js";
-import { offeredPromotion } from "./care-back-one-plus-one-offer.js";
 import { resolveCanonicalRenewalOffer, renewalPriceForSpend } from "./renewal-offer.js";
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
 import { readVerifiedLineServiceDates, resolveCanonicalClientForLine } from "./member-app-client-history.js";
@@ -464,8 +463,6 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     if (["vip", "svip", "black_card"].includes(m.level)) projection.renewal = { status: "review_required", reason: "protected_tier_owner_review" };
     if (projection.promotion.checkout_status === "review_required") projection.renewal = { status: "review_required", reason: "payment_term_policy_alignment_required" };
   }
-  if (projection.renewal?.promotion) projection.renewal = { ...projection.renewal,
-    promotion: await offeredPromotion(env, { line_user_id: lineUserId, member_id: resolved.memberId }, projection.renewal.promotion) };
   return json(projection);
 }
 

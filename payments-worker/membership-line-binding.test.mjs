@@ -91,8 +91,8 @@ const ent = (fields = {}) => ({ id: "recEnt0000000001", fields: { entitlement_id
   capability: "private_standard", entitlement_level: "standard_basic", member_status: "active", member_lifecycle_status: "active", access_status: "active",
   start_at: "2026-01-10T00:00:00.000Z", expire_at: "2027-01-10T00:00:00.000Z", payment_ref: "old", ...fields } });
 
-// Standard includes the existing December CARE BACK bonus of 180 days.
-for (const [pkg, amount, expiry] of [["standard", 1199, "2028-06-19"], ["premium", 2999, "2028-12-22"]]) {
+// Paid 22 December: Standard has its 180 days and Premium its 90 days.
+for (const [pkg, amount, expiry] of [["standard", 1199, "2028-06-19"], ["premium", 2999, "2029-03-22"]]) {
   test(`${pkg} signup: one approval creates the member, records the money and grants the term`, async () => {
     const w = world({ pkg, amount });
     const { status, body } = await w.approve();

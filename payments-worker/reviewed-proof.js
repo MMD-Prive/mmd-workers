@@ -1,8 +1,9 @@
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
-import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
-import { guardOnePlusOne, withheldRule } from "../shared/care-back-one-plus-one.mjs";
+import { addBangkokCalendarYears, applyMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
+import { withheldRule } from "../shared/care-back-one-plus-one.mjs";
+import { careBackPromotion } from "../shared/care-back-premium-90.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
@@ -353,8 +354,8 @@ async function materializeRecoveredMembership(env, input) {
     membership_expiry_rule: `${renewalYears}_year_from_${timing.active ? "current_expiry" : "verified_payment"}`,
   } : null;
   if (!membershipTerm) throw httpError(409, "recovery_membership_term_invalid");
-  const { promotion, withheld } = guardOnePlusOne(currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() }),
-    { paid_at: paidAt.toISOString(), rows: own, date_joined: input.date_joined });
+  const { promotion, withheld } = careBackPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() },
+    { rows: own, date_joined: input.date_joined });
   const promotedExpireAt = applyMembershipPromotion(membershipTerm.expire_at, promotion, {start_at:startAt.toISOString()});
   const expireAt = promotedExpireAt || membershipTerm.expire_at;
   const membershipExpiryRule = promotion?.total_years === 2

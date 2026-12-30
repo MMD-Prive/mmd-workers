@@ -398,7 +398,7 @@ test("November LINE recovery replay preserves the existing six-month outcome", a
 
 test("December LINE recovery withholds a second 1+1, and the later term check does not add the year back", async () => {
   const { reconcilePremiumReviewedMembershipTerm } = await import("./premium-membership-term.js");
-  for (const [had, expected] of [[false, "2028-12-20"], [true, "2027-12-20"]]) {
+  for (const [had, expected] of [[false, "2029-03-20"], [true, "2028-03-19"]]) {
     const h = harness();
     h.tables.tblfJfM4Sqag9zrLi[0].fields.paid_at = "2026-12-10T05:00:00.000Z";
     Object.assign(h.tables.tblNImdF9PKAxhXGi[0].fields, { start_at: "2025-12-20T00:00:00Z", expire_at: "2026-12-20T00:00:00Z",

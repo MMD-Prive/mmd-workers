@@ -43,18 +43,18 @@ test("new Standard signup stays one year plus 180 days", async () => {
 
 test("the offer follows Bangkok payment time at both ends", async () => {
   const term = async paidAt => { const p = await plan("premium", 2999, paidAt); return [p.status, p.membership_term]; };
-  assert.deepEqual(await term("2026-12-22T16:59:59.999Z"), ["ready", "2_years"]);
+  assert.deepEqual(await term("2026-12-22T16:59:59.999Z"), ["ready", "2_years_plus_90_days"]);
   assert.deepEqual(await term("2026-12-22T17:00:00.000Z"), ["ready", "2_years_plus_180_days"]);
   assert.deepEqual(await term("2026-12-31T16:59:59.999Z"), ["ready", "2_years_plus_180_days"]);
   assert.deepEqual(await term("2026-12-31T17:00:00.000Z"), ["ready", "2_years"]);
 });
 
-test("existing Premium renewal keeps 1+1 and does not receive the signup offer", async () => {
+test("existing Premium renewal gets 1+1 and 90 days and does not receive the signup offer", async () => {
   const p = await plan("premium", 2500, "2026-12-24T05:00:00.000Z", [held("premium", "2027-02-01T00:00:00.000Z")]);
   assert.equal(p.status, "ready");
   assert.equal(p.action, "renewal");
   assert.equal(p.membership_term, "1_year_plus_1_year");
-  assert.equal(p.proposed_expire_at, "2029-02-01T00:00:00.000Z");
+  assert.equal(p.proposed_expire_at, "2029-05-02T00:00:00.000Z");
 });
 
 test("known existing members never get the new-signup promotion code", () => {

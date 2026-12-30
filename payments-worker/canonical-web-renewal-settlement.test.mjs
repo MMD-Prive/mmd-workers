@@ -349,22 +349,23 @@ test("November pending proof never grants the advertised six-month benefit", asy
 
 
 
-test("December Premium web renewal gives 1+1 once, then one year", async () => {
+test("December Premium web renewal gives 1+1 and the 90 days once each", async () => {
   for (const [had, expected, rule] of [
-    [false, "2028-12-31", /plus_reconfirmed_care_back_private_premium_2026$/],
-    [true, "2027-12-31", /^1_year_from_current_expiry_without_1plus1_already_received$/],
+    [{}, "2029-03-31", /plus_reconfirmed_care_back_private_premium_2026_plus_care_back_premium_90_2026$/],
+    [{ membership_term: "1_year_plus_1_year" }, "2028-03-30", /^1_year_from_current_expiry_plus_care_back_premium_90_2026$/],
+    [{ membership_term: "1_year_plus_1_year", notes: "promotion=care_back_premium_90_2026" }, "2027-12-31", /^1_year_from_current_expiry_without_1plus1_already_received$/],
   ]) {
     const h = harness();
     Object.assign(h.tables.payments[0].fields, { amount_thb: 2500, package_code: "premium", paid_at: "2026-12-24T05:00:00.000Z" });
     Object.assign(h.tables.renewals[0].fields, { requested_package: "premium", renewal_amount_thb: 2500 });
     Object.assign(h.tables.packages[0].fields, { code: "premium", duration_days: 730, renew_price: 2500 });
     Object.assign(h.tables.entitlements[0].fields, { capability: "private_premium", entitlement_level: "premium", package_code: "premium",
-      expire_at: "2026-12-31T00:00:00.000Z", ...(had ? { membership_term: "1_year_plus_1_year" } : {}) });
+      expire_at: "2026-12-31T00:00:00.000Z", ...had });
     const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
     assert.equal(body.entitlement_materialized, true, JSON.stringify(body));
     const saved = h.tables.entitlements.at(-1).fields;
     assert.equal(saved.expire_at.slice(0, 10), expected);
     assert.match(saved.membership_expiry_rule, rule);
-    assert.equal(/1\+1 withheld=already_received/.test(saved.notes), had);
+    assert.equal(/1\+1 withheld=already_received/.test(saved.notes), Boolean(had.membership_term));
   }
 });
