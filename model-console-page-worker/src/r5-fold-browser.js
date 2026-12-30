@@ -209,10 +209,67 @@ function rewritePresentationPaths(parsed, paths) {
   }
 }
 
-function mountPrivateArrival(win, job, lang) {
+function privateTravelControls(win, card, job, lang) {
+  const initial = job.normalized_state || job.state;
+  if (!["confirmed", "en_route", "nearby"].includes(initial)) return () => {};
+  const labels = lang === "zh"
+    ? ["刷新此工作", "等待客户确认工作", "等待您确认工作", "开始出发", "请在此更新行程", "请刷新此工作"]
+    : lang === "en"
+      ? ["Refresh this job", "Waiting for the customer to confirm the job", "Waiting for your confirmation", "Start travel", "Update your travel status here", "Refresh to check this job"]
+      : ["ตรวจสอบสถานะงานนี้อีกครั้ง", "รอลูกค้ายืนยันงาน", "รอคุณยืนยันงาน", "เริ่มเดินทาง", "อัปเดตการเดินทางได้ที่นี่", "กรุณาตรวจสอบสถานะงานนี้อีกครั้ง"];
+  const doc = win.document;
+  const link = card.querySelector("[data-r5-console-link]");
+  if (link) {
+    const url = new URL(win.location.pathname, win.location.origin);
+    url.searchParams.set("session_id", job.session_id);
+    url.searchParams.set("lang", lang);
+    link.href = url.href;
+    link.textContent = labels[0];
+  }
+  const hint = card.querySelector(".smcv3-helper");
+  if (hint) hint.textContent = labels[4];
+  if (initial !== "confirmed") return () => {};
+  const stage = card.querySelector(".smcv3-state");
+  const info = doc.createElement("p");
+  info.setAttribute("role","status");
+  info.dataset.travelGate = "";
+  stage.querySelector("[data-stage-title]").after(info);
+  let group = stage.querySelector("[data-primary-actions]");
+  if (!group) {
+    group = doc.createElement("div");
+    group.dataset.primaryActions = "";
+    info.after(group);
+  }
+  return next => {
+    if (group.dataset.saving || !group.isConnected) return;
+    const valid = next && (next.normalized_state || next.state) === "confirmed";
+    const pending = valid && next.pending_confirmation;
+    const ready = valid && !pending && next.allowed_actions.includes("start_travel");
+    const message = !valid ? labels[5] : pending === "customer_confirmation_pending" ? labels[1]
+      : pending === "model_confirmation_pending" ? labels[2] : "";
+    if (info.textContent !== message) info.textContent = message;
+    info.hidden = !message;
+    let start = group.querySelector("[data-action=start_travel]");
+    if (!ready) {
+      start?.remove();
+      group.previousElementSibling?.matches("[data-travel-send]") && group.previousElementSibling.remove();
+      return;
+    }
+    if (start?.onclick) return;
+    if (!start) {
+      start = doc.createElement("button");
+      start.type = "button";
+      start.dataset.action = "start_travel";
+      group.append(start);
+    }
+    mountPrivateArrival(win, next, lang, labels[3]);
+  };
+}
+
+function mountPrivateArrival(win, job, lang, startLabel) {
   if (!validSession(job) || job.model_work_lane !== "private_model") return;
   const state = job.normalized_state || job.state;
-  if (!["en_route", "nearby"].includes(state)) return;
+  if (!["en_route", "nearby"].includes(state) && !(startLabel && state === "confirmed")) return;
   const doc = win.document, id = job.session_id;
   const card = doc.querySelector('#sigil-model-console-v3[data-fold-side="sigil"]');
   const group = card?.querySelector("[data-primary-actions]");
@@ -223,12 +280,14 @@ function mountPrivateArrival(win, job, lang) {
     : lang === "zh"
       ? ["即将到达", "已到达约定地点", "点击后将通过 LINE 通知客户。", "保存中…", "已保存 · 已发送至 LINE", "已保存 · LINE 发送待确认", "查看状态"]
       : ["ใกล้ถึงแล้ว", "ถึงจุดนัดหมายแล้ว", "กดเพื่อแจ้งลูกค้าทาง LINE", "กำลังบันทึก…", "บันทึกแล้ว · ส่งเข้า LINE แล้ว", "บันทึกแล้ว · ยังไม่ยืนยันการส่ง LINE", "ตรวจสอบสถานะอีกครั้ง"];
-  const choices = [
+  const choices = state === "confirmed" ? (job.allowed_actions.includes("start_travel") && !job.pending_confirmation
+    ? [["start_travel", "en_route", startLabel]] : []) : [
     ["mark_nearby", "nearby", labels[0]],
     ["mark_arrived", "arrived", labels[1]]
   ].filter(([action]) => job.allowed_actions.includes(action) && (action !== "mark_nearby" || state === "en_route"));
   const buttons = [], note = doc.createElement("p");
   note.setAttribute("role", "status");
+  note.dataset.travelSend = "";
   note.textContent = labels[2];
   let locked = false;
   for (const [action, target, label] of choices) {
@@ -240,6 +299,7 @@ function mountPrivateArrival(win, job, lang) {
     button.onclick = async () => {
       if (locked || button.disabled || !matches()) return;
       locked = true;
+      group.dataset.saving = "true";
       for (const other of buttons) other.disabled = true;
       note.textContent = labels[3];
       try {
@@ -306,6 +366,8 @@ function mountPrivatePayment(win, job, lang) {
       : status === "pending" ? copy[1] : copy[4];
     if (value.textContent !== text) value.textContent = text;
   }
+  const updateTravel = privateTravelControls(win, card, job, lang);
+  updateTravel(job);
   show(job.customer_payment);
   const url = new URL("/v1/model/session/current", win.location.origin);
   url.searchParams.set("session_id", id);
@@ -345,12 +407,14 @@ function mountPrivatePayment(win, job, lang) {
       const next = data?.session;
       if (controller.signal.aborted || !response.ok || data?.ok !== true || !validSession(next) ||
           next.session_id !== id || next.model_work_lane !== "private_model") {
+        updateTravel(null);
         show(null);
       } else {
+        updateTravel(next);
         show(next.customer_payment);
       }
     } catch {
-      if (request === controller && !stopped) show(null);
+      if (request === controller && !stopped) { updateTravel(null); show(null); }
     } finally {
       win.clearTimeout(deadline);
       if (request === controller) {
