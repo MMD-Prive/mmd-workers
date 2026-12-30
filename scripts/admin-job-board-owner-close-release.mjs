@@ -126,30 +126,46 @@ export function validateCloseArtifactDelta(baseline, candidate) {
   return { baseline_sha256: digest(baseline), candidate_sha256: digest(candidate), runtime_paths: [...RUNTIME_PATHS],
     reverse_restores_live_baseline: true, all_other_artifact_bytes_unchanged: true };
 }
+async function verifyCloseRoute(worker) {
+  const origin = 'https://www.mmdbkk.com', id = 'JOB-CLOSE-FIXTURE', stamp = '2030-12-15T10:00:00.000Z';
+  const url = origin + '/v1/admin/jobs/broadcast/' + id + '/close', calls = [];
+  const env = { ADMIN_LOGIN_CREDENTIAL: 'fixture', ADMIN_SESSION_SECRET: 'fixture-secret',
+    PUBLIC_JOB_BOARD_WORKER: { async fetch(request) {
+      calls.push({ path: new URL(request.url).pathname, method: request.method, scope: request.headers.get('x-mmd-owner-scope'), body: await request.json() });
+      return Response.json({ ok: true, job: { id, status: 'closed', updated_at: '2030-12-15T10:01:00.000Z', public: { world: 'public' } } });
+    } },
+  };
+  const make = headers => new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ expected_updated_at: stamp }) });
+  assert.equal((await worker.fetch(make({}), env, {})).status, 401); assert.equal(calls.length, 0);
+  const token = await createCredentialBoundAdminSession(new Request(url), { id: 'fixture-owner', role: 'owner' }, env);
+  const cookie = 'mmd_admin_gate_v1=' + token;
+  assert.equal((await worker.fetch(make({ cookie, origin: 'https://untrusted.example' }), env, {})).status, 403);
+  assert.equal(calls.length, 0);
+  const response = await worker.fetch(make({ cookie, origin }), env, {});
+  assert.equal(response.status, 200); assert.equal((await response.json()).job.status, 'closed');
+  assert.equal(calls.length, 1); assert.equal(calls[0].path, '/__internal/job-board/jobs/' + id + '/close');
+  assert.equal(calls[0].method, 'POST'); assert.match(calls[0].scope, /^[a-f0-9]{64}$/);
+  assert.deepEqual(calls[0].body, { expected_updated_at: stamp });
+  return { origin, env, cookie };
+}
+
+// PRs must also exercise the current ingress with its own dependency tree.
+// Never mix today's imports into the historical two-module release overlay.
+async function verifyCurrentCloseRoute(repository) {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw Error('network forbidden in current close contract'); };
+  try {
+    const worker = (await import(pathToFileURL(join(repository, RUNTIME_PATHS[1])))).default;
+    await verifyCloseRoute(worker);
+  } finally { globalThis.fetch = original; }
+}
+
 export async function verifyOwnerCloseBundle(artifact) {
   const preserved = await verifyOwnerClientBundle(artifact);
   const original = globalThis.fetch; globalThis.fetch = async () => { throw Error('network forbidden in close contract'); };
   try {
     const worker = (await import(pathToFileURL(artifact))).default;
-    const origin = 'https://www.mmdbkk.com', id = 'JOB-CLOSE-FIXTURE', stamp = '2030-12-15T10:00:00.000Z';
-    const url = origin + '/v1/admin/jobs/broadcast/' + id + '/close', calls = [];
-    const env = { ADMIN_LOGIN_CREDENTIAL: 'fixture', ADMIN_SESSION_SECRET: 'fixture-secret',
-      PUBLIC_JOB_BOARD_WORKER: { async fetch(request) {
-        calls.push({ path: new URL(request.url).pathname, method: request.method, scope: request.headers.get('x-mmd-owner-scope'), body: await request.json() });
-        return Response.json({ ok: true, job: { id, status: 'closed', updated_at: '2030-12-15T10:01:00.000Z', public: { world: 'public' } } });
-      } },
-    };
-    const make = headers => new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ expected_updated_at: stamp }) });
-    assert.equal((await worker.fetch(make({}), env, {})).status, 401); assert.equal(calls.length, 0);
-    const token = await createCredentialBoundAdminSession(new Request(url), { id: 'fixture-owner', role: 'owner' }, env);
-    const cookie = 'mmd_admin_gate_v1=' + token;
-    assert.equal((await worker.fetch(make({ cookie, origin: 'https://untrusted.example' }), env, {})).status, 403);
-    assert.equal(calls.length, 0);
-    const response = await worker.fetch(make({ cookie, origin }), env, {});
-    assert.equal(response.status, 200); assert.equal((await response.json()).job.status, 'closed');
-    assert.equal(calls.length, 1); assert.equal(calls[0].path, '/__internal/job-board/jobs/' + id + '/close');
-    assert.equal(calls[0].method, 'POST'); assert.match(calls[0].scope, /^[a-f0-9]{64}$/);
-    assert.deepEqual(calls[0].body, { expected_updated_at: stamp });
+    const { origin, env, cookie } = await verifyCloseRoute(worker);
     // Exercise the retained PR #3620 control from the delivered HTML. A missing
     // choice must still block Price, and both existing money lanes must work.
     const pageUrl = origin + '/internal/admin/jobs/create-job';
@@ -193,13 +209,19 @@ async function main() {
   if (mode === '--test-bundle') {
     try {
       const baseline = reconstructBaseline({ directory: join(directory, 'baseline') });
-      const prepared = prepareOwnerCloseSource({ directory: join(directory, 'source'), sourceSha: sha });
+      // #3625 is the exact Owner Close artifact used as the Curated Media baseline.
+      // Keep manual release validation on the requested SHA, including its delta guards.
+      const pullRequest = process.env.GITHUB_EVENT_NAME === 'pull_request';
+      const sourceSha = pullRequest ? 'fa2beb2517fc417b12c8a1c0a07d2c9b57b32cbe' : sha;
+      if (pullRequest) await verifyCurrentCloseRoute(repo);
+      const prepared = prepareOwnerCloseSource({ directory: join(directory, 'source'), sourceSha });
       const built = buildOwnerCloseBundle({ prepared, directory: join(directory, 'build') });
       const delta = validateCloseArtifactDelta(baseline.code, built.code);
+      if (pullRequest) assert.equal(delta.candidate_sha256, '4de20622abab9ce0c94eee1c6026aea6721994dd8c5b40a79ee3c5a70c65dd37', 'reviewed Owner Close artifact changed');
       assert.throws(() => validateCloseArtifactDelta(baseline.code, Buffer.concat([built.code, Buffer.from('\n// unrelated')])), /unrelated compiled/);
       const missingLane = Buffer.from(built.code.toString().replace(PRESERVED_LANE.insertions[0].insert_text, ''));
       assert.throws(() => validateCloseArtifactDelta(baseline.code, missingLane), /unrelated compiled/);
-      console.log(JSON.stringify({ delta, proof: await verifyOwnerCloseBundle(built.artifact) }));
+      console.log(JSON.stringify({ sourceSha, currentIngressSha: pullRequest ? sha : undefined, delta, proof: await verifyOwnerCloseBundle(built.artifact) }));
     } finally { rmSync(directory, { recursive: true, force: true }); }
     return;
   }

@@ -1,0 +1,20 @@
+name: V Final Home offline checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/vfinal-fast-home/**'
+      - '.github/workflows/vfinal-fast-home.yml'
+permissions:
+  contents: read
+jobs:
+  home:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test scripts/vfinal-fast-home/home.test.cjs scripts/vfinal-fast-home/session.test.mjs
