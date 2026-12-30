@@ -465,6 +465,9 @@ export async function bootProductionFold(win = globalThis.window) {
   if (leaving) return;
   const parsed = new win.DOMParser().parseFromString(html, "text/html");
   rewritePresentationPaths(parsed, paths);
+  // Keep the archived R7 renderer and the session data unchanged.
+  const jobTitle = currentJob && parsed.querySelector(".smcv3-summary h1");
+  if (jobTitle?.textContent.trim().toLowerCase() === "pn") jobTitle.textContent = "PN";
   // Only a server-supplied Stage shell opts in. Reuse the approved account
   // links and leave the original four-item dock and job actions intact.
   const jobsLink = parsed.querySelector("[data-r5-jobs-link]");

@@ -194,7 +194,11 @@ test("session errors never trigger the no-job skin or original opening", async t
   for (const [currentStatus, currentError] of [[503, "model_lookup_unavailable"], [404, "unknown_job_error"], [202, "identity_review_required"]]) {
     await t.test(String(currentStatus), async t => {
       const { window } = await originalBrowser(t, { current: null, currentStatus, currentError });
-      await until(() => window.document.body.textContent.includes("ลอง") || window.document.body.textContent.includes("ตรวจสอบ"));
+      // Unknown 404s show the API boundary's unavailable message, never an empty job.
+      const errorText = currentStatus === 404
+        ? /ยังไม่ได้เชื่อมต่อกับระบบ MMD กรุณาเปิดหน้านี้จากแอป LINE ของ MMD/
+        : /ลอง|ตรวจสอบ/;
+      await until(() => errorText.test(window.document.body.textContent));
       assert.equal(window.document.documentElement.dataset.world, "neutral");
       assert.equal(window.document.querySelector("dialog[open],.blend-news"), null);
       assert.equal(window.document.body.textContent.includes("ตอนนี้ยังไม่มีงานที่กำลังทำ"), false);
