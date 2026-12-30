@@ -63,7 +63,7 @@ const entry=statusOnly?statusUrl(main.dataset.world):location.origin+'/member/li
 const recoveryKey=(statusOnly?'kenji-status-':'kenji-line-')+main.dataset.world,selection=recoveryKey+'-tier';
 let token,busy=false,recovering=false,leaving=false;
 const active=pub?['mmd_member']:['standard','premium'];
-const amounts={mmd_member:690,standard:1199,premium:2999},names={mmd_member:'MMD Member',standard:'Standard',premium:'Premium'};
+const amounts={mmd_member:690,elite:4990,standard:1199,premium:2999},names={mmd_member:'MMD Member',elite:'Elite',standard:'Standard',premium:'Premium'};
 let code=active[0],plan,originalPlan;
 function item(parent,tag,text='',cls=''){const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
 function action(text,fn,cls='cta'){const b=item(plans,'button',text,cls);b.onclick=()=>{if(!busy)fn()};return b}
@@ -127,12 +127,16 @@ function validate(p){if(!p||p.package_code!==code||p.amount_thb!==amounts[code]|
 function membership(rows){
  const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
  const items=[];
- for(const tier of active){
+ // Status can show an existing Elite receipt. Checkout stays unchanged.
+ for(const tier of pub?['mmd_member','elite']:active){
   const record=rows.find(p=>p.package_code===tier);
   const p=record?.sample??record;
   const g=p?.grant;
   if(!g?.count)continue;
   const capability=pub?'public_member':'private_'+tier;
+  if(tier==='elite'&&(p.total_years!==2||p.bonus_days!==0||p.review_required!==false||
+     p.proof_pending!==true||!/^QA-[a-f0-9-]{36}$/.test(p.ref)||record.sample||
+     rows.filter(r=>r.package_code===tier).length!==1))throw Error('QA_QUOTE');
   if(g.count!==1||g.capability!==capability||p.package_code!==tier||p.amount_thb!==amounts[tier]||
      !p.proof_pending||!p.ref||!(Date.parse(g.start)<=Date.now()&&Date.now()<Date.parse(g.end)))throw Error('QA_QUOTE');
   items.push({tier,p,g});

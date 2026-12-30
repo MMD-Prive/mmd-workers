@@ -43,13 +43,16 @@ export async function verifiedGrants(request,env,{verifiedHomeAccount,checkout},
     const q=await response.json();
     if(!q.ok||!q.simulation||q.production_write!==false||!Array.isArray(q.plans))return fail(503);
     const rows=[];
-    for(const tier of world==='public'?['mmd_member']:['standard','premium']){
+    for(const tier of world==='public'?['mmd_member','elite']:['standard','premium']){
       const original=q.plans.find(p=>p.package_code===tier);
       const plan=original?.sample??original;
       const g=plan?.grant;
       if(!g?.count)continue;
       const [capability,label,price]={mmd_member:['public_member','MMD Member',690],
+        elite:['public_member','Elite',4990],
         standard:['private_standard','Standard',1199],premium:['private_premium','Premium',2999]}[tier];
+      if(tier==='elite'&&(plan.total_years!==2||plan.bonus_days!==0||plan.review_required!==false||
+         plan.proof_pending!==true||original.sample||q.plans.filter(p=>p.package_code===tier).length!==1))return fail(503);
       if(plan.package_code!==tier||plan.amount_thb!==price||!plan.proof_pending||plan.review_required||
          !/^QA-[a-f0-9-]{36}$/.test(plan.ref)||g.count!==1||g.capability!==capability||
          !(Date.parse(g.start)<=Date.now()&&Date.now()<Date.parse(g.end)))return fail(503);
@@ -123,7 +126,7 @@ async function readHome(rt,m){
 
 export function confirmedStatusText(data,world,summary=''){
   if(!data?.ok||data.world!==world||!Array.isArray(data.rows))throw Error('QA status unavailable');
-  const allowed=world==='public'?['MMD Member']:['Standard','Premium'];
+  const allowed=world==='public'?['MMD Member','Elite']:['Standard','Premium'];
   const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
   const lines=data.rows.map(r=>{
     if(!allowed.includes(r.label)||!/^[a-f0-9]{5}$/.test(r.ref))throw Error('QA status mismatch');
