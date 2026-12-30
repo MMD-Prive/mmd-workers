@@ -1,0 +1,118 @@
+// Isolated Kenji Signup22 QA: exercise the exact #3943 production functions
+// against the existing materialization contract's in-memory fixtures.
+// Never pass the live Worker env, storage, or a user's payment to this module.
+import { reconcileReviewedMembershipEntitlement } from '../../../payments-worker/reviewed-membership-write-through.js';
+import { syncLiffSignupMaterialization } from '../../../payments-worker/liff-proof-projection.mjs';
+import { resolveMemberEntitlements } from '../../../auth-worker/src/member-entitlement-resolver.js';
+
+export const CANDIDATE_SHA = '5a74921258869efa2d5f96b54f476e0fd7bbc3e3';
+const PACKAGES = Object.freeze({
+  mmd_member: { amount:690, years:1, bonus:0, capability:'public_member', level:'public', label:'MMD Member' },
+  elite: { amount:4990, years:2, bonus:0, capability:'public_member', level:'public', label:'Elite Membership' },
+  standard: { amount:1199, years:1, bonus:180, capability:'private_standard', level:'standard_basic', label:'Standard' },
+  premium: { amount:2999, years:2, bonus:180, capability:'private_premium', level:'premium', label:'Premium' },
+});
+const PAID = '2026-12-25T20:43:57.365Z';
+const APPROVED = '2026-12-25T20:44:00.000Z';
+const BASE = 'kenji_signup22_fixture_3943';
+const TOKEN = 'fixture-only-not-a-credential';
+const check = (condition, label) => { if (!condition) throw Error(label); };
+const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+const copy = value => structuredClone(value);
+
+function fixture(pkg) {
+  const terms=PACKAGES[pkg], pub=terms.level==='public';
+  const ref='qa_signup22_'+pkg, line='U'+({'mmd_member':'a',elite:'b',standard:'c',premium:'d'}[pkg]).repeat(32);
+  const session=pub?'publicmem_'+pkg+'_'+'b'.repeat(24):'liff1';
+  const end=new Date(PAID); end.setUTCFullYear(end.getUTCFullYear()+terms.years); end.setUTCDate(end.getUTCDate()+terms.bonus);
+  const expiry=end.toISOString(), term=terms.years+(terms.years===1?'_year':'_years')+(terms.bonus?'_plus_'+terms.bonus+'_days':'');
+  const payment={id:'recPayment',fields:{'Payment Reference':ref,'Payment Status':'Paid','Verification Status':'verified','Payment Intent Status':'Confirmed','Package Code':pkg,Amount:terms.amount,payment_stage:'membership',session_id:session,Member:['recMember']}};
+  const renewal={id:'recRenewal',fields:{renewal_session_id:'liff1',payment_intent_session_id:session,liff_intent:'signup',requested_package:pub?'standard':pkg,renewal_amount_thb:terms.amount,line_user_id:line,renewal_flow_status:'renewal_pending_payment',verified_at:PAID,'Payment Proof':['recProof','recPendingOther']}};
+  const proof={id:'recProof',fields:{payment_ref:ref,status:'verified',amount_thb:terms.amount,verified_at:PAID,payment:['recPayment'],'MMD — LIFF Renewal Sessions':['recRenewal']}};
+  const entitlement={id:'recEntitlement',createdTime:APPROVED,fields:{
+    payment_ref:ref,source_ref:'payment:'+ref,entitlement_id:'pay_'+ref+'_'+pkg,member:['recMember'],member_id:'qa_member',line_user_id:line,
+    capability:terms.capability,entitlement_level:terms.level,...(pub?{}:{package_code:pkg}),target_package_label:terms.label,
+    start_at:PAID,expire_at:expiry,membership_term:term,member_status:'active',member_lifecycle_status:'active',access_status:'active'
+  }};
+  const member={id:'recMember',fields:{member_id:'qa_member',line_id:line,'Contact Email':'signup22@example.invalid','Membership Status':'Active','MMD — Member Entitlements':['recEntitlement']}};
+  const db={payments:[payment],renewals:[renewal],proofs:[proof],entitlements:[entitlement],members:[member]};
+  const writes=[], calls=[];
+  // An allowlisted, closure-local transport. Unknown paths, forms or writes fail
+  // closed. No call can reach fetch(), a real Airtable base, R2, LINE or a bank.
+  const allowed={
+    payments:[`{Payment Reference}='${ref}'`],
+    renewals:[`OR({renewal_session_id}='${session}',{payment_intent_session_id}='${session}')`],
+    entitlements:[`{payment_ref}='${ref}'`, "{member_id}='qa_member'"],
+    members:[`{line_id}='${line}'`, "{member_id}='qa_member'", "LOWER({Contact Email})='signup22@example.invalid'"],
+    proofs:[],
+  };
+  const desired={renewal_flow_status:'materialized','Member Entitlement':['recEntitlement'],materialized_at:APPROVED};
+  const http=Object.freeze({async fetch(req) {
+    const url=new URL(req.url), [,v,base,table,id,...rest]=url.pathname.split('/');
+    check(url.origin==='https://api.airtable.com'&&v==='v0'&&base===BASE&&Object.hasOwn(db,table)&&rest.length===0,'fixture_transport_rejected');
+    check(req.headers.get('authorization')==='Bearer '+TOKEN,'fixture_credential_rejected');
+    calls.push({method:req.method,table});
+    if(req.method==='GET'){
+      if(id){check((table==='proofs'&&id==='recProof')||(table==='renewals'&&id==='recRenewal'),'fixture_record_rejected');return Response.json(db[table][0]);}
+      check(allowed[table].includes(url.searchParams.get('filterByFormula')),'fixture_formula_rejected');
+      return Response.json({records:db[table]});
+    }
+    check(req.method==='PATCH'&&table==='renewals'&&id==='recRenewal','fixture_write_rejected');
+    const payload=await req.json();
+    check(Object.keys(payload).length===1&&same(payload.fields,desired),'fixture_patch_rejected');
+    writes.push(copy(payload.fields)); Object.assign(renewal.fields,payload.fields);
+    return Response.json(renewal);
+  }});
+  const env=Object.freeze({AIRTABLE_BASE_ID:BASE,AIRTABLE_API_KEY:TOKEN,AIRTABLE_TABLE_PAYMENTS:'payments',AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS:'renewals',AIRTABLE_TABLE_PAYMENT_PROOFS:'proofs',AIRTABLE_TABLE_MEMBER_ENTITLEMENTS:'entitlements',AIRTABLE_TABLE_MEMBERS:'members',AIRTABLE_HTTP:http});
+  const input={payment_ref:ref,proof_record_id:'recProof',entitlement_record_id:'recEntitlement',renewal_record_id:'recRenewal'};
+  const request=()=>new Request('https://payments.fixture.invalid/v1/internal/payments/reviewed-proof',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({payment_stage:'membership',payment_ref:ref,amount_thb:terms.amount,package_code:pkg,member_email:'signup22@example.invalid'})});
+  const response=()=>Response.json({ok:true,authority:'payments-worker',payment_review_console:true,paid_at:PAID,evidence_record_id:'recProof',proof_verification:{verified:true},liff_proof_sync:{status:'linked',renewal_record_id:'recRenewal'},line_member_binding:{member_record_id:'recMember',member_id:'qa_member',line_user_id:line}});
+  return {env,input,request,response,db,writes,calls,payment,renewal,proof,entitlement,member,terms,expiry,term,desired};
+}
+async function reconcile(h){
+  return (await reconcileReviewedMembershipEntitlement(h.request(),h.response(),h.env)).json();
+}
+function immutable(h){return copy([h.payment,h.proof,h.entitlement,h.member]);}
+
+async function runPackage(pkg){
+  const h=fixture(pkg), before=immutable(h), initial=copy(h.renewal);
+  const dry=await syncLiffSignupMaterialization(h.env,h.input);
+  check(dry.status==='ready'&&dry.dry_run===true&&same(dry.fields,h.desired)&&h.writes.length===0&&same(h.renewal,initial),'dry_run');
+  const first=await reconcile(h);
+  const receipt=first.membership_write_through, projection=first.liff_signup_materialization;
+  check(receipt?.status==='materialized'&&receipt.action==='existing_paid'&&receipt.duplicate===true&&receipt.package_code===pkg&&receipt.capability===h.terms.capability,'reviewed_receipt');
+  check(receipt.expire_at===h.expiry&&receipt.membership_term===h.term&&first.membership_expire_at===h.expiry,'original_term');
+  check(projection?.status==='materialized'&&projection.duplicate===false&&h.writes.length===1&&same(h.writes[0],h.desired),'first_materialization');
+  check(h.renewal.fields.renewal_flow_status==='materialized'&&h.renewal.fields.materialized_at===APPROVED&&h.renewal.fields.verified_at===PAID,'session_state');
+  check(same(immutable(h),before)&&same(h.renewal.fields['Payment Proof'],initial.fields['Payment Proof']),'immutable_evidence');
+  const replay=await reconcile(h);
+  check(replay.liff_signup_materialization?.status==='materialized'&&replay.liff_signup_materialization.duplicate===true&&replay.membership_write_through?.duplicate===true&&h.writes.length===1&&same(immutable(h),before),'idempotence');
+  const status=resolveMemberEntitlements(h.db.entitlements,{now:PAID});
+  check(status.schema_version==='my_mmd_entitlement_resolver_v1'&&status.capability_state.active.includes(h.terms.capability)&&!status.member_blocked,'canonical_status');
+  const negative=[];
+  for(const [label,mutate] of [
+    ['unverified_proof',f=>f.proof.fields.status='pending'],
+    ['amount_mismatch',f=>f.renewal.fields.renewal_amount_thb=1],
+    ['wrong_line',f=>f.entitlement.fields.line_user_id='U'+'f'.repeat(32)],
+    ['blocked_session',f=>f.renewal.fields.renewal_flow_status='cancelled'],
+  ]){
+    const f=fixture(pkg);mutate(f);const snapshot=copy(f.db);
+    const result=await syncLiffSignupMaterialization(f.env,{...f.input,dry_run:false});
+    check(result.status==='review_required'&&f.writes.length===0&&same(f.db,snapshot),'guard_'+label);
+    negative.push(label);
+  }
+  return {package_code:pkg,amount_thb:h.terms.amount,years:h.terms.years,bonus_days:h.terms.bonus,
+    passed:true,proof:'verified_fixture',receipt:'existing_paid',liff_status:'materialized',canonical_capability:h.terms.capability,
+    original_expiry_preserved:true,original_time_preserved:true,dry_run_no_write:true,simulated_session_patches:h.writes.length,
+    replay_no_write:true,immutable_payment_proof_member_entitlement:true,guards:negative};
+}
+export async function runSignup22PostPaymentCheck(){
+  const results=[];
+  for(const pkg of Object.keys(PACKAGES)){
+    try{results.push(await runPackage(pkg));}
+    catch(err){results.push({package_code:pkg,passed:false,reason:String(err?.message||'fixture_check_failed').slice(0,100)});}
+  }
+  return {ok:results.every(r=>r.passed),candidate_sha:CANDIDATE_SHA,environment:'isolated-qa',simulation:true,
+    evidence_basis:'existing #3943 materialization fixtures; no real payment',production_write:false,real_payment:false,
+    persistent_write:false,approved_packages:results.filter(r=>r.passed).length,total_packages:results.length,results};
+}
