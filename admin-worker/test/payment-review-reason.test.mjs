@@ -17,7 +17,7 @@ const blank={
   "zero-width joiners and direction marks":"\u200d\u200e\u200f\u2060\ufeff\u200d",
   "invisible padding around short text":"\u200b\u200bab\u0001\u0001",
 };
-for(const decision of ["reject","approve"]){
+for(const decision of ["approve","issue","reject"]){
   for(const [name,reason] of Object.entries(blank)){
     test(`${decision}: ${name} is not a reason`,async()=>{
       const f=fixture();const r=await review(f,reason,decision);
@@ -26,9 +26,11 @@ for(const decision of ["reject","approve"]){
     });
   }
 }
-test("a real reason is still accepted, including short Thai text and inner spaces",async()=>{
-  for(const reason of ["สลิปไม่ตรงยอด","ab cd","ยอดไม่ตรง\u200b"]){
-    const f=fixture();const r=await review(f,reason);
-    assert.notEqual(r.body.error,"admin_reason_required",reason);
-  }
-});
+for(const decision of ["approve","issue","reject"]){
+  test(`${decision}: real Thai and short reasons still pass the reason check`,async()=>{
+    for(const reason of ["สลิปไม่ตรงยอด","ยอดเงินเข้าแล้ว","ab cd","ยอดไม่ตรง\u200b"]){
+      const f=fixture();const r=await review(f,reason,decision);
+      assert.notEqual(r.body.error,"admin_reason_required",`${decision} ${JSON.stringify(reason)}`);
+    }
+  });
+}
