@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const RUNTIME = readFileSync(new URL("./job-model-v15-i18n.js", import.meta.url), "utf8");
+const BUNDLED_RUNTIME = readFileSync(new URL("./job-model-runtime-v1.js", import.meta.url), "utf8").split("/* script: mmd-model-confirm-runtime-v15-1 */")[1].split("/* script: mmd-model-confirm-current-photo-v1 */")[0];
 const GATE = readFileSync(new URL("./model-direct-first-job-gate-v1.js", import.meta.url), "utf8");
 
 function b64url(value) {
@@ -90,7 +91,7 @@ function jsonResponse(status, body) {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body), json: async () => body };
 }
 
-function harness({ routes = {}, token = TOKEN, ua = "Mozilla/5.0 Line/14.0.0", withRoot = true, readyState = "complete", sessionStore = new Map(), withGate = false, host = "mmdbkk.com" }) {
+function harness({ runtime = RUNTIME, routes = {}, token = TOKEN, ua = "Mozilla/5.0 Line/14.0.0", withRoot = true, readyState = "complete", sessionStore = new Map(), withGate = false, host = "mmdbkk.com" }) {
   const calls = [];
   const { root, el } = buildRoot();
   const body = new FakeEl("body");
@@ -141,7 +142,7 @@ function harness({ routes = {}, token = TOKEN, ua = "Mozilla/5.0 Line/14.0.0", w
   context.Request = class { constructor(u) { this.url = u; } };
   vm.createContext(context);
   if (withGate) vm.runInContext(GATE, context);
-  vm.runInContext(RUNTIME, context);
+  vm.runInContext(runtime, context);
   const fireReady = async () => { for (const fn of docListeners.DOMContentLoaded || []) fn(); await settle(); };
   return { root, el, body, calls, replaced, warnings, fireReady, sessionStore };
 }
@@ -553,8 +554,9 @@ test("backend outcome allowlist never promotes an error response to success", as
   }
 });
 
- test("authenticated LINE return allows exactly one acceptance action, with current map and revision", async () => {
-  const h = harness({ withGate: true, routes: {
+for (const [name, runtime] of [["source", RUNTIME], ["Webflow bundle", BUNDLED_RUNTIME]]) {
+ test(`${name}: authenticated LINE return allows exactly one acceptance action, with current map and revision`, async () => {
+  const h = harness({ runtime, withGate: true, routes: {
     "/v1/model/direct-job-gate/status": { status: 200, body: { ok: true, applies: true, required: false } },
     "/v1/confirm/details": { ...DETAILS_OK, body: { ...DETAILS_OK.body, location_name: "Updated hotel", google_map_url: "https://maps.app.goo.gl/test-location" } },
     "/v1/confirm/ack": { status: 200, body: { ok: true } },
@@ -568,3 +570,4 @@ test("backend outcome allowlist never promotes an error response to success", as
   assert.equal(h.calls.filter(c => c.path === "/v1/confirm/ack").length, 1);
   assert.equal(h.calls.find(c => c.path === "/v1/confirm/ack").payload.confirmation_revision, "rev123");
 });
+}
