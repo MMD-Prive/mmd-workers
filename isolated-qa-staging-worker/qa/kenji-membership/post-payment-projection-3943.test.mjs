@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CANDIDATE_SHA,runSignup22PostPaymentCheck} from './post-payment-projection-3943.mjs';
-import {patchHandoff,BASE_VERSION,SOURCE_PINS} from './compose-3943.mjs';
+import {patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose} from './compose-3943.mjs';
 
 test('QA adapter uses exact reviewed-proof write-through on four existing synthetic paid entitlements, with no external fetch',async()=>{
   const oldFetch=globalThis.fetch;
@@ -27,7 +27,12 @@ test('QA adapter uses exact reviewed-proof write-through on four existing synthe
   }finally{globalThis.fetch=oldFetch;}
 });
 test('QA overlay rejects baseline drift and pins source dependencies',()=>{
-  assert.equal(BASE_VERSION,'e73ae30e-4cef-4b0d-80c8-63bb72ed6950');
-  assert.equal(Object.keys(SOURCE_PINS).length,13);
+  assert.equal(BASE_VERSION,'f8b23b2f-09b0-48ec-96f8-c30676d0225b');
+  assert.equal(CANDIDATE_SHA,SOURCE_SHA);
+  assert.equal(Object.keys(SOURCE_PINS).length,15);
   assert.throws(()=>patchHandoff('unexpected new baseline'),/baseline mismatch/);
+});
+
+test('reject a drifted deployment before reading or writing files',async()=>{
+  await assert.rejects(compose('','','','stale'),/version mismatch/);
 });
