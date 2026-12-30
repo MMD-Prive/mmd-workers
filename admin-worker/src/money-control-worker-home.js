@@ -133,6 +133,10 @@ const PAGE = `<!doctype html>
     #slip-totals button{display:grid;gap:4px;text-align:left;min-width:0;overflow-wrap:anywhere}
     #slip-totals small{font-size:13px}
     html main #proof-detail section.detail-cell:not(:has(>:not([hidden],:empty))){display:none}
+    #web-twin{padding:16px}#web-twin h3{margin:0 0 8px}#web-twin p{margin:0 0 12px}#web-twin p:last-child{margin:12px 0 0}#web-twin p:empty{display:none}
+    #web-twin-open{display:grid;place-items:center;min-height:48px;border-radius:10px;background:#d98a5b;color:#141212;font-weight:700;text-decoration:none}
+    html main #proof-detail.has-web-twin section.detail-cell:has(#owner-note){display:none}
+    html main #proof-detail.has-web-twin :is(#slip-type,#job-bind,#job-suggest,#continue-review,#owner-approve,#owner-note,#extract-slip,#extract-status){display:none!important}
     .slip-type{padding:16px}.slip-type h3{margin:0 0 10px}.slip-type p{margin:10px 0 0}
     .slip-type-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     .slip-type-choices button{min-height:48px}.slip-type-choices button[aria-pressed=true]{outline:3px solid #f6cdb3;outline-offset:-4px}
@@ -166,6 +170,7 @@ const PAGE = `<!doctype html>
   <section id="proof-detail" class="detail" aria-label="รายละเอียดหลักฐาน" hidden>
     <header class="detail-head"><div><h2 id="detail-title">รายละเอียดหลักฐาน</h2><p id="detail-note">ข้อมูลอ่านจากระบบหลังบ้าน · ไม่ใช่การยืนยันเงิน</p></div><a class="secondary" id="back-queue" href="/internal/admin/payments">กลับคิว</a></header>
     <nav class="detail-actions"><a id="continue-review" href="/internal/admin/payments?mmd_worker_view=existing">เปิดตรวจยอดและหลักฐาน</a></nav>
+    <section id="web-twin" class="detail-cell" aria-label="สลิปซ้ำกับใบเว็บ" hidden><h3>ใบเดียวกับที่ลูกค้าส่งบนเว็บ</h3><p id="web-twin-text"></p><div class="slip-type-choices"><a id="web-twin-open" class="secondary" href="/internal/admin/payments">เปิดใบเว็บ</a><button id="web-twin-close" type="button">ปิดใบนี้ว่าซ้ำ</button></div><p id="web-twin-status" class="q-status" role="status" aria-live="polite"></p></section>
     <section id="slip-type" class="slip-type" aria-label="ประเภทของสลิป" hidden><h3>สลิปนี้เป็นค่าอะไร</h3><div class="slip-type-choices"><button id="type-member" type="button" aria-pressed="false">ค่าสมาชิก</button><button id="type-job" type="button" aria-pressed="false">ค่า Job</button></div><p id="type-help" hidden>ค่าสมาชิกไม่ต้องผูกกับงาน กด “เปิดตรวจยอดและหลักฐาน” ด้านบนเพื่อเลือกสมาชิกและแพ็กเกจ</p></section>
     <div class="review-layout"><div id="evidence-view" class="evidence" role="status" aria-live="polite">กำลังเปิดหลักฐาน… 0%</div><details><summary>รายละเอียดและเลขอ้างอิง</summary><dl id="detail-grid" class="detail-grid"></dl></details></div>
     <section class="detail-cell"><div id="owner-receipt" role="status" aria-live="polite"></div><p id="owner-note" role="status" aria-live="polite"></p><button type="button" id="owner-approve" hidden disabled>ตรวจสอบก่อนรับเงิน</button></section>
@@ -267,7 +272,7 @@ const PAGE = `<!doctype html>
   let onlyIssues=false, running=false, controller=null;
   const proofKey=r=>pick(r,['proof_id','id']);
   const boundJob=r=>r?.session_binding?.bound && r.receipt_job_linked && group(r)==='linked';
-  const bindingLabel=r=>boundJob(r)?'ผูกงานแล้ว · '+stageLabel(r.payment_stage):'';
+  const bindingLabel=r=>r.web_twin?'🔁 ซ้ำกับใบเว็บ':boundJob(r)?'ผูกงานแล้ว · '+stageLabel(r.payment_stage):'';
   function fixedIssue(r){
     if(r.session_binding?.duplicate_of_proof_id)return 'สลิปซ้ำกับ '+r.session_binding.duplicate_of_proof_id;
     if(r.settlement_recovery)return 'รายการนี้เคยรับเงินแล้ว';
@@ -416,7 +421,7 @@ const PAGE = `<!doctype html>
         if(match?.proof_id)who.append(node('small','',[channelName(match.channel),match.proof_id].join(' · ')));
       }
     }
-    if(group(r)==='check'&&!['signup','renewal'].includes(categoryOf(r))){
+    if(!r.web_twin&&group(r)==='check'&&!['signup','renewal'].includes(categoryOf(r))){
       const matches=hints(r);
       const label=r.session_binding?.duplicate_of_proof_id?'ตรวจสลิปซ้ำ':conflicting(r)?'ตรวจข้อมูลที่ขัดกันหรืออ่านไม่ได้':r.session_id?'ตรวจชื่อลูกค้าของงานนี้':matches.length?'ยอดตรง · ยังไม่ผูกงาน':'ยังไม่ผูกงาน';
       if(!scans.has(proofKey(r))||matches.length)who.append(node('em','',label));
@@ -433,9 +438,27 @@ const PAGE = `<!doctype html>
     document.getElementById('type-help').hidden=type!=='member';
   }
   for(const [id,value] of [['type-member','member'],['type-job','job']])document.getElementById(id)?.addEventListener('click',()=>chooseType(value));
+  // One transfer sent both on the website and in LINE: the website slip has the bill, so only that one is confirmed.
+  function showWebTwin(r){
+    const box=document.getElementById('web-twin'),twin=r.web_twin,close=document.getElementById('web-twin-close');if(!box)return;
+    box.hidden=!twin;detail.classList?.toggle('has-web-twin',Boolean(twin));document.getElementById('web-twin-status').textContent='';if(!twin)return;
+    document.getElementById('web-twin-text').textContent=twin.verified?'ใบเว็บยืนยันเงินเข้าแล้ว · ปิดใบ LINE นี้ได้เลย ไม่นับเงินซ้ำ':'ยืนยันเงินเข้าที่ใบเว็บใบเดียว · ใบ LINE นี้ปิดได้ ไม่นับเงินซ้ำ';
+    document.getElementById('web-twin-open').href='/internal/admin/payments?proof_id='+encodeURIComponent(twin.proof_id);
+    close.hidden=false;close.disabled=false;close.onclick=()=>closeWebTwin(r.proof_id,twin.proof_id);
+  }
+  async function closeWebTwin(proofId,webProofId){
+    const close=document.getElementById('web-twin-close'),line=document.getElementById('web-twin-status');close.disabled=true;line.textContent='กำลังปิดใบซ้ำ…';
+    try{
+      const res=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json',accept:'application/json','Idempotency-Key':'webdup_'+proofId},body:JSON.stringify({action:'close_web_duplicate',proof_id:proofId,web_proof_id:webProofId})});
+      const body=await res.json().catch(()=>null);if(!res.ok||body?.ok!==true)throw Error('close_unconfirmed');
+      records=records.filter(row=>row.proof_id!==proofId);close.hidden=true;line.textContent='ปิดใบซ้ำแล้ว · ออกจากคิวแล้ว สถานะเงินไม่เปลี่ยน';
+      if(!proofFocus)draw();
+    }catch{close.disabled=false;line.textContent='ยังปิดไม่สำเร็จ · กดอีกครั้ง หรือโหลดหน้าใหม่'}
+  }
   function renderDetail(r){detail.hidden=false;detailGrid.replaceChildren();const pid=pick(r,['proof_id','id']);const kind=categoryOf(r), member=['signup','renewal'].includes(kind);
     for(const id of ['job-bind','job-suggest']){const section=document.getElementById(id);if(section)section.hidden=member||Boolean(r.session_binding?.bound)}
     const typePicker=document.getElementById('slip-type');if(typePicker){typePicker.hidden=member||Boolean(r.session_binding?.bound||r.payment_ref||r.session_id);chooseType(typePicker.hidden?'job':'')}
+    showWebTwin(r);
     document.getElementById('detail-title').textContent=customerDisplay(r)+' · '+money(r.evidence_amount_thb).replace(' บาท',' บาท');
     document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint,r.matched_by_email?'จับคู่จากอีเมลที่ลูกค้ากรอก':''].filter(Boolean).join(' · ');
     document.getElementById('extract-slip').hidden=r.has_private_image===false;
