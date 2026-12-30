@@ -24,3 +24,19 @@ export function modelChangedAt(fields = {}) {
 export function modelLinkReplaced(fields, claims) {
   return claims?.role === "model" && Number(claims.iat) < Math.floor(modelChangedAt(fields) / 1000);
 }
+
+// Reissue can rotate the token without changing the model, payment or issue second.
+// Signature, expiry and payment checks still apply, including for legacy jobs with no URL.
+export function supersededModelConfirmation(fields, claims, token) {
+  if (claims?.role !== "model") return false;
+  const value = String(fields?.fld0mFma9J9yfEaKb ?? fields?.model_confirmation_url ?? "").trim();
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return !["https://mmdbkk.com", "https://www.mmdbkk.com"].includes(url.origin)
+      || !["/sigil/confirm/job-model", "/confirm/job-model"].includes(url.pathname)
+      || Boolean(url.username || url.password || url.hash)
+      || url.searchParams.getAll("t").length !== 1
+      || url.searchParams.get("t") !== token;
+  } catch { return true; }
+}

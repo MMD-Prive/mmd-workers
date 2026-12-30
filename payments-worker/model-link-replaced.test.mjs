@@ -86,3 +86,27 @@ test("without a model change, no link is made before the deposit is approved", a
   assert.equal((await w.reissue()).status, 409);
   assert.equal(w.writes.length, 0);
 });
+
+test("same job, model and payment accept only the current stored model token", async t => {
+  const w = world({ paid: true });
+  delete w.session.fields.fldEcDkF7CH9VixWM;
+  t.mock.method(globalThis, "fetch", w.http);
+  const old = await w.link("model", 60);
+  const fresh = await w.link("model", 5);
+  const current = "https://www.mmdbkk.com/sigil/confirm/job-model?t=" + encodeURIComponent(fresh);
+  w.session.fields.fld0mFma9J9yfEaKb = current;
+  const { confirmation_revision } = await confirmationRevision(w.env, w.session, "sess1");
+  for (const handler of [handleConfirmationDetails, handleConfirmationContext, handleConfirmationAck]) {
+    const response = await w.post(handler, old, "model", { confirmation_revision });
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, "confirmation_token_not_active");
+  }
+  assert.equal((await w.post(handleConfirmationContext, fresh, "model")).status, 200);
+  assert.equal((await w.post(handleConfirmationDetails, fresh, "model")).status, 200);
+  assert.equal((await w.post(handleConfirmationContext, await w.link("customer", 60), "customer")).status, 200);
+  for (const value of [current + "&t=other", "invalid", current.replace("www.mmdbkk.com", "example.org")]) {
+    w.session.fields.fld0mFma9J9yfEaKb = value;
+    assert.equal((await w.post(handleConfirmationContext, fresh, "model")).status, 401);
+  }
+  assert.equal(w.writes.length, 0);
+});
