@@ -155,7 +155,8 @@ export async function foldJobPage(request,env,profileWorker,ctx) {
     const labels=keys.filter(k=>text.actions.has(k)).map(k=>[k,text.actions.get(k)]);
     const state=job.normalized_state || job.state || job.status;
     const status=state==='confirmed'?c.confirmed:text.states.get(state) || text.updating;
-    const name=job.job_type || job.public_format;
+    const rawName=job.job_type || job.public_format;
+    const name=view==='console' && typeof rawName==='string' && rawName.trim().toLowerCase()==='pn' ? 'PN' : rawName;
     const title=escape(typeof name==='string'&&name.trim()?name:c.laneNames[side==='sigil'?1:0]);
     const next=labels.length?text.next+' · '+labels.map(([,label])=>label).join(' / '):'';
     const summary=[title,status,next].filter(Boolean).join(' · ');
