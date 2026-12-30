@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { deployedLogin, TWO_MODEL_ENTRIES, TWO_MODEL_HELPERS } from './admin-two-model-overlay.mjs';
 
 // Module -> the functions other modules call.
 export const ENTRIES = Object.freeze({
@@ -71,35 +72,45 @@ const EDITS = [
     '$&$1["แจ้งสมาชิกทาง LINE", "/internal/admin/work/line-notices"],\n$1["แก้ระดับและวันหมดอายุสมาชิก", "/internal/admin/work/membership"],\n'],
   ['menu group', /\/payment\|refund\|shop\|promotions\/\.test\(path\)/g, '/payment|refund|shop|promotions|line-notices/.test(path)'],
 ];
+// Added by #3894, after the urgent release was prepared. If that release ran first, admin-read-fields-overlay.mjs adds these.
+export const LATER_EDITS = EDITS.filter(([label]) => /^(?:no deposit|queue): /.test(label));
 
-// The edits alone, so the release can compare them with the reviewed result.
-export function editLineUrgent(code) {
-  assert.ok(!code.includes('lineUrgent.'), 'the urgent LINE work is already present');
-  for (const name of ['verifyStartWorkPaymentTruth', 'resolveModelSessionContext']) assert.equal(code.split(`\nasync function ${name}(`).length, 2, 'expected one ' + name);
+export function applyEdits(code, edits) {
   let out = code;
-  for (const [label, pattern, replacement, count = 1] of EDITS) {
+  for (const [label, pattern, replacement, count = 1] of edits) {
     assert.equal([...out.matchAll(pattern)].length, count, 'unexpected number of places for: ' + label);
     out = out.replace(pattern, replacement);
   }
   return out;
 }
+export const BLOCK_BEGIN = '// urgent LINE work: begin (scripts/admin-line-urgent-overlay.mjs)\n', BLOCK_END = '// urgent LINE work: end\n';
 
-export async function buildLineUrgent() {
+// The edits alone, so the release can compare them with the reviewed result.
+export function editLineUrgent(code) {
+  assert.ok(!code.includes('lineUrgent.'), 'the urgent LINE work is already present');
+  for (const name of ['verifyStartWorkPaymentTruth', 'resolveModelSessionContext']) assert.equal(code.split(`\nasync function ${name}(`).length, 2, 'expected one ' + name);
+  return applyEdits(code, EDITS);
+}
+
+export async function buildLineUrgent({ twoModels = false } = {}) {
+  const files = Object.entries({ ...ENTRIES, ...HELPERS }).map(([file, names]) => [`src/${file}.js`, names]);
+  if (twoModels) files.push(...Object.entries(TWO_MODEL_ENTRIES).map(([file, names]) => [`src/${file}.js`, names]), ...Object.entries(TWO_MODEL_HELPERS));
   const result = await build({
     stdin: { resolveDir: fileURLToPath(new URL('../admin-worker/', import.meta.url)), loader: 'js',
-      contents: Object.entries({ ...ENTRIES, ...HELPERS }).map(([file, names]) => `export { ${names.join(', ')} } from './src/${file}.js';`).join('\n') },
+      contents: files.map(([file, names]) => `export { ${names.join(', ')} } from './${file}';`).join('\n') },
+    plugins: twoModels ? [deployedLogin] : [],
     bundle: true, write: false, format: 'iife', globalName: 'lineUrgent', target: 'es2024', keepNames: true, legalComments: 'none',
     external: ['cloudflare:*', 'node:*'], conditions: ['workerd', 'worker', 'browser'], loader: { '.html': 'text', '.txt': 'text' }, logLevel: 'error',
   });
   const code = result.outputFiles[0].text;
   // The deployed login check is newer than the one in main. The block must never carry its own copy.
-  assert.ok(!/readCredentialBoundAdminActor|verifyCredentialBoundAdminToken/.test(code), 'the block must not include a login check');
+  // Two-model jobs need the actor, and get it from the deployed check.
+  assert.ok(!/verifyCredentialBoundAdminToken/.test(code) && !(twoModels ? /function readCredentialBoundAdminActor/ : /readCredentialBoundAdminActor/).test(code), 'the block must not include a login check');
   return code;
 }
 
 export async function overlayLineUrgent(code) {
   const out = editLineUrgent(code), end = out.lastIndexOf('\nexport {\n');
   assert.ok(end > 0, 'expected the export list');
-  return out.slice(0, end + 1) + '// urgent LINE work: begin (scripts/admin-line-urgent-overlay.mjs)\n' + await buildLineUrgent()
-    + '// urgent LINE work: end\n' + out.slice(end + 1);
+  return out.slice(0, end + 1) + BLOCK_BEGIN + await buildLineUrgent() + BLOCK_END + out.slice(end + 1);
 }

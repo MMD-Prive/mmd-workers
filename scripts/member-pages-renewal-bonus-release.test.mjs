@@ -191,3 +191,15 @@ test('the release ends with the owner prices and promotions patch', () => {
   // The patch itself is tested on the bundled module in membership-promotions-quote.test.mjs.
   assert.match(buildCandidate.toString(), /applyPromotionsPatch\(overlay\(/);
 });
+
+test('can change several reviewed parts in one version and stops when one is missing', async () => {
+  const { s, io } = harness(baseline);
+  const changes = { [MODULE]: () => Buffer.from('export default 2;\n'), 'shared/a.mjs': () => Buffer.from('export const a = 2;\n') };
+  const result = await releaseRenewalBonus({ ...io, changes });
+  assert.equal(result.phase, 'complete');
+  assert.deepEqual([result.changed_modules.map(row => row[0]).sort(), result.unchanged_modules], [[MODULE, 'shared/a.mjs'].sort(), 1]);
+  assert.equal(s.posts.length, 2);
+  const missing = harness(baseline);
+  await assert.rejects(releaseRenewalBonus({ ...missing.io, changes: { ...changes, 'shared/b.mjs': bytes => bytes } }), /missing/);
+  assert.deepEqual(missing.s.posts, []);
+});

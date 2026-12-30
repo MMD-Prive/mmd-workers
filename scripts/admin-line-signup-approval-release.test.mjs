@@ -12,6 +12,9 @@ import { ENTRIES, buildLineUrgent, editLineUrgent, overlayLineUrgent } from './a
 import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
 import { approve, checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
+import { editStage, outside, splitBlock } from './admin-read-fields-overlay.mjs';
+import { buildStage } from './admin-read-fields-release.mjs';
+import { TWO_MODEL_ENTRIES, usesTwoModels } from './admin-two-model-overlay.mjs';
 import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
 
 // Newest admin source before the active version, bundled the way it is deployed.
@@ -130,4 +133,35 @@ test('pins the reviewed production baseline and refuses to run without approval'
   assert.match(TARGET.edited, /^[a-f0-9]{64}$/);
   assert.notEqual(TARGET.live, TARGET.edited);
   await assert.rejects(main({}));
+});
+
+test('the read-fields stage keeps every approval and stops reading the LINE rename', async () => {
+  const urgent = await overlayLineUrgent(overlayOwnerOffers(overlayElite(overlayMmdMember(overlay(live)))));
+  const plan = { from: digest(outside(urgent)) };
+  const candidate = await buildStage('read-fields', urgent, plan); // runs all three fixture checks
+  assert.equal(outside(candidate), editStage('read-fields', outside(urgent)), 'only the reviewed edits and the marked block');
+  assert.equal(splitBlock(candidate).after.startsWith('export {\n'), true);
+  // Only the importer, which stores the raw name as a draft, still mentions it.
+  assert.deepEqual([...new Set(outside(candidate).split('\n').filter(line => /Current LINE Rename|line_renamed_name|per_manual_rename/.test(line)).map(line => line.trim().replace(/\s+/g, ' ')))].filter(line => !/input\.current_line_rename,$|RenamedNameField: /.test(line)), []);
+  await assert.rejects(buildStage('read-fields', candidate, plan), /reviewed on/);
+  await assert.rejects(buildStage('read-fields', urgent), /reviewed on/);
+  assert.throws(() => editStage('read-fields', outside(candidate)), /unexpected number of places/);
+  assert.throws(() => splitBlock(live), /release the urgent LINE work first/);
+});
+
+test('the two-models stage moves the job entry points, asks the deployed login check, and works before or after read-fields', async () => {
+  const urgent = await overlayLineUrgent(overlayOwnerOffers(overlayElite(overlayMmdMember(overlay(live)))));
+  const pinned = { from: digest(outside(urgent)) };
+  const paired = await buildStage('two-models', urgent, pinned); // runs all three fixture checks
+  assert.equal(usesTwoModels(urgent), false);
+  for (const name of Object.values(TWO_MODEL_ENTRIES).flat()) assert.equal(outside(paired).split(`return lineUrgent.${name}(...arguments);`).length, 2, name);
+  assert.equal(outside(paired).split('function deployedAdminLogin(').length, 2);
+  assert.doesNotMatch(paired.slice(paired.indexOf('// urgent LINE work: begin')), /verifyCredentialBoundAdminToken|function readCredentialBoundAdminActor/);
+  await assert.rejects(buildStage('two-models', paired, pinned), /reviewed on/);
+  await assert.rejects(buildStage('two-models', paired, pinned, digest(paired)), /already present/);
+  const fields = await buildStage('read-fields', urgent, pinned);
+  await assert.rejects(buildStage('two-models', fields, pinned), /reviewed on/);
+  const [one, two] = [await buildStage('two-models', fields, pinned, digest(fields)), await buildStage('read-fields', paired, pinned, digest(paired))];
+  assert.equal(digest(one), digest(two), 'the order does not matter');
+  await assert.rejects(buildStage('phase1', paired, pinned, digest(paired)), /reviewed on/);
 });
