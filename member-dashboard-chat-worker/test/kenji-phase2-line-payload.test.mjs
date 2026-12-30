@@ -111,22 +111,22 @@ test('opt-in membership card uses one reply, approved entry points only',async()
   assert.equal(posts.length,1);
 });
 
-test('CARE BACK routes to Renew22 with matching text, mobile and desktop CTA',async()=>{
+test('CARE BACK explains both offers and opens MY STATUS on mobile and desktop',async()=>{
   const {send,posts}=fixture();
   const config={...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'true'};
   const event={type:'message',source:{type:'user'},message:{type:'text',text:'CARE BACK'}};
   const d=phase2MyStatusReply(event,config,now);
-  const uri='https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
+  const uri='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
   assert.equal(d.text.split('\n').at(-1),uri);
-  assert.match(d.text,/โอนเงิน/);
-  assert.doesNotMatch(d.text,/1\+1|90 วัน|ยืนยันแล้ว/);
+  assert.match(d.text,/1\+1/);assert.match(d.text,/180 วัน/);assert.match(d.text,/90 วัน/);
+  assert.doesNotMatch(d.text,/ยืนยันแล้ว/);
   const scoped=withCategoryReplyGrant(config,'fixture',d);
   assert.equal((await send(scoped,'fixture',d.text,membershipUriButton(d))).ok,true);
   assert.equal(posts.length,1);
   const [copy,card]=posts[0].messages;
   assert.equal(copy.text,d.text);
   assert.equal(card.type,'flex');
-  assert.deepEqual(card.contents.footer.contents[0].action,{type:'uri',label:'ดูข้อเสนอต่ออายุ',uri,altUri:{desktop:uri}});
+  assert.deepEqual(card.contents.footer.contents[0].action,{type:'uri',label:'เช็กสิทธิ์และต่ออายุ',uri,altUri:{desktop:uri}});
 });
 
 test('continuation opens the existing renewal offer, not a checkout or grant',async()=>{
