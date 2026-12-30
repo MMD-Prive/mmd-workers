@@ -510,8 +510,8 @@
   {
    "name": "private-picker-qa.mjs",
    "source": "private-picker-qa.mjs",
-   "sha256": "85a959a46bdaf78653be50b92386b988f4e4fdb4bf5c8e62b39a8045b5b4da9a",
-   "bytes": 54522
+   "sha256": "2630285db53c2d21c200c48adfa2fe31f218680a8fac16778bc820a19cfb4309",
+   "bytes": 55261
   }
  ],
  "bindings": {

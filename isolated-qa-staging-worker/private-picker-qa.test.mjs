@@ -73,7 +73,7 @@ async function schedule(search = '?server=1&demo=1&world=sigil') {
   const booking = {date:'2026-12-15'};
   let mount, input, now = '2026-12-31T16:59:59Z';
   runInNewContext(await response.text(), {
-    URLSearchParams, location:{search}, world:new URLSearchParams(search).get('world'), state:{booking},
+    AbortController,window:{addEventListener(){}},URLSearchParams, location:{search}, world:new URLSearchParams(search).get('world'), state:{booking},
     Date:class extends Date { constructor(){super(now)} },
     MutationObserver:class { constructor(callback){mount=callback} observe(){} },
     document:{querySelector:selector=>selector==='#schedule-form input[name="date"]' ? input : null}
@@ -175,7 +175,7 @@ test('full screen swipes request each approved row with list scope and clear on 
     setAttribute(){},setPointerCapture(){},showModal(){this.open=true},
     close(){this.open=false},remove(){this.removed=true}
   };
-  const ctx={viewer,rows,AbortController,history:{pushState(){}},
+  const ctx={revoked:false,cancelPhoto:null,viewer,rows,AbortController,history:{pushState(){}},
     window:{addEventListener:(k,f)=>listeners[k]=f,removeEventListener:k=>delete listeners[k]},
     document:{createElement:()=>dialog,body:{append(){}},addEventListener(){},removeEventListener(){}},
     fetch:(url,options)=>{requests.push({url,options});return new Promise(()=>{})}};
@@ -196,4 +196,23 @@ test('full screen swipes request each approved row with list scope and clear on 
   listeners.popstate();
   assert.ok(dialog.removed&&!dialog.open&&!img.src);
   assert.ok(requests.every(r=>r.options.signal.aborted));
+});
+
+test('switch aborts pending profile load, closes the photo and drops private selection',async()=>{
+  const js=await (await picker(new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/private-picker.js'),{QA_ENABLED:'true'})).text();
+  const listeners={};
+  let closed=false,removed=false;
+  const ctx={URLSearchParams,AbortController,location:{search:'?server=1&world=sigil'},
+    window:{addEventListener:(name,fn)=>listeners[name]=fn},
+    state:{booking:{rank1:'B-01',activity:'VIP'}},closePhoto:()=>{closed=true},
+    document:{querySelector:()=>({remove:()=>{removed=true}})}};
+  runInNewContext(js.slice(0,js.indexOf('const norm='))+`
+    let chosenDate='date';
+    fav.add('B-01');cart.add('B-01');items=[{id:'B-01'}];chosen='B-01';viewer='owner';
+    cancelPhoto=closePhoto;
+    this.clean=()=>listRequest.signal.aborted && revoked && !chosen && !items && !viewer &&
+      !chosenDate && !fav.size && !cart.size && !Object.keys(state.booking).length;
+  })();`,ctx);
+  listeners['qa:clear-private']();
+  assert.ok(ctx.clean() && closed && removed);
 });
