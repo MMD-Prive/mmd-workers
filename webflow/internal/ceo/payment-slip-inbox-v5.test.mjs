@@ -61,3 +61,15 @@ test("admin slip handoff opens only its own private proof and an exact canonical
   scope.handoff.renderDetail();
   assert.doesNotMatch(detail.innerHTML, /เปิดหลักฐานใน Admin/);
 });
+
+test("Official Verify asks for a summary confirmation and shows a read-back receipt", () => {
+  assert.match(source, /function confirmApprove/);
+  assert.match(source, /confirmApprove\(item, why, buttons, save\)/);
+  assert.match(source, /function showReceipt/);
+  assert.match(source, /psi-receipt/);
+  assert.match(source, /ระบบยังไม่ยืนยันว่าให้สิทธิ์แล้ว/);
+  assert.match(source, /URLSearchParams\(window\.location\.search\)\.get\('proof_id'\)/);
+  // The browser must still only call the canonical review contract.
+  assert.match(source, /Idempotency-Key/);
+  assert.doesNotMatch(source, /membership_write_through\s*=\s*\{/);
+});

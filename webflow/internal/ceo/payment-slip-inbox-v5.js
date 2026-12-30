@@ -153,7 +153,7 @@
         renderDetail();
       };
     });
-    if (selected) renderDetail();
+    if (selected || detail.querySelector('[data-action]')) renderDetail();
   }
 
   function clientHref(item) {
@@ -165,7 +165,11 @@
 
   function renderDetail() {
     const item = items.find((candidate) => String(id(candidate)) === String(selected));
-    if (!item) return;
+    if (!item) {
+      // A decided proof leaves the queue; never keep its old buttons live.
+      detail.innerHTML = '<p class="psi-sub">รายการนี้ออกจากคิวแล้ว · เลือกรายการถัดไปจากด้านบน</p>';
+      return;
+    }
     const issues = item.context_issues || [];
     const reason = autoReason(item);
     const preview = evidenceHref(item);
@@ -186,9 +190,84 @@
       button.onclick = () => {
         const why = textarea.value.trim() || reason;
         if (button.dataset.action === 'approve' && !item.can_approve) return;
+        if (button.dataset.action === 'approve') { confirmApprove(item, why, buttons, save); return; }
         reviewDecision(item, button.dataset.action, why, buttons, save);
       };
     });
+  }
+
+  function approveSummaryRows(item) {
+    return [
+      ['ลูกค้า', item.customer_name || item.payer_name || 'ยังไม่ทราบลูกค้า'],
+      ['ยอดในหลักฐาน', money(item.evidence_amount_thb)],
+      ['ยอดที่รอ', item.expected_amount_thb == null ? 'ยังไม่ผูกยอดที่คาด' : money(item.expected_amount_thb)],
+      ['ประเภท', purpose(item)],
+      ['Payment reference', item.payment_ref || 'ยังไม่พบ'],
+      ['Proof ID', id(item)],
+    ];
+  }
+  function confirmApprove(item, why, buttons, save) {
+    document.getElementById('psi-confirm')?.remove();
+    const box = document.createElement('div');
+    box.id = 'psi-confirm';
+    box.className = 'psi-next';
+    box.setAttribute('role', 'alertdialog');
+    const title = document.createElement('strong');
+    title.textContent = 'ตรวจอีกครั้งก่อน Official Verify';
+    box.appendChild(title);
+    approveSummaryRows(item).forEach(([k, v]) => {
+      const row = document.createElement('p');
+      row.className = 'psi-sub';
+      row.textContent = `${k}: ${v}`;
+      box.appendChild(row);
+    });
+    const note = document.createElement('p');
+    note.textContent = 'เมื่อยืนยัน ระบบจะบันทึกเงินเข้าและให้ใบเสร็จ/สิทธิ์ตามรายการนี้ ทำซ้ำไม่ได้';
+    box.appendChild(note);
+    const actions = document.createElement('div');
+    actions.className = 'psi-actions';
+    const go = document.createElement('button');
+    go.type = 'button'; go.textContent = 'ยืนยันเลย · Official Verify';
+    const back = document.createElement('button');
+    back.type = 'button'; back.textContent = 'กลับไปตรวจ';
+    actions.append(go, back);
+    box.appendChild(actions);
+    save.parentNode.insertBefore(box, save);
+    buttons.forEach((button) => { button.disabled = true; });
+    back.onclick = () => { box.remove(); buttons.forEach((b) => { if (b.dataset.action !== 'approve' || item.can_approve) b.disabled = false; }); };
+    go.onclick = () => { go.disabled = true; back.disabled = true; box.remove(); reviewDecision(item, 'approve', why, buttons, save); };
+  }
+  function showReceipt(item, payload, save) {
+    const write = payload.membership_write_through;
+    const granted = write?.status === 'materialized' || payload.entitlement_materialized === true;
+    const lines = [
+      'Official Verify สำเร็จ · เงินเข้าระบบแล้ว',
+      `ใบเสร็จระบบ: ${text(payload.proof_id) || id(item)} · ${text(item.payment_ref) || 'ไม่มี payment ref'} · ${money(item.evidence_amount_thb)}`,
+    ];
+    if (granted) {
+      const src = write?.status === 'materialized' ? write : payload;
+      lines.push(`สิทธิ์ที่ให้: ${src.action === 'renewal' ? 'ต่ออายุ' : 'เปิดสมาชิก'} ${String(src.package_code || '').toUpperCase()}${src.expire_at ? ` · ถึง ${src.expire_at}` : ''}`);
+    } else if (/membership|renewal/.test(String(item.payment_stage || ''))) {
+      lines.push('สิทธิ์สมาชิก: ระบบยังไม่ยืนยันว่าให้สิทธิ์แล้ว · อย่าบอกลูกค้าว่าได้สิทธิ์จนกว่าจะตรวจใน Member Intelligence');
+    } else {
+      lines.push('งานนี้ไม่มีสิทธิ์สมาชิกให้เปลี่ยน · ลิงก์ต่อเนื่องส่งตามระบบหลังบ้าน');
+    }
+    // The queue reloads right after a decision and re-renders the detail pane,
+    // so the receipt lives in its own panel that survives that re-render.
+    let panel = document.getElementById('psi-receipt');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'psi-receipt';
+      panel.className = 'psi-next';
+      panel.setAttribute('role', 'status');
+      detail.parentNode.insertBefore(panel, detail);
+    }
+    panel.replaceChildren(...lines.map((line, index) => {
+      const p = document.createElement(index === 0 ? 'strong' : 'p');
+      p.textContent = line;
+      return p;
+    }));
+    save.textContent = lines[0];
   }
 
   async function reviewDecision(item, decision, reason, buttons, save) {
@@ -207,10 +286,7 @@
       if (!response.ok || payload.ok !== true) throw new Error(payload.error || response.status);
       save.className = 'psi-save is-ok';
       if (decision === 'approve') {
-        const write = payload.membership_write_through;
-        save.textContent = write?.status === 'materialized'
-          ? `ยืนยันเงินแล้ว · ${write.action === 'renewal' ? 'ต่ออายุ' : 'เปิดสมาชิก'} ${String(write.package_code || '').toUpperCase()}${write.expire_at ? ` · ถึง ${write.expire_at}` : ''}`
-          : 'Official Verify สำเร็จ · Money Truth อัปเดตแล้ว';
+        showReceipt(item, payload, save);
       } else {
         save.textContent = decision === 'issue'
           ? 'บันทึกว่าต้องตรวจต่อแล้ว'
@@ -245,6 +321,9 @@
       }
       items = Array.isArray(payload.items) ? payload.items : [];
       setLive('LIVE · UNIFIED PAYMENT QUEUE', 'is-live');
+      if (selected && !items.some((entry) => id(entry) === selected)) selected = null;
+      const wanted = new URLSearchParams(window.location.search).get('proof_id');
+      if (!selected && wanted && items.some((entry) => id(entry) === wanted)) selected = wanted;
       if (!selected && items[0]) selected = id(items[0]);
       render();
     } catch (error) {
