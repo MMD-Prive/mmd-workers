@@ -143,6 +143,7 @@ const PAGE = `<!doctype html>
     #slip-totals button[data-key=unresolved],#slip-totals p{grid-column:1/-1}
     #slip-totals p{margin:0;font-size:13px}
     @layer adminNight{
+      #web-twin-open{color:#141212!important}
       #slip-totals button[data-key=unresolved]{background:#492328!important;color:#ffd2cc!important;border-color:#eb958b!important}
       #slip-totals button[aria-pressed=true]{outline:3px solid #f6cdb3!important;outline-offset:-4px}
       #slip-totals button small{color:inherit!important}
