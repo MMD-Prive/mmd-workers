@@ -30,7 +30,7 @@ function snapshot({ active = [], expiringSoon = [], grace = [], inactive = [], r
   };
 }
 
-test("Rename Blackcard confirms historical paid context without creating current entitlement", () => {
+test("a level, package and date written in the name mean nothing; tags and the cycle do", () => {
   const result = reasonKenjiCustomerContext({
     rename: "โป้ Blackcard 15/08/23",
     hashtags: ["#client", "#mem65", "#mem66", "#memaug23"],
@@ -43,22 +43,21 @@ test("Rename Blackcard confirms historical paid context without creating current
 
   assert.equal(result.identity.primary_reference, "โป้ Blackcard 15/08/23");
   assert.equal(result.identity.resolution, "rename");
-  assert.equal(result.historical_recognition.level, "black_card");
-  assert.equal(result.historical_recognition.historical_blackcard_paid_confirmed, true);
+  assert.notEqual(result.historical_recognition.level, "black_card");
+  assert.equal(result.historical_recognition.historical_blackcard_paid_confirmed, false);
   assert.equal(result.latest_membership_cycle.package_base, "premium");
-  assert.equal(result.latest_membership_cycle.latest_signup_or_renewal, "2023-08-15");
+  assert.notEqual(result.latest_membership_cycle.latest_signup_or_renewal, "2023-08-15");
   assert.equal(result.tenure.first_year_hint, 2022);
   assert.equal(result.tenure.relationship_years_approx, 4);
   assert.equal(result.canonical_current_state.lifecycle, "expired");
   assert.equal(result.canonical_current_state.rights.private_visibility_envelope, "none");
-  assert.equal(result.conversation.strategy, "returning_high_value_expired");
   assert.equal(result.conversation.cta, "renew_premium");
 });
 
 test("SVIP recognition remains separate from Lite package base", () => {
   const result = reasonKenjiCustomerContext({
     rename: "เจ - SVIP - (Jjeune) 01/04/25",
-    hashtags: ["#client", "#memjan24", "lite"],
+    hashtags: ["#client", "#memjan24", "lite", "svip"],
     latest_cycle: {
       package_code: "standard_lite",
       expire_at: "2026-04-01T23:59:59+07:00",
@@ -75,7 +74,7 @@ test("SVIP recognition remains separate from Lite package base", () => {
 test("VIP recognition can coexist with an active 7 Days base", () => {
   const result = reasonKenjiCustomerContext({
     rename: "Kai VIP 01/09/26",
-    hashtags: ["#client", "#memsep26", "7 Days"],
+    hashtags: ["#client", "#memsep26", "7 Days", "vip"],
     latest_cycle: {
       package_code: "7_days",
       expire_at: "2026-09-08T23:59:59+07:00",

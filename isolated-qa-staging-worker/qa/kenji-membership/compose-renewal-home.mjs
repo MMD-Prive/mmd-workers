@@ -67,6 +67,7 @@ export function freshLogin(source){
 
 import legacy from '../../../scripts/line-official-legacy/canonical-parser.js';
 import {projectOwnerMembershipContext} from '../../../member-pages-worker/src/kenji-owner-membership-context.js';
+import {draftFromLineRename} from '../../../admin-worker/src/line-rename-draft.js';
 
 // Offline QA comparison only. Both evidence inputs must come from a trusted
 // owner snapshot. Never derive the LINE subject from a chat name or OA URL.
@@ -86,8 +87,9 @@ export function previewLegacyTerm({lineUserId, clients, staging, snapshot, confi
     return {qaOnly:true,source:'oa_owner_preview',world:'private',tier,access_verified:false,
       payment_available:false,offer:null,...(term??{state:'review',expiresAt:null,visibility:null})};
   }
-  if (!context.start_date || context.level!=='unknown' || context.expire_at) return null;
-  const nickname=fields['Current LINE Rename'];
+  // A QA preview of the owner's old naming only. Live pages read the confirmed fields instead.
+  const nickname=fields['Current LINE Rename'], start=draftFromLineRename(nickname).start;
+  if (!start || context.expire_at) return null;
   const tags=snapshot.tags;
   if (typeof tags!=='string' || !/(?:^|\s)#client(?:\s|$)/i.test(tags) ||
       !/^\s*#\w+(?:\s+#\w+)*\s*$/.test(tags) || /#|\bx\d+\b/i.test(nickname)) return null;
@@ -99,7 +101,6 @@ export function previewLegacyTerm({lineUserId, clients, staging, snapshot, confi
       p.parse_warnings.some(w=>w!=='inferred_premium_from_member_signal')) return null;
   const dates=[...new Set(p.member_since_candidates.map(c=>c.member_since))].sort();
   const months=dates.filter(d=>/^\d{4}-\d{2}$/.test(d));
-  const start=context.start_date;
   const today=new Date(now+7*3600000).toISOString().slice(0,10);
   if (start>today || months.at(-1)!==start.slice(0,7) ||
       dates.some(d=>d.length===4 && !months.some(m=>m.startsWith(d)))) return null;

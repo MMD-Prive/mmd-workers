@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const qa=readFileSync(new URL('../../isolated-qa-staging-worker/qa/kenji-membership/compose-renewal-home.mjs',import.meta.url),'utf8');
-if(hash(qa)!=='96d4b8efddd2d7878b1537f18ae8528f5ca2bc36144c2a431ed55cdc976d897f')throw Error('Review VIP policy changes');
+if(hash(qa)!=='cc83fb382071b46e785a082133f20d1ffcc33f7b2ff05532c9bd62f89a54bc91')throw Error('Review VIP policy changes');
 const rules=qa.slice(qa.indexOf('function visibility('),qa.indexOf('// QA only. The trusted fixture'));
 if(!rules.includes('function specialTerm(')||/QA_STORAGE|vipNotice|synthetic/.test(rules))throw Error('Unexpected VIP policy');
 export function productionReader(){

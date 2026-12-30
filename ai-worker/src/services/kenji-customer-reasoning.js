@@ -204,15 +204,13 @@ function buildTenure(tags, now) {
   };
 }
 
-function buildRecognition(rename, tags) {
-  const renameText = text(rename);
+// History comes from LINE tags only. The customer's name is an identity, never a level, package or date.
+function buildRecognition(tags) {
   const tagText = tags.join(" ");
-  const all = `${renameText} ${tagText}`;
-  const renameHasBlackCard = /\bblack\s*card\b|\bblackcard\b/i.test(renameText);
   const signals = [];
-  if (/-svip-|#svip\b|\bsvip\b/i.test(all)) signals.push("svip");
-  if (/\bblack\s*card\b|\bblackcard\b|#blackcard\b/i.test(all)) signals.push("black_card");
-  if (/-vip-|#vip\b|\bvip\b/i.test(all)) signals.push("vip");
+  if (/-svip-|#svip\b|\bsvip\b/i.test(tagText)) signals.push("svip");
+  if (/\bblack\s*card\b|\bblackcard\b|#blackcard\b/i.test(tagText)) signals.push("black_card");
+  if (/-vip-|#vip\b|\bvip\b/i.test(tagText)) signals.push("vip");
 
   let level = "none";
   if (signals.includes("svip")) level = "svip";
@@ -222,8 +220,8 @@ function buildRecognition(rename, tags) {
   return {
     level,
     signals: unique(signals),
-    historical_blackcard_paid_confirmed: renameHasBlackCard,
-    historical_blackcard_tag_signal: !renameHasBlackCard && /\bblack\s*card\b|\bblackcard\b|#blackcard\b/i.test(tagText),
+    historical_blackcard_paid_confirmed: false,
+    historical_blackcard_tag_signal: /\bblack\s*card\b|\bblackcard\b|#blackcard\b/i.test(tagText),
     authority_boundary: "history_and_conversation_only",
   };
 }
@@ -238,7 +236,7 @@ function normalizePackage(value) {
   return "unknown";
 }
 
-function derivePackage(context, latestCycle, rename, tags) {
+function derivePackage(context, latestCycle, tags) {
   const explicit = first(
     latestCycle.package_code,
     latestCycle.membership_package,
@@ -252,7 +250,7 @@ function derivePackage(context, latestCycle, rename, tags) {
     return { package_base: explicitNormalized, source: "reviewed_latest_cycle", warning: "" };
   }
 
-  const evidence = `${text(rename)} ${tags.join(" ")}`;
+  const evidence = tags.join(" ");
   if (/\b(?:7\s*days?|7days|7d|trial)\b|7\s*วัน/i.test(evidence)) {
     return { package_base: "7_days", source: "legacy_signal", warning: "" };
   }
@@ -269,21 +267,6 @@ function derivePackage(context, latestCycle, rename, tags) {
     return { package_base: "premium", source: "legacy_member_without_lite_inference", warning: "legacy_package_inference_requires_review" };
   }
   return { package_base: "unknown", source: "unknown", warning: "package_base_missing" };
-}
-
-function parseDateFromRename(rename) {
-  const value = text(rename);
-  let match = value.match(/(?:^|\s)(\d{4})-(\d{1,2})-(\d{1,2})(?:\s|$)/);
-  if (match) {
-    const iso = `${match[1]}-${String(match[2]).padStart(2, "0")}-${String(match[3]).padStart(2, "0")}`;
-    return Number.isFinite(Date.parse(`${iso}T00:00:00Z`)) ? iso : "";
-  }
-  match = value.match(/(?:^|\s)(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:\s|$)/);
-  if (!match) return "";
-  const yearNumber = Number(match[3]);
-  const year = yearNumber < 100 ? 2000 + yearNumber : yearNumber;
-  const iso = `${String(year).padStart(4, "0")}-${String(match[2]).padStart(2, "0")}-${String(match[1]).padStart(2, "0")}`;
-  return Number.isFinite(Date.parse(`${iso}T00:00:00Z`)) ? iso : "";
 }
 
 function safeRights(snapshot) {
@@ -371,12 +354,12 @@ export function reasonKenjiCustomerContext(input = {}, options = {}) {
   const context = object(input.customer_context || input);
   const latestCycle = object(context.latest_cycle);
   const legacy = object(context.legacy);
-  const rename = first(context.rename, context.line_renamed_name, context.renamed_name, legacy.line_renamed_name);
+  const rename = first(context.preferred_name, context.mmd_client_name, context.rename);
   const tags = asTags(context.hashtags, context.tags, context.legacy_tags, legacy.tags, legacy.legacy_tags, legacy.line_tags_raw);
   const now = options.now || context.evaluated_at || new Date().toISOString();
   const tenure = buildTenure(tags, now);
-  const recognition = buildRecognition(rename, tags);
-  const packageInfo = derivePackage(context, latestCycle, rename, tags);
+  const recognition = buildRecognition(tags);
+  const packageInfo = derivePackage(context, latestCycle, tags);
   const latestRenewal = first(
     latestCycle.renewed_at,
     latestCycle.renewal_date,
@@ -385,7 +368,6 @@ export function reasonKenjiCustomerContext(input = {}, options = {}) {
     context.latest_renewal_at,
     context.latest_signup_at,
     context.membership_cycle_start_at,
-    parseDateFromRename(rename),
   );
   const expiry = first(latestCycle.expire_at, latestCycle.expiry, context.expire_at, context.membership_expiry);
   const currentState = resolveCurrentState(context.entitlement_snapshot);
