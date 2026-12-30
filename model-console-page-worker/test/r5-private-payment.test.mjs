@@ -5,7 +5,7 @@ import { bootProductionFold } from "../src/r5-fold-browser.js";
 
 const id = "sess_private_QA";
 const flush = () => new Promise(resolve => setImmediate(resolve));
-async function fixture(t, lane = "private_model", lang = "th", path = "/job", state = "confirmed", actions = ["start_travel"], pending_confirmation) {
+async function fixture(t, lane = "private_model", lang = "th", path = "/job", state = "confirmed", actions = ["start_travel"], pending_confirmation, jobType = "Studio QA") {
   const dom = new JSDOM('<main data-r5-fold-shell></main>', {
     url: "https://mmdbkk.com/sigil/model/console/fold" + path + "?session_id=" + id + "&lang=" + lang,
     pretendToBeVisual: true
@@ -16,7 +16,7 @@ async function fixture(t, lane = "private_model", lang = "th", path = "/job", st
     session_id: id, status: "pending", amount_thb: 987654, payment_ref: "PAYMENT_SECRET" };
   const job = { session_id: id, model_work_lane: lane, payout_terms: { money_lane: lane },
     normalized_state: state, state, allowed_actions: actions, pending_confirmation,
-    job_type: "Studio QA", job_date: "2026-12-29", pay_model_thb: 2500, customer_payment: payment };
+    job_type: jobType, job_date: "2026-12-29", pay_model_thb: 2500, customer_payment: payment };
   const reads = [], timers = new Map();
   let seq = 0, http = 200, stall;
   w.setTimeout = (fn, ms) => { timers.set(++seq, { fn, ms }); return seq; };
@@ -208,4 +208,28 @@ test("Other lanes and later stages keep their own actions",async t=>{
 for(const lang of ["th","en","zh"])test("Pinned Private link in "+lang,async t=>{
  const x=await fixture(t,"private_model",lang,"/job","en_route",travel);
  assert.equal(x.query("[data-r5-console-link]").href,x.w.location.href);
+});
+
+for (const [step, state, actions, pending] of [
+  ["waiting for the customer", "confirmed", [], "customer_confirmation_pending"],
+  ["ready", "confirmed", ["start_travel"]],
+  ["on the way", "en_route", ["mark_nearby", "mark_arrived", "send_eta"]],
+  ["ETA", "en_route", ["send_eta"]],
+  ["nearby", "nearby", ["mark_arrived", "send_eta"]],
+  ["arrived", "arrived", ["mark_met_customer"]],
+]) test("Console shows PN without mutating the job while " + step, async t => {
+  const x = await fixture(t, "private_model", "th", "/job", state, actions, pending, "pn");
+  assert.equal(x.query(".smcv3-summary h1").textContent, "PN");
+  assert.equal(x.job.job_type, "pn");
+  assert.equal(x.job.normalized_state, state);
+  assert.equal(x.reads.length, 1);
+});
+
+test("Only the standalone PN label changes on the job console", async t => {
+  for (const [name, expected] of [["PN", "PN"], [" pN ", "PN"], ["pn Plus", "pn Plus"], ["Studio QA", "Studio QA"]]) {
+    const x = await fixture(t, "private_model", "en", "/job", "confirmed", [], undefined, name);
+    assert.equal(x.query(".smcv3-summary h1").textContent, expected);
+  }
+  const home = await fixture(t, "private_model", "th", "", "confirmed", [], undefined, "pn");
+  assert.ok(home.doc.body.textContent.includes("pn"));
 });
