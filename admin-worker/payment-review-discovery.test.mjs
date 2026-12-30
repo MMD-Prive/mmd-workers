@@ -55,7 +55,10 @@ async function jobs(sessions, payments, proofs = []) {
   const options = names();
   return recentPaymentJobs({ ...options, paymentsTable: 'payments', proofsTable: 'proofs', list: async (table, params) => {
     if (table === 'sessions') { assert.equal(params.sort[0].field, 'created_at'); return sessions; }
-    if (table === 'payments') return payments;
+    if (table === 'payments') {
+      assert.ok(params.fields.includes('Payment Intent Status'));
+      return payments;
+    }
     if (table === 'proofs') return proofs;
     return options.list(table, params);
   } });
@@ -143,4 +146,19 @@ test('suggestion evidence flag includes historical, approved and directly linked
   assert.equal((await jobs([s],[p],[direct]))[0].payments[0].has_evidence,true);
   direct.fields.status='rejected';
   assert.equal((await jobs([s],[p],[direct]))[0].payments[0].has_evidence,false);
+});
+
+test('voided intent leaves the slip queue without hiding the separate paid deposit', async () => {
+  const old = payment('old', 'a'), paid = payment('new', 'a', 'Paid');
+  Object.assign(old.fields, { 'Payment Intent Status': 'Cancelled', Amount: 6000, payment_stage: 'deposit' });
+  Object.assign(paid.fields, { Amount: 10000, payment_stage: 'deposit' });
+  const [job] = await jobs([session('a')], [old, paid]);
+  assert.deepEqual(job.payments.map(p => p.state), ['cancelled', 'paid']);
+  assert.equal(job.payments[1].expected_amount_thb, 10000);
+  assert.equal(job.payments.some(p => p.state === 'waiting_proof'), false);
+  old.fields['Payment Intent Status'] = ' CANCELED ';
+  paid.fields['Payment Intent Status'] = 'Cancelled';
+  const [again] = await jobs([session('a')], [old, paid, payment('active', 'a')], [proof('p', 'old', 'a')]);
+  assert.deepEqual(again.payments.map(p => p.state), ['cancelled', 'paid', 'waiting_proof']);
+  assert.deepEqual(again.payments[0].proof_ids, []);
 });
