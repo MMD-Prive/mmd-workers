@@ -84,7 +84,7 @@ export function inferMembershipPayment({ amount_thb, linked_member = false, link
   const amount = moneyKey(amount_thb);
   const priced = priceMeaning(prices, amount);
   const rule = amount == null ? null : MEMBERSHIP_AMOUNTS[amount] || (priced && { package_code: priced.package_code,
-    intent: priced.package_code === "mmd_member" ? "membership" : priced.audience, price_rule: `owner_price_${priced.package_code}_${priced.audience}` });
+    intent: priced.audience !== "signup" ? "renewal" : PUBLIC_MEMBERSHIP_CATALOG[priced.package_code] ? "membership" : "signup", price_rule: `owner_price_${priced.package_code}_${priced.audience}` });
   if (!rule) return null;
   const explicitPackage = clean(package_code).toLowerCase();
   const packageMatches = !explicitPackage || explicitPackage === rule.package_code;

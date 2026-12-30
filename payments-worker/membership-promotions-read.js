@@ -28,7 +28,7 @@ export async function handleCurrentPromotions(env = {}, now = Date.now()) {
   const headers = { "cache-control": "no-store" };
   try {
     const doc = env.PAYMENT_SLIP_EVIDENCE?.get ? (await readPromotions(env.PAYMENT_SLIP_EVIDENCE)).doc : emptyPromotions();
-    return Response.json({ ok: true, items: currentPromotions(doc.items, now), prices: doc.prices }, { headers });
+    return Response.json({ ok: true, items: currentPromotions(doc.items, now), prices: doc.prices, spend_rules: doc.spend_rules }, { headers });
   } catch (error) {
     return Response.json({ ok: false, error: error?.code || "promotions_unavailable" }, { status: 503, headers });
   }

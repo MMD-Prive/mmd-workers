@@ -82,3 +82,16 @@ This is exercised with isolated data only. Before binding it for real:
   account before explicit production release or historical application.
 
 Official transaction contract: https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#transactions
+
+## Grant at approval (24 Dec 2026)
+
+`shared/care-back-premium-90.mjs` adds the 90 days to the term that a new approval creates, for
+Premium payments dated 27 Nov through 31 Dec 2026 Bangkok time, once per account. The bonus and the
+term are one new row, so there is no second expiry write and a replayed approval changes nothing.
+The dates follow the public page `/promotion/6-years-care-back`, which replaces the 14 Dec end above.
+
+It does not touch terms approved before the release; members already approved in this window still
+need the separate reviewed adjustment described above. Two different Premium payments of one member
+approved in the same second are not locked against each other. A new X'MAS Premium signup keeps
++180 days, and a member renewing at the signup price keeps the plain term, until the owner decides
+otherwise. The internal authority rejects these terms, so the two paths cannot both grant.

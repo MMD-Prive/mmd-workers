@@ -58,7 +58,7 @@ test('configured Member entrypoint retains live artifact and migration/class exp
  const bytes=fs.readFileSync(path.join(root,'member-pages-worker/live-baseline/member-pages-worker.js'));
  // Pin the integrated renewal artifact, and ensure it is actually bundled by the configured entrypoint.
  assert.ok(Object.keys(bundle.metafile.inputs).some(input=>path.resolve(input)===path.join(root,'member-pages-worker/live-baseline/member-pages-worker.js')));
- assert.equal(createHash('sha256').update(bytes).digest('hex'),'d4a24bbb4733f7bd35d955eba4abbbee2a62115613d8dc49f15415f0fee84b39');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),'d845de256c14e5dd32cbd685f7cfc00ceeb5df47f7f031af8fd2af0476c66ac8');
  assert.deepEqual(config.migrations.map(m=>m.tag),['v1-care-back-birthday-wish','v2-private-preview-gate','v3-remembered-login-device','v5-customer-request-mutation','v6-customer-request-quota']);
  assert.equal(new Set(config.durable_objects.bindings.map(b=>b.name)).size,config.durable_objects.bindings.length);
  const exports=Object.values(bundle.metafile.outputs).flatMap(x=>x.exports);for(const b of config.durable_objects.bindings)assert.ok(exports.includes(b.class_name),b.class_name);

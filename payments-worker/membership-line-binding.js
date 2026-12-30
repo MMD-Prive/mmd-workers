@@ -16,9 +16,10 @@ import { formulaValue, httpError } from "./lib/payment-primitives.js";
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
 export const KNOWN_CUSTOMER_ERROR = "line_binding_known_customer_review_required";
 const AIRTABLE_API = "https://api.airtable.com/v0";
-export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 });
+// Red Card is sold only to a member already on file, so it never binds by LINE at the signup price.
+const SIGNUP_PACKAGES = new Set(["standard", "premium", "mmd_member", "elite"]);
+export const isLineSignupPrice = (prices, code, amount) => SIGNUP_PACKAGES.has(code) && acceptedPrices(prices, "signup", code).has(amount);
 const PUBLIC_LEVELS = new Set(["mmd_member", "elite"]);
-const RENEWAL_AMOUNT = Object.freeze({ standard: 1000, premium: 2500 });
 const STOPPED = new Set(["rejected", "cancelled", "canceled", "blocked", "revoked", "failed", "suspended"]);
 
 export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true";
@@ -26,10 +27,10 @@ export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENAB
 export async function bindMemberByVerifiedLine(env, input) {
   const { proof, paymentRef, packageCode, amountThb, renewalRecordId, knownCustomerChecked } = input;
   if (!lineBindingEnabled(env)) throw httpError(400, "member_email_required_for_membership_payment");
-  const publicRenewal = isPublicRenewalPrice(packageCode, amountThb);
-  if (!SIGNUP_AMOUNT[packageCode] && !publicRenewal) throw httpError(409, "line_binding_package_not_supported");
-  const prices = await paymentPrices(env), isSignupPrice = amountThb === SIGNUP_AMOUNT[packageCode] || acceptedPrices(prices, "signup", packageCode).has(amountThb);
-  const priceAccepted = isSignupPrice || publicRenewal || amountThb === RENEWAL_AMOUNT[packageCode] || acceptedPrices(prices, "renewal", packageCode).has(amountThb);
+  const prices = await paymentPrices(env), publicRenewal = isPublicRenewalPrice(packageCode, amountThb, prices);
+  if (!SIGNUP_PACKAGES.has(packageCode) && !publicRenewal) throw httpError(409, "line_binding_package_not_supported");
+  const isSignupPrice = isLineSignupPrice(prices, packageCode, amountThb);
+  const priceAccepted = isSignupPrice || publicRenewal || acceptedPrices(prices, "renewal", packageCode).has(amountThb);
 
   // The term starts from the transfer date and web slips arrive without one.
   // Stop here: later the money would be recorded with no rights granted.

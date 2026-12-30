@@ -1,9 +1,9 @@
-import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
+import { currentPrice } from "../shared/membership-promotions.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 import { RED_CARD_INTENT_PATH, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION, AIRTABLE_RECORD } from "../shared/red-card-purchase-contract.mjs";
 import { constantTimeEqual } from "./lib/payment-primitives.js";
 import { handleUnifiedPaymentIntent, stablePaymentRef } from "./unified-payment-proof.js";
 
-const packageItem = getPublicMembershipPackage("red_card");
 const allowedKeys = new Set(["session_id", "previous_session_id", "payment_stage", "amount", "package_code", "member_record_id"]);
 
 function json(body, status = 200) {
@@ -23,7 +23,7 @@ export async function handleRedCardCheckout(request, env) {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !allowedKeys.has(key))
     || typeof input.session_id !== "string" || !RED_CARD_SESSION.test(input.session_id)
     || typeof input.previous_session_id !== "string" || !RED_CARD_SESSION.test(input.previous_session_id) || input.previous_session_id === input.session_id
-    || input.payment_stage !== "membership" || input.package_code !== "red_card" || input.amount !== packageItem.amount_thb
+    || input.payment_stage !== "membership" || input.package_code !== "red_card" || !Number.isInteger(input.amount)
     || typeof input.member_record_id !== "string" || !AIRTABLE_RECORD.test(input.member_record_id)) {
     return json({ ok: false, error: "red_card_checkout_context_invalid" }, 400);
   }
@@ -31,7 +31,9 @@ export async function handleRedCardCheckout(request, env) {
   const ref = await stablePaymentRef(sessionId, "membership");
   const priorRef = await stablePaymentRef(input.previous_session_id, "membership");
   try {
-    await ensurePendingLinkedOrder(env, sessionId, ref, memberRecordId, priorRef);
+    // Only the price in force now may be sold.
+    if (input.amount !== currentPrice(await paymentPrices(env), "signup", "red_card")) return json({ ok: false, error: "red_card_checkout_context_invalid" }, 400);
+    await ensurePendingLinkedOrder(env, sessionId, ref, memberRecordId, priorRef, input.amount);
     // Token and JSON are constructed without the member identity. The order is
     // committed and read back before the customer can obtain its payment link.
     return handleUnifiedPaymentIntent(new Request(request.url, {
@@ -68,7 +70,7 @@ async function airtable(env, url, init) {
   return response.json();
 }
 
-async function ensurePendingLinkedOrder(env, sessionId, ref, memberRecordId, priorRef) {
+async function ensurePendingLinkedOrder(env, sessionId, ref, memberRecordId, priorRef, amount) {
   if (!env.AIRTABLE_BASE_ID || !env.AIRTABLE_API_KEY) throw new Error("red_card_airtable_unavailable");
   const url = "https://api.airtable.com/v0/" + encodeURIComponent(env.AIRTABLE_BASE_ID) + "/" +
     encodeURIComponent(env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ");
@@ -92,7 +94,7 @@ async function ensurePendingLinkedOrder(env, sessionId, ref, memberRecordId, pri
     if (!Array.isArray(proof.records)) throw new Error("red_card_proof_unavailable");
     if (proof.records.length || proof.offset) throw reviewNeeded("red_card_order_proof_already_received");
   }
-  const truth = { ref, amount: packageItem.amount_thb, package: "red_card", stage: "membership", session: sessionId, notes: RED_CARD_CHECKOUT_MARKER, member: [memberRecordId] };
+  const truth = { ref, amount, package: "red_card", stage: "membership", session: sessionId, notes: RED_CARD_CHECKOUT_MARKER, member: [memberRecordId] };
   const matches = row => row?.id && Object.entries(truth).every(([key, expected]) => {
     const actual = cell(row, key);
     // Notes also acquire operational annotations later; the dedicated field for

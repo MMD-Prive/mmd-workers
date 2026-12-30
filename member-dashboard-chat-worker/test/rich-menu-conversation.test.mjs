@@ -192,6 +192,17 @@ test("checkpts stops advertising the October pre-renewal CTA after the campaign 
   assert.match(afterCutoff.text, /31 ธ.ค. 2569/);
 });
 
+test("checkpts keeps renewal open for Private members after October", () => {
+  const ask = (level, lifecycle) => resolveCheckptsShortcut({ ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: "resolved",
+    membership: { level, label: level, lifecycle, expire_at: "2027-12-01" }, points: { status: "unavailable" } }, Date.parse("2026-12-24T12:00:00+07:00")).text;
+  for (const lifecycle of ["active", "expired"]) {
+    assert.match(ask("private_premium", lifecycle), /intent=renew&view=package/);
+    for (const level of ["private_premium", "public_member"]) assert.doesNotMatch(ask(level, lifecycle), /31 ต\.ค\.|ปิดแล้ว/);
+  }
+  assert.match(ask("private_premium", "expired"), /เกิน 90 วัน/);
+  assert.doesNotMatch(ask("public_member", "active"), /intent=renew/);
+});
+
 test("Guest/Public SUPPORT offers My Status and protects private fields on unresolved accounts", async () => {
   for (const menu of ["guest", "public"]) await conversation(async ({ tap, send, replies, env }) => {
     env.LINE_AUTO_REPLY_ENABLED = "false";

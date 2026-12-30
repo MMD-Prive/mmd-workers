@@ -59,13 +59,13 @@ test("a new price reaches the signup table, and only the owner can set one", asy
   assert.equal((await post(env, setPrice(0, "signup", "standard", 1290), { actor: { id: "a", role: "admin" } })).status, 403);
   const saved = await (await post(env, setPrice(0, "signup", "standard", 1290))).json();
   assert.deepEqual([rows.standard.price, rows.standard.renew_price], [1290, 1000]);
-  assert.deepEqual(saved.prices.map(row => [row.package_code, row.signup_thb, row.renewal_thb, row.pending]),
-    [["mmd_member", 690, null, false], ["standard", 1290, 1000, false], ["premium", 2999, 2500, false], ["elite", 4990, null, false], ["red_card", 11499, null, false]]);
+  assert.deepEqual(saved.prices.map(row => [row.package_code, row.signup_thb, row.renewal_thb, row.renewal_special_thb, row.min_spend_thb, row.pending]),
+    [["mmd_member", 690, 590, 490, 5000, false], ["standard", 1290, 1000, null, 10000, false], ["premium", 2999, 2500, null, 20000, false], ["elite", 4990, 4490, 3990, 20000, false], ["red_card", 11499, 10499, 9499, 50000, false]]);
   assert.deepEqual([saved.log[0].action, saved.log[0].price.from_thb, saved.log[0].price.amount_thb], ["set_price", 1199, 1290]);
   assert.equal((await post(env, setPrice(1, "renewal", "premium", 2700))).status, 200);
   assert.deepEqual([rows.premium.price, rows.premium.renew_price], [2999, 2700]);
   for (const [audience, code, amount, error] of [["signup", "premium", 1290, "price_means_another_package"], ["signup", "standard", 1000, "price_means_another_package"],
-    ["signup", "standard", 1290.5, "price_invalid"], ["signup", "elite", 5000, "package_invalid"]]) {
+    ["signup", "standard", 1290.5, "price_invalid"], ["renewal_special", "standard", 900, "package_invalid"], ["renewal_special", "elite", 4600, "special_above_regular"]]) {
     assert.equal((await (await post(env, setPrice(2, audience, code, amount))).json()).error, error);
   }
 });
@@ -123,4 +123,25 @@ test("payments page: built file is current, earlier views stay reachable, login 
     assert.equal(gated.status, 303, path);
     assert.match(gated.headers.get("location"), /\/internal\/admin\/login/);
   }
+});
+
+test("the owner changes Elite, Red Card and the spend rule from the page", async () => {
+  const env = store(), html = await (await handleMembershipPromotionsAdmin(new Request(ORIGIN + PROMOTIONS_PATH), env, OWNER, NOW)).text();
+  assert.equal((await post(env, { action: "set_spend", revision: 0, package_code: "elite", min_spend_thb: 1 }, { actor: { id: "a", role: "admin" } })).status, 403);
+  const dom = new JSDOM(html, { url: ORIGIN + PROMOTIONS_PATH, runScripts: "dangerously", beforeParse(w) {
+    w.fetch = async (url, init = {}) => handleMembershipPromotionsAdmin(new Request(ORIGIN + url, { ...init, headers: { ...init.headers, origin: ORIGIN } }), env, OWNER, NOW);
+  } });
+  try {
+    await tick();
+    const d = dom.window.document, submit = async (id, values) => {
+      const form = d.getElementById(id);
+      for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
+      for (let press = 0; press < 2; press++) { form.dispatchEvent(new dom.window.Event("submit", { cancelable: true })); await tick(); }
+      return d.getElementById("message").textContent;
+    };
+    assert.equal(await submit("price-form", { lane: "signup:red_card", amount: "11990" }), "เปลี่ยนราคา สมัครใหม่ Red Card แล้ว");
+    assert.equal(await submit("spend-form", { package_code: "elite", amount: "15000" }), "เปลี่ยนเกณฑ์ Elite แล้ว");
+    assert.match(d.getElementById("log").textContent, /เปลี่ยนเกณฑ์ยอดใช้บริการ · Elite 20,000 → 15,000.*Red Card 11,499 → 11,990/s);
+    assert.match(d.getElementById("prices").textContent, /Elite4,9904,4903,99015,000/);
+  } finally { dom.window.close(); }
 });

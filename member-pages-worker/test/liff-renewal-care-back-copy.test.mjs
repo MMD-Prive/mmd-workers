@@ -33,7 +33,8 @@ test('Premium signup is 2,999 THB for its normal two-year term, not a one-year f
   const html=renewalViewHtml(new Date('2026-10-25T13:00:00+07:00'));
   assert.match(html,/สมัครใหม่ 2,999 บาท \/ 2 ปี/); assert.doesNotMatch(html,/2,999 บาท \/ ปี/);
   assert.match(html,/สมัครใหม่ 1,199 บาท \/ 1 ปี/);
-  assert.match(html,/ไม่บวกโบนัสต่ออายุให้เป็น 3 ปีโดยอัตโนมัติ/);
+  assert.match(html,/ยอดใช้บริการที่ยืนยันแล้วย้อนหลัง 365 วัน/);
+  assert.match(html,/Standard 1,199 บาท . 1 ปี · Premium 2,999 บาท . 2 ปี/);
 });
 
 test('approved November announcement stops exactly at December 1 Bangkok without changing monetary eligibility',()=>{

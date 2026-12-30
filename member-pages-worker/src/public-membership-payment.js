@@ -50,10 +50,10 @@ async function hmacHex(secret, value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function purchaseSessionId(env, lineUserId, packageCode, memberRecordId = "") {
+async function purchaseSessionId(env, lineUserId, packageCode, memberRecordId = "", priceKey = orderPriceKey("signup", packageCode)) {
   const secret = clean(env.LIFF_SESSION_SECRET, 5000);
   if (secret.length < 32) throw new Error("public_membership_session_secret_unavailable");
-  const digest = await hmacHex(secret, "public-membership:" + lineUserId + ":" + packageCode + orderPriceKey("signup", packageCode) + (memberRecordId ? ":account-v1:" + memberRecordId : ""));
+  const digest = await hmacHex(secret, "public-membership:" + lineUserId + ":" + packageCode + priceKey + (memberRecordId ? ":account-v1:" + memberRecordId : ""));
   return "publicmem_" + packageCode + "_" + digest.slice(0, 24);
 }
 
@@ -186,7 +186,8 @@ async function handlePurchase(request, env) {
     }
     const sessionId = await purchaseSessionId(env, session.lineUserId, packageItem.package_code, memberRecordId);
     const previousSessionId = memberRecordId
-      ? await purchaseSessionId(env, session.lineUserId, packageItem.package_code)
+      // Orders from before member binding never carried a price, so look for them without one.
+      ? await purchaseSessionId(env, session.lineUserId, packageItem.package_code, "", "")
       : undefined;
     if (lease) {
       const current = await readSignupCheckoutSession(request, env);

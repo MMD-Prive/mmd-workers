@@ -31,3 +31,10 @@ test("newest final-payment wording beats older booking context", () => {
   });
   assert.equal(x.payment_stage, "final");
 });
+
+test("an amount finds its package, including prices the owner set", () => {
+  const prices = [{ audience: "signup", package_code: "elite", amount_thb: 5290, set_at: "2026-12-24T00:00:00.000Z" }];
+  const guess = (amount_thb, list) => inferPaymentContextFromConversation({ texts: ["ค่าสมาชิกครับ"], amount_thb, prices: list }).package_code;
+  assert.deepEqual([690, 4990, 11499, 1199, 799, 1999, 4490, 5290].map(amount => guess(amount, prices)), ["mmd_member", "elite", "red_card", "standard", "standard", "premium", "elite", "elite"]);
+  assert.equal(guess(5290), "");
+});

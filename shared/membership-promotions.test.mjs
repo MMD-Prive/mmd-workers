@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptedPrices, changePrice, changePromotions, currentPromotions, emptyPromotions, currentPrice, managedPromotion, parsePromotions, readPromotions, writePromotions, paidAtEndedPrice, priceHasEnded } from "./membership-promotions.mjs";
+import { acceptedPrices, changePrice, changePromotions, currentPromotions, emptyPromotions, currentPrice, managedPromotion, parsePromotions, readPromotions, writePromotions, paidAtEndedPrice, priceHasEnded, BUILT_IN_PRICES, BUILT_IN_SPEND, changeSpend, currentSpend, packageForAmount } from "./membership-promotions.mjs";
+import { PUBLIC_RENEWALS } from "./public-renewal.mjs";
 import { applyMembershipPromotion, currentPrivateMembershipPromotion } from "./membership-promotion-policy.mjs";
 import { inferMembershipPayment } from "./payment-intelligence.mjs";
 
@@ -102,7 +103,7 @@ test("a price change applies at once and every earlier price stays payable", () 
   assert.equal(currentPrice(doc.prices, "signup", "standard"), 1390);
   assert.equal(currentPrice([], "signup", "premium"), 2999);
   assert.deepEqual([...acceptedPrices(doc.prices, "signup", "standard")], [1199, 1290, 1390]);
-  assert.equal(acceptedPrices(doc.prices, "signup", "elite").size, 0);
+  assert.equal(acceptedPrices(doc.prices, "signup", "vip").size, 0);
   assert.equal(set(doc, "signup", "standard", 1199).prices.length, 3, "an earlier price may return");
   assert.throws(() => set(doc, "signup", "standard", 1390), /price_unchanged/);
   for (const amount of [690, 1000, 2500, 2999, 999, 4990]) assert.throws(() => set(doc, "signup", "standard", amount), /price_means_another_package/);
@@ -125,4 +126,37 @@ test("an ended price stops selling, and a transfer is judged by the prices of it
   assert.deepEqual([paid(899, "2026-12-22T03:00:00Z"), paid(899, "2026-12-24"), paid(899, "2026-12-24T16:59:00Z")], [false, false, false], "during the promo, or on its last day");
   assert.deepEqual([paid(899, "2026-12-25"), paid(899, "2026-12-24T17:00:00Z"), paid(899, "2026-12-19")], [true, true, true], "after it, or before it began");
   assert.deepEqual([paid(1199, "2026-12-22"), paid(1199, "2026-12-25"), paid(499, "2026-12-25"), paid(899, "")], [false, false, false, false], "paying more, old renewal prices and unknown dates are not held here");
+});
+
+test("Elite, Red Card and Public renewals follow the owner's list, and a special price stays below the regular one", () => {
+  const set = (doc, audience, package_code, amount_thb) => changePrice(doc, { audience, package_code, amount_thb }, { actor: "per" });
+  let doc = set(emptyPromotions(), "signup", "elite", 5290);
+  doc = set(doc, "signup", "red_card", 11990);
+  doc = set(doc, "renewal_special", "elite", 3890);
+  assert.deepEqual([["signup", "elite"], ["signup", "red_card"], ["renewal", "elite"], ["renewal_special", "elite"]].map(([a, c]) => currentPrice(doc.prices, a, c)), [5290, 11990, 4490, 3890]);
+  assert.deepEqual([4990, 3990, 5290, 11990, 499, 590, 7777].map(amount => packageForAmount(doc.prices, amount)), ["elite", "elite", "elite", "red_card", "standard", "mmd_member", ""]);
+  assert.deepEqual([[5290, "elite"], [3890, "elite"]].map(([amount_thb, package_code]) => inferMembershipPayment({ amount_thb, package_code, prices: doc.prices }).inferred_intent), ["membership", "renewal"]);
+  assert.throws(() => set(doc, "renewal_special", "elite", 4600), /special_above_regular/);
+  assert.throws(() => set(doc, "renewal", "elite", 3800), /special_above_regular/);
+  assert.throws(() => set(doc, "renewal_special", "standard", 900), /package_invalid/);
+  assert.throws(() => set(doc, "signup", "elite", 11499), /price_means_another_package/);
+  assert.equal(paidAtEndedPrice([{ audience: "renewal_special", package_code: "elite", amount_thb: 4100, set_at: "2026-12-20T05:00:00.000Z" }], "elite", 3990, "2026-12-25"), true);
+});
+
+test("the built-in Public renewal figures are the same in both shared files", () => {
+  for (const [code, rule] of Object.entries(PUBLIC_RENEWALS)) assert.deepEqual([rule.regular_thb, rule.special_thb, rule.min_spend_thb],
+    [BUILT_IN_PRICES.renewal[code], BUILT_IN_PRICES.renewal_special[code], BUILT_IN_SPEND[code]]);
+});
+
+test("the owner sets how much service spend earns the price, and scheduling a promotion keeps it", () => {
+  const set = (doc, package_code, min_spend_thb) => changeSpend(doc, { package_code, min_spend_thb }, { actor: "per" });
+  const doc = set(emptyPromotions(), "premium", 15000);
+  assert.deepEqual([currentSpend(doc.spend_rules, "premium"), currentSpend(doc.spend_rules, "standard"), currentSpend([], "vip")], [15000, 10000, undefined]);
+  assert.deepEqual([doc.log[0].action, doc.log[0].spend.from_thb], ["set_spend", 20000]);
+  assert.throws(() => set(doc, "premium", 15000), /spend_unchanged/);
+  for (const bad of [-1, 1.5, "5", 1000001, null]) assert.throws(() => set(doc, "premium", bad), /spend_invalid/);
+  assert.throws(() => set(doc, "constructor", 5), /package_invalid/);
+  const next = changePrice(change(doc, draft), { audience: "signup", package_code: "elite", amount_thb: 5290 }, { actor: "per" });
+  assert.deepEqual(next.spend_rules, doc.spend_rules);
+  assert.throws(() => parsePromotions(JSON.stringify({ ...doc, spend_rules: [{ package_code: "premium", min_spend_thb: "1" }] })), /unreadable/);
 });

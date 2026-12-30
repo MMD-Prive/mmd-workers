@@ -11,7 +11,7 @@ import { dispatchPaymentNotification, drainPaymentNotifications } from "../share
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
-import { priceHasEnded } from "../shared/membership-promotions.mjs";
+import { PRICE_AUDIENCES, priceHasEnded } from "../shared/membership-promotions.mjs";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { paymentPrices } from "./membership-promotions-read.js";
 import { readOriginalCheckoutFinalPayment, readOriginalCheckoutFullPayment } from "./confirmation-details.js";
@@ -1085,7 +1085,7 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
     }
     // The public checkout page shows this message and nothing to pay. A bill that already has a slip stays open.
     if (!proof && status !== "paid" && snapshot.payment_stage === "membership" && !ownerRenewalApprovalId(snapshot.session_id) && snapshot.session_id === clean(claims.session_id, 220)
-      && ["signup", "renewal"].some(audience => priceHasEnded(prices, audience, snapshot.package_code, snapshot.amount_thb))) {
+      && PRICE_AUDIENCES.some(audience => priceHasEnded(prices, audience, snapshot.package_code, snapshot.amount_thb))) {
       const headers = new Headers(response.headers);
       headers.delete("content-length");
       return json({ ok: false, error: "membership_price_ended", message: "ราคาของบิลนี้หมดเขตแล้ว กรุณากลับไปเปิดบิลใหม่เพื่อรับราคาปัจจุบันครับ หากโอนแล้วไม่ต้องโอนซ้ำ ให้ส่งสลิปทาง LINE ครับ",

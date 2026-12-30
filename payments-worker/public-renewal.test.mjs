@@ -61,3 +61,13 @@ test("approval accepts a renewal order at its own two prices, and a signup order
   assert.throws(() => check(sid("elite"), "elite", 4990), /amount_mismatch/);
   assert.throws(() => check(sid("elite"), "red_card", 9499), /context_mismatch/);
 });
+
+test("a renewal price the owner set can be sold and approved; the earlier one stays approvable", async () => {
+  const doc = changePrice(emptyPromotions(), { audience: "renewal", package_code: "elite", amount_thb: 4690 }, { actor: "t" });
+  const env = { ...envWith([saved("elite", 4690)]), PAYMENT_SLIP_EVIDENCE: { get: async () => ({ etag: "1", text: async () => JSON.stringify(doc) }) } };
+  assert.equal(await publicRenewalIntentProblem(env, intent("elite", 4690)), "");
+  assert.equal(await publicRenewalIntentProblem(envWith([saved("elite", 4690)]), intent("elite", 4690)), "public_renewal_order_invalid");
+  assert.equal(await publicRenewalIntentProblem({ ...env, PAYMENT_SLIP_EVIDENCE: { get: async () => { throw new Error("down"); } } }, intent("elite", 4690)), "public_renewal_check_unavailable");
+  assert.deepEqual([4690, 4490, 3990, 4990].map(amount => isPublicRenewalPrice("elite", amount, doc.prices)), [true, true, true, false]);
+  assert.equal(isPublicRenewalPrice("red_card", 4690, doc.prices), false);
+});

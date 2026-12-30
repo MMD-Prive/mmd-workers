@@ -15,7 +15,7 @@ test("running promotions are readable by service binding, and a damaged schedule
   const [status, body] = await read(stored(JSON.stringify(doc)));
   assert.deepEqual([status, body.items.map(item => item.id)], [200, ["pr_000000000001"]]);
   assert.doesNotMatch(JSON.stringify(body), /per"|actor/);
-  assert.deepEqual(await read(stored(null)), [200, { ok: true, items: [], prices: [] }]);
+  assert.deepEqual(await read(stored(null)), [200, { ok: true, items: [], prices: [], spend_rules: [] }]);
   assert.deepEqual(await read(stored("{")), [503, { ok: false, error: "promotions_unreadable" }]);
   await assert.rejects(paymentPromotions(stored("{")), { status: 503 });
 });

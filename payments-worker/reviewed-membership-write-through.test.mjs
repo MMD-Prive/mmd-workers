@@ -450,7 +450,7 @@ for (const [packageCode, amount, capability] of [
   assert.equal(receipt.action, "renewal");
   assert.equal(receipt.start_at, active ? priorExpiry : paidAt);
   const expected = packageCode === "premium"
-    ? (active ? "2029-08-30T17:15:00.000Z" : "2028-11-29T17:15:00.000Z")
+    ? (active ? "2029-11-28T17:15:00.000Z" : "2029-02-27T17:15:00.000Z")
     : (active ? "2029-02-26T17:15:00.000Z" : "2028-05-27T17:15:00.000Z");
   assert.equal(receipt.expire_at, expected);
   assert.equal(receipt.membership_term, packageCode === "premium" ? "1_year_plus_1_year" : "1_year_plus_180_days");
@@ -634,5 +634,27 @@ test("December first Standard bonus excludes prior Premium and pre-wave payment"
       payment_ref: "PAY-DEC-STANDARD", amount_thb: 1199, member_email: EMAIL, package_code: "standard",
     }, { paid_at: paidAt });
     assert.equal(plan.promotion, null);
+  }
+});
+
+test("December Premium renewal gives 1+1 only to members who may still have it", async () => {
+  const paid = { paid_at: "2026-12-24T05:00:00.000Z" };
+  const premium = (fields = {}) => {
+    const row = entitlement({ packageCode: "premium", capability: "private_premium" });
+    Object.assign(row.fields, fields); return row;
+  };
+  for (const [fields, date, withheld] of [
+    [{}, "2029-03-31", undefined],
+    [{ membership_term: "1_year_plus_1_year" }, "2028-03-30", "already_received"],
+    [{ membership_term: "1_year_plus_1_year", notes: "promotion=care_back_premium_90_2026" }, "2027-12-31", "already_received"],
+    [{ start_at: "2026-10-05T00:00:00.000Z", notes: "action=signup" }, "2028-03-30", "joined_from_30_sep_2026"],
+  ]) {
+    const h = harness({ entitlements: [premium(fields)] });
+    const request = reviewedRequest({ amount: 2500, packageCode: "premium", extra: paid });
+    const body = await (await reconcileReviewedMembershipEntitlement(request, reviewedResponse(paid), h.env, { now: "2026-12-24T06:00:00.000Z" })).json();
+    assert.equal(body.entitlement_materialized, true, JSON.stringify(body));
+    const saved = createdEntitlements(h)[0].fields;
+    assert.equal(saved.expire_at.slice(0, 10), date);
+    assert.equal(/1\+1 withheld=(\w+)/.exec(saved.notes)?.[1], withheld);
   }
 });

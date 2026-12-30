@@ -34,6 +34,7 @@ test("the signup catalog carries price and promotion dates, and never sells at a
   assert.deepEqual([body.amount, response.headers.get("vary"), orderPriceKey("signup", "mmd_member"), orderPriceKey("signup", "standard")], [790, "Origin", ":thb-790", ""]);
   assert.deepEqual(body.signup_promotions.map(p => [p.package_code, p.bonus_days, p.ends_before]), [["standard", 180, "2027-01-01T00:00:00+07:00"], ["premium", 180, "2027-01-01T00:00:00+07:00"]]);
   assert.deepEqual(body.renewal_promotions.map(p => p.package_code), ["standard"]);
+  assert.deepEqual(body.signup_prices.map(p => p.amount_thb), [790, 4990, 11499, 1199, 2999]);
   const later = await (await offers(() => Response.json({ ok: true, items: [], prices }), "public-membership/catalog", catalog, "2027-01-01T00:00:00+07:00")).json();
   assert.deepEqual(later.signup_promotions, [], "a finished promotion disappears");
   const down = () => new Response("", { status: 503 }), fail = () => assert.fail("must not run");

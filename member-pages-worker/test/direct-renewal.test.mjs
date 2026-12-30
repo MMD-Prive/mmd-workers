@@ -344,7 +344,7 @@ test('Owner review is opt-in, account-bound, read only and does not reroute ordi
   env.LIFF_RENEWAL_OWNER_PAIR='mem_1:'+UID;
   assert.equal(await directRenewal(new Request(ENTRY),env),null);
   const page=await (await directRenewal(new Request(entry),env)).text();
-  assert.match(page,/13 ธ.ค. 2569/);assert.match(page,/id="one"/);
+  assert.match(page,/31 ธ.ค. 2569/);assert.match(page,/id="one"/);assert.match(page,/X'MAS 23–31 ธ.ค. 2569/);
   assert.equal((await directRenewal(new Request(path,{method:'POST',headers}),env)).status,403);
   const data=await (await review()).json();
   assert.equal(data.payment_available,false);assert.equal(data.care.premium90,'review');

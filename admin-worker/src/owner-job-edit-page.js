@@ -103,7 +103,7 @@ async function history(target){
     const d=await api(t,'/v1/admin/jobs/edit?session_id='+encodeURIComponent(target.session_id)+'&history=1');
     if(!current(t)||job!==target)return;
     $('historyBox').hidden=false;$('history').replaceChildren();
-    for(const h of d.history||[]){const p=document.createElement('p');p.className='history';p.textContent=new Date(h.at).toLocaleString('th-TH')+' · '+h.reason+' · '+h.before.model_name+' → '+h.after.model_name+' · '+fmt(h.before.amount)+' → '+fmt(h.after.amount);$('history').append(p);}
+    for(const h of d.history||[]){const p=document.createElement('p');p.className='history';p.textContent=new Date(h.at).toLocaleString('th-TH')+' · '+h.reason+' · '+h.before.model_name+' → '+h.after.model_name+' · '+fmt(h.before.amount)+' → '+fmt(h.after.amount)+(h.before.payout!==h.after.payout?' · ค่าตัวน้อง '+fmt(h.before.payout||0)+' → '+fmt(h.after.payout||0):'')+(h.by?' · แก้โดย '+h.by:'');$('history').append(p);}
     if(!d.history?.length)$('history').textContent='ยังไม่มีการแก้ไขผ่านหน้านี้';
     if(d.pending){saveLocked=true;$('message').textContent='มีรายการบันทึกค้าง กรุณาแจ้งเปอร์พร้อมรหัสงาน';clearRetry();sync();}
   }catch{if(current(t)&&job===target){$('historyBox').hidden=false;$('history').textContent='โหลดประวัติไม่ได้ กรุณาเปิดงานอีกครั้ง';}}

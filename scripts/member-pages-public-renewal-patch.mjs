@@ -8,6 +8,7 @@ const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8"
 const inline = path => read(path).replace(/^import .*\n/gm, "").replace(/^export /gm, "");
 const HELPER = () => `// public renewal: begin (scripts/member-pages-public-renewal-patch.mjs)
 var publicRenewal = (() => {
+const { membershipMinSpend, membershipPrice } = scheduledPromotions;
 ${inline("shared/public-renewal.mjs")}${inline("member-pages-worker/src/public-renewal-offer.js")}return { publicRenewalPackage, resolvePublicRenewalOffer };
 })();
 // public renewal: end
