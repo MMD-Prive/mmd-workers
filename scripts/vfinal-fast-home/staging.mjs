@@ -66,7 +66,7 @@ function clearHome() {
   link.href = '/my-mmd/';
   link.textContent = document.title;
   const main=document.createElement('main');
-  main.className='member-card';
+  main.setAttribute('role','status');
   main.style.cssText='display:grid;place-items:center;padding:28px;margin:20vh auto;width:fit-content';
   link.style.cssText='display:block;padding:14px 20px;background:#241e17;color:#fff4dd;border-radius:8px';
   main.append(link);
