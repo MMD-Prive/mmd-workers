@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { reconcileCanonicalWebRenewalProof } from "./canonical-web-renewal-settlement.js";
+import { emptyPromotions } from "../shared/membership-promotions.mjs";
 
 const LINE_ID = "U1234567890abcdef1234567890abcdef";
 const MEMBER_ID = "MMD-001";
@@ -368,4 +369,30 @@ test("December Premium web renewal gives 1+1 and the 90 days once each", async (
     assert.match(saved.membership_expiry_rule, rule);
     assert.equal(/1\+1 withheld=already_received/.test(saved.notes), Boolean(had.membership_term));
   }
+});
+
+const OWNER_ID = "ra_" + "b".repeat(12), OWNER_SESSION = "ownerrenew_" + OWNER_ID;
+function ownerHarness(amount, approved = true) {
+  const h = harness(), approval = { id: OWNER_ID, member_id: MEMBER_ID, line_user_id: LINE_ID, package_code: "premium", amount_thb: amount,
+    session_id: OWNER_SESSION, issued_at: "2026-12-24T05:00:00.000Z", ...(approved ? {} : { superseded_at: "2026-12-24T06:00:00.000Z" }) };
+  Object.assign(h.tables.payments[0].fields, { session_id: OWNER_SESSION, amount_thb: amount, package_code: "premium", paid_at: "2026-12-24T05:30:00.000Z" });
+  Object.assign(h.tables.renewals[0].fields, { renewal_session_id: OWNER_SESSION, requested_package: "premium", renewal_amount_thb: amount });
+  Object.assign(h.tables.packages[0].fields, { code: "premium", duration_days: 730, renew_price: 2500 });
+  Object.assign(h.tables.entitlements[0].fields, { package_code: "premium", capability: "private_premium", entitlement_level: "premium", start_at: "2024-07-01T00:00:00.000Z", expire_at: "2026-07-01T00:00:00.000Z" });
+  const doc = JSON.stringify({ ...emptyPromotions(), renewal_approvals: [approval] });
+  h.env.PAYMENT_SLIP_EVIDENCE = { get: async () => ({ etag: "e1", text: async () => doc }) };
+  return h;
+}
+test("an owner link at the Premium signup price buys two years without a bonus", async () => {
+  const h = ownerHarness(2999);
+  const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
+  assert.equal(body.entitlement_materialized, true, JSON.stringify(body.renewal_settlement));
+  const row = h.tables.entitlements.at(-1).fields;
+  assert.deepEqual([row.expire_at.slice(0, 10), row.membership_term], ["2028-12-24", "2_years"]);
+});
+test("a replaced owner link gives no rights", async () => {
+  const h = ownerHarness(2999, false);
+  const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
+  assert.notEqual(body.entitlement_materialized, true);
+  assert.equal(h.tables.entitlements.length, 1);
 });
