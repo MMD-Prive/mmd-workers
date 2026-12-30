@@ -144,7 +144,7 @@ async function save(){
     const d=await api(t,'/v1/admin/jobs/edit',body);
     if(!current(t))return;
     pending=null;saveLocked=false;$('confirm').close();$('editor').hidden=true;$('expenseBox').hidden=true;expense=null;
-    $('message').textContent='บันทึกแล้ว · '+modelName+' · ยอดลูกค้า '+fmt(d.amount)+(d.partner_cost?' · ต้นทุนรวม Kendo '+fmt(d.partner_cost):' · ยอดถึงตัว '+fmt(d.payout))+' · คงเหลือ '+fmt(d.remaining);
+    $('message').textContent='บันทึกแล้ว · '+modelName+' · ยอดลูกค้า '+fmt(d.amount)+(d.partner_cost?' · ต้นทุนรวม Kendo '+fmt(d.partner_cost):' · ยอดถึงตัว '+fmt(d.payout))+' · คงเหลือ '+fmt(d.remaining)+(d.model_changed?(d.model_link==='renewed'?' · ลิงก์ของน้องคนเดิมใช้ไม่ได้แล้ว':' · ลิงก์ของน้องคนเดิมใช้ไม่ได้แล้ว แต่ยังออกลิงก์ใหม่ไม่สำเร็จ ให้ออกลิงก์ใหม่จากหน้างานทั้งหมดก่อนส่งให้น้อง'):'');
     history(target);
   }catch(e){if(current(t)){
     $('confirm').close();

@@ -4,14 +4,20 @@ on:
   pull_request:
     paths:
       - "mms-worker/**"
+      - "admin-worker/mms-*.test.mjs"
+      - "admin-worker/src/mms-*.js"
+      - "member-dashboard-chat-worker/src/mms-therapist-workspace.js"
+      - "member-dashboard-chat-worker/test/*mms*.test.mjs"
       - "scripts/upload-mms-worker-version.mjs"
       - ".github/workflows/deploy-mms-worker.yml"
       - ".github/workflows/test-mms-worker.yml"
   push:
-    branches-ignore:
-      - main
     paths:
       - "mms-worker/**"
+      - "admin-worker/mms-*.test.mjs"
+      - "admin-worker/src/mms-*.js"
+      - "member-dashboard-chat-worker/src/mms-therapist-workspace.js"
+      - "member-dashboard-chat-worker/test/*mms*.test.mjs"
       - "scripts/upload-mms-worker-version.mjs"
       - ".github/workflows/deploy-mms-worker.yml"
       - ".github/workflows/test-mms-worker.yml"
@@ -37,11 +43,19 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Install locked browser test dependencies
+        run: npm ci --ignore-scripts --include=dev --no-audit --no-fund
+
       - name: Install mms-worker dependencies
-        run: npm install --prefix mms-worker --ignore-scripts
+        run: npm install --prefix mms-worker --include=dev --ignore-scripts
 
       - name: Test MMS contracts and privacy boundary
         run: npm test --prefix mms-worker
+
+      - name: Test MMS admin and chat with fixtures
+        env:
+          MMS_CHAT_REQUIRE_SQLITE: '1'
+        run: node --test admin-worker/mms-*.test.mjs member-dashboard-chat-worker/test/*mms*.test.mjs
 
       - name: Validate Cloudflare bundle
         working-directory: mms-worker

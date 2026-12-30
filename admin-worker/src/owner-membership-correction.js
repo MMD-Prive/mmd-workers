@@ -209,7 +209,7 @@ async function correct(env, bucket, command, actor, now) {
   const memberId = text(member.fields.member_id), lineUserId = text(member.fields.line_id);
   const entry = { at: new Date(now).toISOString(), by: text(actor.id).slice(0, 120), member_id: memberId, created, reason: input.reason,
     before: created ? null : { level: state.view.level, last_day: state.view.last_day, status: state.view.status, right: target, ended: higher },
-    after: { level: input.level, last_day: input.date } };
+    after: { level: input.level, last_day: input.date }, confirmed_lower: higher.length > 0 && input.lower };
   const key = `${HISTORY}${memberId}/${entry.at.replace(/[:.]/g, "-")}.json`;
   const record = done => bucket.put(key, JSON.stringify({ ...entry, done }), { httpMetadata: { contentType: "application/json" } });
   await record(false); // The old values are safe before anything changes.
@@ -250,7 +250,7 @@ async function history(bucket, memberId) {
   if (!MEMBER_ID.test(memberId)) stop("invalid_request", 400);
   const { objects = [], truncated } = await bucket.list({ prefix: `${HISTORY}${memberId}/`, limit: 100 });
   const rows = await Promise.all(objects.slice(-10).reverse().map(async item => (await bucket.get(item.key))?.json().catch(() => null)));
-  return { more: Boolean(truncated), rows: rows.filter(Boolean).map(({ at, by, reason, created, before, after, done }) => ({ at, by, reason, created, before, after, done })) };
+  return { more: Boolean(truncated), rows: rows.filter(Boolean).map(({ at, by, reason, created, before, after, done, confirmed_lower }) => ({ at, by, reason, created, before, after, done, confirmed_lower: confirmed_lower === true })) };
 }
 
 export async function handleMembershipCorrection(request, env, actor, now = Date.now()) {

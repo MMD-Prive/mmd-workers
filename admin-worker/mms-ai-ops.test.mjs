@@ -179,9 +179,13 @@ test('MMS UI renders all six Kenji states and keeps a canonical v0 visible',asyn
  const ids=new Map();const element=id=>{if(!ids.has(id))ids.set(id,new Element());return ids.get(id);};
  const html=wireMmsAiOpsUi('<head></head><body><section class="panel active" id="overview" aria-labelledby="overviewTitle"></section></body>');
  const code=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)][0][1];
- const context={document:{querySelector:()=>new Element(),getElementById:element,createElement:()=>new Element()},window:{addEventListener(){}},location:{hash:''},AbortController,setTimeout,clearTimeout,Date,fetch:async()=>Response.json(data)};
+ const root=new Element();
+ const copy=new Element(),copyStatus=new Element();
+ root.querySelector=selector=>({'[data-mms-henna-copy]':copy,'[data-mms-henna-copy-status]':copyStatus}[selector]??null);
+ const context={document:{querySelector:selector=>selector==='[data-mms-ai-ops-v1]'?root:null,getElementById:element,createElement:()=>new Element()},window:{addEventListener(){}},location:{hash:''},AbortController,setTimeout,clearTimeout,Date,fetch:async()=>Response.json(data)};
  new Script(code).runInNewContext(context);
  await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(typeof copy.listeners.click,'function');
  assert.match(element('mmsKenjiRuntime').textContent,/ตอบ LINE ปิด.*ใช้ Model ตอบ ปิด.*Shadow ปิด/);
  assert.match(element('mmsKenjiControls').textContent,/หยุดตอบ LINE ไม่ทำงาน Kenji Control · v7/);
  assert.match(element('mmsKenjiControls').textContent,/หยุดตอบ Model ทำงาน Kenji Control · v3/);

@@ -42,15 +42,15 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
   }));
   const jobs=sessions.map((s,i)=>({id:'recJob'+i,fields:{session_id:s.fields.session_id,job_id:'job-test-'+i,events_json:'[]'}}));
   const models=sessions.map(s=>({id:s.fields.model_record_id,fields:{status:'active',working_name:'Test',model_work_lane:s.fields.model_work_lane}}));
-  const stats={attempts:[],writes:[],sessionWrites:[],unexpected:[],lost:false,reject:null,failJobRead:false,failNextReadAfterLostWrite:false};
+  const stats={attempts:[],writes:[],sessionWrites:[],unexpected:[],lost:false,reject:null,etas:{},failReadback:false,failNextReadAfterLostWrite:false};
   const outbound=async req=>{
     const url=new URL(req.url);
     const [,version,baseId,table,id]=url.pathname.split('/').map(decodeURIComponent);
     if(url.hostname==='api.airtable.com'&&version==='v0'&&baseId===base){
       const rows=({sessions,Jobs:jobs,models})[table];
       if(req.method==='GET'){
-        if(table==='Jobs'&&stats.failJobRead){
-          if(stats.failJobRead==='once')stats.failJobRead=false;
+        if(table==='sessions'&&stats.failReadback&&stats.attempts.length>=stats.failReadback){
+          stats.failReadback=false;
           return Response.json({error:'synthetic_read_unavailable'},{status:503});
         }
         if(!rows)return Response.json({error:'not_configured'},{status:404});
@@ -67,40 +67,37 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
         return response;
       }
       if(req.method==='PATCH'&&table==='sessions'&&sessions.some(s=>s.id===id)){
-        const {fields}=await req.json();
-        assert.deepEqual(Object.keys(fields),['model_session_state']);
-        const session=sessions.find(s=>s.id===id);
-        Object.assign(session.fields,fields);
-        stats.sessionWrites.push({id,fields});
-        return Response.json(session);
-      }
-      if(req.method==='PATCH'&&table==='Jobs'&&jobs.some(j=>j.id===id)){
-        const patch=(await req.json()).fields;
-        assert.deepEqual(Object.keys(patch).sort(),['events_json','last_update_at']);
+        const {fields:patch}=await req.json(),session=sessions.find(s=>s.id===id);
+        if(!('model_eta_minutes' in patch)){
+          assert.deepEqual(Object.keys(patch),['model_session_state']);
+          Object.assign(session.fields,patch);
+          stats.sessionWrites.push({id,fields:patch});
+          return Response.json(session);
+        }
+        assert.deepEqual(Object.keys(patch).sort(),['model_eta_minutes','model_eta_updated_at']);
+        const commit=()=>{Object.assign(session.fields,patch);stats.writes.push(id);(stats.etas[id]||=[]).push(patch.model_eta_minutes);};
         stats.attempts.push(id);
         if(stats.reject){
           const failure=stats.reject;stats.reject=null;
           if(failure==='timeout'){
             // The upstream write can survive cancellation of the HTTP request.
-            stats.commitLate=()=>{
-              delete stats.commitLate;
-              Object.assign(jobs.find(j=>j.id===id).fields,patch);
-              stats.writes.push(id);
-            };
+            stats.commitLate=()=>{delete stats.commitLate;commit();};
             await delay(5500);
             return Response.json({error:'synthetic_timeout_without_commit'},{status:504});
           }
           return Response.json({error:'synthetic_rejection'},{status:failure});
         }
-        Object.assign(jobs.find(j=>j.id===id).fields,patch);stats.writes.push(id);
-        stats.afterJobWrite?.();
+        commit();
+        stats.afterEtaWrite?.();
         if(stats.lost){
           stats.lost=false;
-          if(stats.failNextReadAfterLostWrite)stats.failJobRead='once';
+          if(stats.failNextReadAfterLostWrite)stats.failReadback=stats.attempts.length;
           return Response.json({error:'synthetic_response_lost_after_commit'},{status:504});
         }
-        return Response.json(jobs.find(j=>j.id===id));
+        return Response.json(session);
       }
+      // The real Jobs table has no ETA columns: any write to it is refused.
+      if(req.method==='PATCH'&&table==='Jobs')return Response.json({error:{type:'UNKNOWN_FIELD_NAME'}},{status:422});
     }
     stats.unexpected.push([req.method,url.hostname,table]);return Response.json({error:'external_io_blocked'},{status:503});
   };
@@ -111,9 +108,9 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
     compatibilityFlags:['nodejs_compat'],outboundService:outbound,...options});
   const runtime=new Miniflare({durableObjectsPersist,host:'127.0.0.1',log:new Log(LogLevel.ERROR),workers:[
     worker('admin',{bindings:{...common,...flag(flags.admin),MODEL_SESSION_SIGNING_SECRET:secret,AT_SESSIONS__MODEL_RECORD_ID:'model_record_id',AT_SESSIONS__STATE:'model_session_state',AIRTABLE_TABLE_MODELS:'models'},
-      r2Buckets:['PRIVATE_MODEL_MEDIA'],serviceBindings:{EVENTS_WORKER:names.events}}),
+      r2Buckets:{PRIVATE_MODEL_MEDIA:'travel'},serviceBindings:{EVENTS_WORKER:names.events}}),
     // A string binding must never grant entry to the coordinated write path.
-    worker('events',{...(history?{serviceBindings:{LOCAL_ETA_HISTORY:history}}:{}),bindings:{...common,...flag(flags.events),LOCAL_HISTORY_PROTOCOL:protocol,ETA_COORDINATED:'true'},durableObjects:{ETA_INTENTS:{className:'EtaIntentCoordinator',useSQLite:true}}})
+    worker('events',{r2Buckets:{SESSION_COMPLETION_STATE:'travel'},...(history?{serviceBindings:{LOCAL_ETA_HISTORY:history}}:{}),bindings:{...common,...flag(flags.events),LOCAL_HISTORY_PROTOCOL:protocol,ETA_COORDINATED:'true'},durableObjects:{ETA_INTENTS:{className:'EtaIntentCoordinator',useSQLite:true}}})
   ]});
   try{
     const a={fetch:runtime.dispatchFetch.bind(runtime)}, e=await runtime.getWorker(names.events);
@@ -429,9 +426,9 @@ test('local configured Admin -> Events pair',async t=>{
       const b={...make(pub,'local-foreign-owner-0001'),model_record_id:priv.fields.model_record_id};
       check(await f.direct(b,service),403);assert.equal(f.stats.writes.length,0);
     });
-    for(const [i,s] of f.sessions.entries())await t.test(s.fields.model_work_lane+': first writes, uncertain response, old replay and wrong-location share the coordinator',async()=>{
-      const cookie=sessionCookie(s),post=b=>f.action(cookie,b),body=make(s),job=f.jobs[i];
-      const entries=()=>JSON.parse(job.fields.events_json),count=()=>f.stats.writes.filter(id=>id===job.id).length;
+    for(const s of f.sessions)await t.test(s.fields.model_work_lane+': first writes, uncertain response, old replay and wrong-location share the coordinator',async()=>{
+      const cookie=sessionCookie(s),post=b=>f.action(cookie,b),body=make(s);
+      const count=()=>f.stats.writes.filter(id=>id===s.id).length;
       const current=check(await f.get(cookie,'/v1/model/session/current'),200).session;
       assert.equal(current.session_id,s.fields.session_id);assert.equal(current.model_work_lane,s.fields.model_work_lane);
       check(await post({...body,intent_key:''}),400);assert.equal(count(),0);
@@ -447,16 +444,17 @@ test('local configured Admin -> Events pair',async t=>{
       const recovered=(await eight(()=>post(next))).map(r=>check(r,200).eta);
       assert.ok(recovered.every(eta=>eta.updated_at===firstRecovery.updated_at));
       for(const r of await eight(()=>post(body)))assert.equal(check(r,200).eta.updated_at,receipts[0].updated_at);
-      assert.equal(count(),2);assert.deepEqual(entries().map(x=>x.eta_minutes),[15,27]);
+      assert.equal(count(),2);assert.deepEqual(f.stats.etas[s.id],[15,27]);
       const travel=check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200);
       assert.equal(travel.eta.updated_at,recovered[0].updated_at);assert.ok(travel.context_binding);
       const report={action:'report_wrong_location',session_id:s.fields.session_id,context_binding:travel.context_binding,expected_eta_updated_at:travel.eta.updated_at,
         report:{report_id:'local-location-intent-01',current_place:'Other test lobby',eta_minutes:31,transport_mode:'grab_taxi'}};
       check(await post({...report,context_binding:'wrong'}),403,409);
       for(const r of await eight(()=>post(report)))check(r,200);
-      assert.equal(count(),3);assert.deepEqual(entries().map(x=>x.eta_minutes),[15,27,31]);
-      assert.equal(entries().at(-1).location_issue.report_id,report.report.report_id);
-      console.log(s.fields.model_work_lane+': Jobs PATCH=3; ETA events=3; latest=31');
+      assert.equal(count(),3);assert.deepEqual(f.stats.etas[s.id],[15,27,31]);
+      const reported=check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200).eta;
+      assert.equal(reported.location_report.current_place,'Other test lobby');assert.equal(reported.location_report.reported_at,reported.updated_at);
+      console.log(s.fields.model_work_lane+': ETA PATCH=3; latest=31');
     });
     await t.test('a saved intent grants neither the former model nor a closed job permission to replay',async()=>{
       const s=pub,b=make(s),cookie=sessionCookie(s),direct={...b,model_record_id:s.fields.model_record_id};
@@ -477,7 +475,7 @@ for(const failure of [422,429,'timeout'])test(failure==='timeout'
   : 'ETA can advance after upstream '+failure,async()=>{
   const f=await fixture();
   try{
-    const s=f.sessions[0],job=f.jobs[0],post=b=>f.action(sessionCookie(s),b);
+    const s=f.sessions[0],post=b=>f.action(sessionCookie(s),b);
     const before=make(s,'local-rejected-intent-01');
     const after={...before,intent_key:'local-next-intent-0001',eta_minutes:29};
     f.stats.reject=failure;
@@ -485,31 +483,26 @@ for(const failure of [422,429,'timeout'])test(failure==='timeout'
     assert.equal(failed.error,failure==='timeout'?'eta_write_uncertain':'eta_storage_write_failed');
     assert.equal(f.stats.attempts.length,1);assert.equal(f.stats.writes.length,0);
     if(failure==='timeout'){
-      f.stats.failJobRead=true;
+      s.fields.model_eta_updated_at='{invalid';
       assert.equal(check(await post(after),503).error,'eta_reconcile_unavailable');
-      f.stats.failJobRead=false;
-      job.fields.events_json='{invalid';
-      assert.equal(check(await post(after),503).error,'eta_reconcile_unavailable');
-      job.fields.events_json='[]';
+      delete s.fields.model_eta_updated_at;
       for(const r of await eight(()=>post(after)))assert.equal(check(r,409).error,'eta_write_uncertain');
       assert.equal(check(await post(before),409).error,'eta_write_uncertain');
       assert.equal(f.stats.attempts.length,1);
       f.stats.commitLate();
-      const [saved]=JSON.parse(job.fields.events_json);
-      const newer={...after,expected_eta_updated_at:saved.ts};
+      const saved=s.fields.model_eta_updated_at;
+      const newer={...after,expected_eta_updated_at:saved};
       for(const r of await eight(()=>post(newer)))check(r,200);
-      for(const r of await eight(()=>post(before)))assert.equal(check(r,200).eta.updated_at,saved.ts);
-      assert.deepEqual(f.stats.attempts,[job.id,job.id]);
-      assert.deepEqual(f.stats.writes,[job.id,job.id]);
-      assert.deepEqual(JSON.parse(job.fields.events_json).map(e=>e.intent_key),[before.intent_key,after.intent_key]);
+      for(const r of await eight(()=>post(before)))assert.equal(check(r,200).eta.updated_at,saved);
+      assert.deepEqual(f.stats.attempts,[s.id,s.id]);
+      assert.deepEqual(f.stats.etas[s.id],[before.eta_minutes,after.eta_minutes]);
       assert.deepEqual(f.stats.unexpected,[]);
       return;
     }
     const receipts=(await eight(()=>post(after))).map(r=>check(r,200).eta.updated_at);
     assert.equal(new Set(receipts).size,1);
-    assert.deepEqual(f.stats.attempts,[job.id,job.id]);
-    assert.deepEqual(f.stats.writes,[job.id]);
-    assert.deepEqual(JSON.parse(job.fields.events_json).map(e=>e.intent_key),[after.intent_key]);
+    assert.deepEqual(f.stats.attempts,[s.id,s.id]);
+    assert.deepEqual(f.stats.etas[s.id],[after.eta_minutes]);
     assert.equal(check(await post(before),409).error,'eta_context_changed');
     assert.deepEqual(f.stats.unexpected,[]);
   }finally{await f.runtime.dispose();}
@@ -518,22 +511,22 @@ for(const failure of [422,429,'timeout'])test(failure==='timeout'
 test('pre-PATCH validation rejects a mismatched location ETA without blocking that intent key',async()=>{
   const f=await fixture();
   try{
-    const s=f.sessions[0],job=f.jobs[0],b={...make(s),model_record_id:s.fields.model_record_id,
+    const s=f.sessions[0],b={...make(s),model_record_id:s.fields.model_record_id,
       agreed_location:s.fields.location_name,location_report:{report_id:'local-location-invalid-01',current_place:'Other test lobby',
         eta_minutes:30,transport_mode:'grab_taxi'}};
     assert.equal(check(await f.direct(b,service),400).error,'eta_minutes_invalid');
     assert.deepEqual(f.stats.attempts,[]);
     for(const r of await eight(()=>f.direct({...b,eta_minutes:30},service)))check(r,200);
-    assert.deepEqual(f.stats.attempts,[job.id]);assert.deepEqual(f.stats.writes,[job.id]);
+    assert.deepEqual(f.stats.attempts,[s.id]);assert.deepEqual(f.stats.writes,[s.id]);
     assert.deepEqual(f.stats.unexpected,[]);
   }finally{await f.runtime.dispose();}
 });
 
 for(const [laneIndex,from,lost] of [[0,'nearby',true],[0,'nearby',false],[1,'arrived',true],[1,'arrived',false],[1,'en_route',true]]) {
-  test(`wrong-location report from ${from} with ${lost?'lost':'successful'} Jobs response never patches Sessions`,async()=>{
+  test(`wrong-location report from ${from} with ${lost?'lost':'successful'} ETA response never patches the lifecycle`,async()=>{
     const f=await fixture();
     try{
-      const session=f.sessions[laneIndex],job=f.jobs[laneIndex],cookie=sessionCookie(session);
+      const session=f.sessions[laneIndex],cookie=sessionCookie(session);
       const setState=value=>{session.fields.state=session.fields.model_session_state=value;};
       setState(from);
       const travel=check(await f.get(cookie,'/v1/model/session/travel?session_id='+session.fields.session_id),200);
@@ -542,7 +535,7 @@ for(const [laneIndex,from,lost] of [[0,'nearby',true],[0,'nearby',false],[1,'arr
           current_place:'Other fixture lobby',eta_minutes:31,transport_mode:'grab_taxi'}};
       let lastReadState;
       f.stats.lost=lost;
-      if(from==='nearby')f.stats.afterJobWrite=()=>{
+      if(from==='nearby')f.stats.afterEtaWrite=()=>{
         f.stats.afterSessionRead=snapshot=>{
           // Response.json has already serialized the last GET as nearby.
           lastReadState=snapshot.fields.model_session_state;
@@ -562,9 +555,11 @@ for(const [laneIndex,from,lost] of [[0,'nearby',true],[0,'nearby',false],[1,'arr
         assert.equal(session.fields.model_session_state,'arrived');
       }
       assert.deepEqual(f.stats.sessionWrites,[]);
-      assert.deepEqual(f.stats.attempts,[job.id]);
-      assert.deepEqual(f.stats.writes,[job.id]);
-      assert.deepEqual(JSON.parse(job.fields.events_json).map(event=>event.location_issue?.report_id),[body.report.report_id]);
+      assert.deepEqual(f.stats.attempts,[session.id]);
+      assert.deepEqual(f.stats.writes,[session.id]);
+      setState('en_route');
+      const {eta}=check(await f.get(cookie,'/v1/model/session/travel?session_id='+session.fields.session_id),200);
+      assert.equal(eta.location_report.current_place,body.report.current_place);
       assert.deepEqual(f.stats.unexpected,[]);
     }finally{await f.runtime.dispose();}
   });
@@ -573,7 +568,7 @@ for(const [laneIndex,from,lost] of [[0,'nearby',true],[0,'nearby',false],[1,'arr
 test('repeated absence after a gateway timeout is not proof the PATCH cannot commit',async()=>{
   const f=await fixture();
   try{
-    const s=f.sessions[0],job=f.jobs[0],post=b=>f.action(sessionCookie(s),b),before=make(s);
+    const s=f.sessions[0],post=b=>f.action(sessionCookie(s),b),before=make(s);
     const after={...before,intent_key:'local-unresolved-next-01',eta_minutes:32};
     f.stats.reject=504;
     check(await post(before),503);
@@ -581,9 +576,9 @@ test('repeated absence after a gateway timeout is not proof the PATCH cannot com
       for(const r of await eight(i=>post(i%2?before:after)))
         assert.equal(check(r,409).error,'eta_write_uncertain');
     }
-    assert.deepEqual(f.stats.attempts,[job.id]);
+    assert.deepEqual(f.stats.attempts,[s.id]);
     assert.deepEqual(f.stats.writes,[]);
-    assert.deepEqual(JSON.parse(job.fields.events_json),[]);
+    assert.equal(s.fields.model_eta_updated_at,undefined);
     assert.deepEqual(f.stats.unexpected,[]);
   }finally{await f.runtime.dispose();}
 });
@@ -591,19 +586,18 @@ test('repeated absence after a gateway timeout is not proof the PATCH cannot com
 test('a new ETA reconciles a committed pending intent after the first readback fails',async()=>{
   const f=await fixture();
   try{
-    const s=f.sessions[1],job=f.jobs[1],post=b=>f.action(sessionCookie(s),b),before=make(s);
+    const s=f.sessions[1],post=b=>f.action(sessionCookie(s),b),before=make(s);
     f.stats.lost=true;
     f.stats.failNextReadAfterLostWrite=true;
     check(await post(before),503);
-    assert.equal(f.stats.failJobRead,false,'the first request tried the readback');
-    assert.deepEqual(f.stats.attempts,[job.id]);
-    const [saved]=JSON.parse(job.fields.events_json);
-    assert.equal(saved.intent_key,before.intent_key);
-    const after={...before,intent_key:'local-next-intent-0002',eta_minutes:31,expected_eta_updated_at:saved.ts};
+    assert.equal(f.stats.failReadback,false,'the first request tried the readback');
+    assert.deepEqual(f.stats.attempts,[s.id]);
+    const saved=s.fields.model_eta_updated_at;assert.ok(saved);
+    const after={...before,intent_key:'local-next-intent-0002',eta_minutes:31,expected_eta_updated_at:saved};
     assert.equal(check(await post(after),200).eta.eta_minutes,31);
-    for(const r of await eight(()=>post(before)))assert.equal(check(r,200).eta.updated_at,saved.ts);
-    assert.deepEqual(f.stats.attempts,[job.id,job.id]);assert.deepEqual(f.stats.writes,[job.id,job.id]);
-    assert.deepEqual(JSON.parse(job.fields.events_json).map(e=>e.intent_key),[before.intent_key,after.intent_key]);
+    for(const r of await eight(()=>post(before)))assert.equal(check(r,200).eta.updated_at,saved);
+    assert.deepEqual(f.stats.attempts,[s.id,s.id]);
+    assert.deepEqual(f.stats.etas[s.id],[before.eta_minutes,after.eta_minutes]);
     assert.deepEqual(f.stats.unexpected,[]);
   }finally{await f.runtime.dispose();}
 });
@@ -620,13 +614,12 @@ for(const [name,history,flags,status,error] of [
   const f=await fixture(history?async req=>{sink.push(req.method);return new Response(null,{status:500});}:null,undefined,'immutable-v1',flags);
   try{
     for(const s of f.sessions){
-      const cookie=sessionCookie(s),job=f.jobs.find(j=>j.fields.session_id===s.fields.session_id);
-      const before=job.fields.events_json;
+      const cookie=sessionCookie(s);
       const r=await f.action(cookie,make(s,'half-config-intent-'+s.id.slice(-1).padStart(4,'0')));
       assert.equal(r.status,status,JSON.stringify(r));assert.equal(r.body.error,error);
       const travel=check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200);
       if(flags.admin)assert.equal(travel.eta.status,'unavailable');
-      assert.equal(job.fields.events_json,before);
+      assert.equal(s.fields.model_eta_updated_at,undefined);
     }
     assert.deepEqual(f.stats.attempts,[]);assert.deepEqual(f.stats.writes,[]);
     assert.deepEqual(sink,[]);assert.deepEqual(f.stats.unexpected,[]);

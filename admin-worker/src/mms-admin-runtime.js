@@ -1,10 +1,11 @@
 import { renderMmsAdminShell } from './mms-admin-shell.js';
 import { MMS_LOGO_PATH, mmsLogoResponse } from './mms-internal-logo-asset.mjs';
-import coreWorker, { isAuthed } from "./index.js";
+import { isAuthed } from "./index.js";
 import { hasValidAdminBrowserSession } from "./admin-browser-session.js";
 import { wireMmsApproveUi } from "./mms-admin-approve-ui.js";
 import { wireMmsAdminMobileBundle } from "./mms-admin-mobile-bundle.js";
 import { wireMmsJobsUi } from "./mms-admin-jobs-ui.js";
+import { wireMmsQuoteUi } from "./mms-admin-quote-ui.js";
 import { renderMmsAdminPage } from "./mms-admin-page.js";
 import { wireMmsWorkspaceUi } from "./mms-admin-workspace-ui.js";
 import { readMmsAiOps } from "./mms-ai-ops-read.js";
@@ -12,7 +13,6 @@ import { wireMmsAiOpsUi } from "./mms-ai-ops-ui.js";
 import { handleRelaxSpaAdmin, isRelaxSpaAdminRequest } from "./relax-spa-admin.js";
 import {
   appendMmsJobReceipt,
-  buildMmsCanonicalJobPayload,
   linkedPrebookingFromNotes,
   linkedSessionFromNotes,
 } from "./mms-job-bridge.js";
@@ -99,7 +99,7 @@ export async function handleMmsAdminRequest(request, env = {}) {
   if (path === PAGE_PATH) {
     if (method !== "GET" && method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
     const build = mmsAdminBuild(env);
-    const page = renderMmsAdminShell(stampMmsAdminBuild(wireMmsAiOpsUi(wireMmsWorkspaceUi(wireMmsJobsUi(wireMmsAdminMobileBundle(wireMmsApproveUi(renderMmsAdminPage()))))), build))
+    const page = renderMmsAdminShell(stampMmsAdminBuild(wireMmsAiOpsUi(wireMmsWorkspaceUi(wireMmsQuoteUi(wireMmsJobsUi(wireMmsAdminMobileBundle(wireMmsApproveUi(renderMmsAdminPage())))))), build))
       .replace('<div id="attentionList"', '<a class="btn primary" href="/internal/admin/mms/relax-spa">Relax Spa by 9 · แนะนำคนและส่วนแบ่ง</a><div id="attentionList"');
     const response = html(page);
     response.headers.set("x-mmd-admin-build", build);
@@ -158,6 +158,14 @@ export async function handleMmsAdminRequest(request, env = {}) {
     return proxyJson(request, env, `/internal/mms/admin/therapists/${therapist[1]}`);
   }
 
+  const prebookingQuote = path.match(/^\/v1\/admin\/mms\/prebookings\/(mmspre_[a-f0-9]{24})\/quote$/);
+  if (prebookingQuote) {
+    if (method !== "GET" && method !== "POST") return methodNotAllowed(["GET", "POST"]);
+    const origin = request.headers.get("origin");
+    if (method === "POST" && origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
+    return proxyJson(request, env, `/internal/mms/admin/prebookings/${prebookingQuote[1]}/quote`);
+  }
+
   const prebookingJob = path.match(/^\/v1\/admin\/mms\/prebookings\/(mmspre_[a-f0-9]{24})\/job$/);
   if (prebookingJob && method === "POST") {
     return createMmsCanonicalJob(request, env, prebookingJob[1]);
@@ -213,56 +221,9 @@ async function createMmsCanonicalJob(request, env, prebookingId) {
     });
   }
 
-  let payload;
-  try {
-    payload = buildMmsCanonicalJobPayload(prebooking, snapshot.therapists || [], input.data);
-  } catch (error) {
-    return json({ ok: false, error: clean(error?.code || error?.message || "mms_job_bridge_invalid") }, 400);
-  }
-
-  const headers = new Headers({
-    accept: "application/json",
-    "content-type": "application/json",
-  });
-  const authorization = clean(request.headers.get("Authorization"));
-  const origin = clean(request.headers.get("Origin"));
-  const confirmKey = clean(request.headers.get("X-Confirm-Key"));
-  if (authorization) headers.set("Authorization", authorization);
-  if (origin) headers.set("Origin", origin);
-  if (confirmKey) headers.set("X-Confirm-Key", confirmKey);
-
-  const response = await coreWorker.fetch(new Request(new URL("/v1/admin/job/create", request.url), {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-  }), env, {});
-  const created = await response.json().catch(() => ({}));
-  if (!response.ok || created?.ok === false) {
-    return json({
-      ok: false,
-      error: clean(created?.error?.message || created?.error || "mmd_job_create_failed"),
-    }, response.status || 502);
-  }
-
-  const sessionId = clean(created.session_id);
-  const paymentRef = clean(created.payment_ref);
-  if (!sessionId) return json({ ok: false, error: "mmd_job_create_missing_session" }, 502);
-
-  const receiptPersisted = await persistMmsJobReceipt(env, prebooking, {
-    prebookingId,
-    sessionId,
-    paymentRef,
-  });
-
-  return json({
-    ok: true,
-    linked: true,
-    existing: false,
-    prebooking_id: prebookingId,
-    session_id: sessionId,
-    payment_ref: paymentRef,
-    receipt_persisted: receiptPersisted,
-  });
+  // New MMS bookings are priced and paid in MY MMS. Creating an MMD job here
+  // would open a second bill for the same booking.
+  return json({ ok: false, error: "mms_job_uses_quote" }, 409);
 }
 
 async function readMmsSnapshot(env) {

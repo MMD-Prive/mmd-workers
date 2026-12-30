@@ -39,7 +39,8 @@ export function projectJob(session,summary,simulated=false) {
   for(const p of summary.records){
     check(['deposit','final'].includes(p.stage) && !p.reversed);
     const owners=p.record.fields.fldcrLuJijj7xr0y8;
-    check(Array.isArray(owners)&&owners.length===1&&owners[0]===identity.client_record_id);
+    // Bills are found by session. Create Job leaves the client empty; one that is present must agree.
+    check(owners===undefined||(Array.isArray(owners)&&(!owners.length||(owners.length===1&&owners[0]===identity.client_record_id))));
   }
   check(summary.records.every(p=>p.verified || (p.status==='pending' && p.verification==='pending_review')));
   check(summary.records.length<=2);

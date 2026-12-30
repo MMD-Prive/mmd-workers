@@ -8,7 +8,7 @@ import modelWorker from '../admin-worker/src/model-liff-worker.js';
 import { notifyTravelEvent } from '../admin-worker/src/model-travel-notification.js';
 
 import { TravelTestBucket, MODEL, travelFixture, jpeg } from './model-travel-fixtures.mjs';
-import { resolveTravelEta, travelState } from './model-travel-store.mjs';
+import { resolveTravelEta, saveLocationReport, travelState } from './model-travel-store.mjs';
 const digest = async bytes => Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
 const input = (key = 'fixture-key-00000001', text = 'รถติดเล็กน้อยครับ', photos = []) => ({ key, text, photos });
 const photoSpec = async () => ({ type: 'image/jpeg', size: jpeg.length, sha256: await digest(jpeg) });
@@ -77,10 +77,8 @@ test('serialized null is unavailable while genuinely absent or empty events rema
   for (const value of ['null', ' null ', '{}', 'false', '""']) {
     assert.equal(travelEtaFromEvents(value).status, 'unavailable', value);
   }
-  const {env, record} = travelFixture(), original = env.AIRTABLE_HTTP.fetch;
-  env.AIRTABLE_HTTP.fetch = async request => new URL(request.url).pathname.endsWith('/Jobs')
-    ? Response.json({records:[{id:'recJob',fields:{session_id:record.fields.session_id,events_json:'null'}}]})
-    : original(request);
+  const {env, record} = travelFixture();
+  record.fields.model_eta_minutes = null;
   assert.equal((await projectTravel(env, record)).eta.status, 'unavailable');
   const response = await handleMemberAppSessionApi(new Request('https://mmdbkk.com/api/member/app/session/current?session_id=sess_FIXTURE'), env, async () => ({lineUserId:record.fields.line_user_id,memberId:record.fields.member_id}));
   const body = await response.json();
@@ -100,21 +98,35 @@ test('legacy and shared endpoints agree on aliases, conflicts and terminal ETA',
   record.fields.session_state='arrived';assert.equal(travelState(record),'checking');
 });
 
-test('owned ETA distinguishes no event from invalid/missing/ambiguous/unavailable Jobs', async () => {
-  const now=Date.now();
-  for(const kind of ['no-event','no-job','duplicate','wrong-job','malformed','timeout']) {
+test('owned ETA distinguishes no ETA from an invalid one or an unreadable report ledger', async () => {
+  const now=Date.now(),at=new Date(now).toISOString();
+  for(const [kind,minutes,updated] of [['no-event',null,null],['half',null,at],['half',15,null],['malformed',15,'{broken'],['future',15,new Date(now+120000).toISOString()],['ledger',15,at]]) {
     const {env,record}=travelFixture();
-    env.AIRTABLE_HTTP.fetch=async()=>{
-      if(kind==='timeout')throw new Error('timeout');
-      const job={fields:{session_id:kind==='wrong-job'?'sess_OTHER':record.fields.session_id,events_json:kind==='malformed'?'{broken':'[]'}};
-      return Response.json({records:kind==='no-job'?[]:kind==='duplicate'?[job,job]:[job]});
-    };
+    Object.assign(record.fields,{model_eta_minutes:minutes,model_eta_updated_at:updated});
+    if(kind==='ledger')env.PRIVATE_MODEL_MEDIA.get=async()=>{throw new Error('timeout');};
     const eta=await resolveTravelEta(env,record,now);
     assert.equal(eta.status,kind==='no-event'?'missing':'unavailable',kind);
     assert.equal(eta.arrival_at,null);
   }
   for(const malformed of ['{}','{broken','x'.repeat(64001),42])assert.equal(travelEtaFromEvents(malformed,now).status,'unavailable');
   for(const value of [true,[],{},null,0,241,1.5])assert.equal(travelEtaFromEvents([{event:'eta_update',eta_minutes:value,ts:new Date(now).toISOString()}],now).status,'unavailable');
+});
+
+test('a wrong-location report counts only once the ETA it came with is saved', async () => {
+  const {env,record}=travelFixture(),now=Date.now(),iso=ms=>new Date(ms).toISOString(),sid=record.fields.session_id;
+  Object.assign(record.fields,{location_name:'Venue',model_eta_minutes:20,model_eta_updated_at:iso(now-60000)});
+  const report={report_id:'report-0001',current_place:'Other lobby',transport_mode:'grab_taxi',eta_minutes:12,agreed_location:'Venue',binding:await travelBinding(record)};
+  await saveLocationReport(env,sid,{...report,reported_at:iso(now)});
+  let eta=await resolveTravelEta(env,record,now);
+  assert.equal(eta.location_report,undefined);assert.equal(eta.arrival_at,iso(now-60000+20*60000));
+  Object.assign(record.fields,{model_eta_minutes:12,model_eta_updated_at:iso(now)});
+  eta=await resolveTravelEta(env,record,now);
+  assert.deepEqual(eta.location_report,{current_place:'Other lobby',agreed_location:'Venue',transport_mode:'grab_taxi',reported_at:iso(now)});
+  // A later plain ETA keeps the report; a replacement model does not inherit it.
+  Object.assign(record.fields,{model_eta_minutes:5,model_eta_updated_at:iso(now+1000)});
+  assert.equal((await resolveTravelEta(env,record,now+1000)).location_report.current_place,'Other lobby');
+  record.fields['Canonical Model']=['recReplacement'];
+  assert.equal((await resolveTravelEta(env,record,now+1000)).location_report,undefined);
 });
 
 test('both apps share hour/minute, exact boundary, expired and lifecycle semantics', () => {

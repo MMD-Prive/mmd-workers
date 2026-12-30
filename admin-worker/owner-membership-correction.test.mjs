@@ -118,7 +118,10 @@ test("choosing a lower level needs a clear yes, ends the higher right at once an
   assert.deepEqual((await save(w, item, { level: "premium", lower: true })).item.right_level, "premium");
   assert.deepEqual(active(w).capability_state.active, ["private_premium"]);
   assert.deepEqual(active(w).capability_state.grace, []);
-  assert.equal((await post(w.env, { action: "history", member_id: "m1" })).rows[0].before.ended[0].expire_at, "2028-07-31T16:59:59.999Z");
+  const [audit] = (await post(w.env, { action: "history", member_id: "m1" })).rows;
+  assert.equal(audit.before.ended[0].expire_at, "2028-07-31T16:59:59.999Z");
+  assert.equal(audit.confirmed_lower, true);
+  assert.equal(audit.done, true);
   listed(w);
   [item] = await find(w, "m1");
   assert.equal((await save(w, item, { level: "vip", last_day: "2028-07-31" })).item.right_level, "vip");
@@ -232,6 +235,9 @@ test("the page finds a member, shows the difference and saves", async () => {
     field.last_day.value = "2027-12-31"; field.last_day.oninput(); field.reason.value = "ตรวจแล้ว";
     assert.match($("confirm").textContent, /Standard ใช้ได้ถึง 31 ธันวาคม 2570/);
     send($("form")); await wait();
+    assert.match($("message").textContent, /กรุณายืนยันระดับและวันหมดอายุ/);
+    assert.equal(w.members[0].fields["Membership Expiry"], "2027-01-31");
+    field.checked.checked = true; send($("form")); await wait();
     assert.match($("message").textContent, /บันทึกแล้ว/);
     assert.equal(w.members[0].fields["Membership Expiry"], "2027-12-31");
     $("results").querySelector("button").click(); await wait();
@@ -239,6 +245,9 @@ test("the page finds a member, shows the difference and saves", async () => {
     field.level.value = "elite"; field.level.onchange();
     assert.match($("lower").textContent, /สิทธิ์ Standard จะหยุดทันที/);
     field.reason.value = "ลดระดับ"; send($("form")); await wait();
+    assert.match($("message").textContent, /กรุณายืนยันระดับและวันหมดอายุ/);
+    assert.equal(w.members[0].fields["Membership Tier"], "Standard");
+    field.checked.checked = true; send($("form")); await wait();
     assert.match($("message").textContent, /บันทึกแล้ว: Elite/);
   } finally { dom.window.close(); }
 });

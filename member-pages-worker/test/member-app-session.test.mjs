@@ -25,18 +25,9 @@ function sessionRecord(overrides = {}) {
   };
 }
 
-function jobRecord(events = []) {
-  return {
-    id: "recJob123",
-    fields: {
-      session_id: "SESSION-001",
-      events_json: JSON.stringify(events),
-      model_private_gps: "must-never-leak",
-    },
-  };
-}
+const eta = (model_eta_minutes, at = Date.now()) => ({ model_eta_minutes, model_eta_updated_at: new Date(at).toISOString() });
 
-function envWith(record = sessionRecord(), { jobRecords = [] } = {}) {
+function envWith(record = sessionRecord()) {
   let current = structuredClone(record);
   const writes = [];
   const reads = { sessions: 0, jobs: 0 };
@@ -57,7 +48,7 @@ function envWith(record = sessionRecord(), { jobRecords = [] } = {}) {
         const table = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1) || "");
         if (table === "Jobs") {
           reads.jobs += 1;
-          return Response.json({ records: jobRecords });
+          return Response.json({ records: [] });
         }
         reads.sessions += 1;
         return Response.json({ records: [current] });
@@ -101,18 +92,16 @@ test("MISSION uses exact payment evidence and denies conflicts/unknown values", 
 });
 
 test("legacy current/context ETA follows shared lifecycle and separates unavailable from missing", async () => {
-  const event={event:'eta_update',eta_minutes:85,ts:new Date().toISOString()};
   for (const [state,status,label] of [['en_route','active','คาดว่าจะถึงในอีก 1 ชม. 25 นาที'],['on_the_way','active','คาดว่าจะถึงในอีก 1 ชม. 25 นาที'],['arrived','inactive','โมเดลถึงแล้ว'],['completed','inactive',null],['cancelled','inactive',null]]) {
     for (const path of ['/api/member/app/session/current?session_id=SESSION-001','/api/member/app/session/context?t=valid-token']) {
-      const env=envWith(sessionRecord({session_state:state}),{jobRecords:[jobRecord([event])]});
+      const env=envWith(sessionRecord({session_state:state,...eta(85)}));
       const res=await handleMemberAppSessionApi(request(path),env,readIdentity);const json=await res.json();const body=json.session||json;
       assert.equal(body.eta?.status,status,state);assert.equal(body.etaLabel,label,state);
       assert.equal(env.writes.length,0);
     }
   }
-  for (const [kind,records] of [['missing',[jobRecord([])]],['no-job',[]],['duplicate',[jobRecord([]),jobRecord([])]],['malformed',[jobRecord([])]]]) {
-    if(kind==='malformed')records[0].fields.events_json='{broken';
-    const res=await handleMemberAppSessionApi(request('/api/member/app/session/current'),envWith(sessionRecord({session_state:'en_route'}),{jobRecords:records}),readIdentity);
+  for (const [kind,fields] of [['missing',{}],['no-minutes',{...eta(10),model_eta_minutes:null}],['no-time',{model_eta_minutes:10}],['malformed',{...eta(10),model_eta_updated_at:'{broken'}]]) {
+    const res=await handleMemberAppSessionApi(request('/api/member/app/session/current'),envWith(sessionRecord({session_state:'en_route',...fields})),readIdentity);
     assert.equal((await res.json()).eta?.status,kind==='missing'?'missing':'unavailable',kind);
   }
 });
@@ -250,14 +239,9 @@ test("MY MMD reads an unambiguous Model Console state without a customer write",
   assert.equal((await conflict.json()).lifecycle, "checking");
 });
 
-test("MY MMD derives its ETA label from the newest active ETA event", async () => {
+test("MY MMD derives its ETA label from the ETA saved on the Session", async () => {
   const now = Date.now();
-  const env = envWith(sessionRecord({ session_state:'en_route', customer_eta_label: "legacy label must not win" }), {
-    jobRecords: [jobRecord([
-      { ts: new Date(now - 2 * 60_000).toISOString(), event: "eta_update", by: "model", eta_minutes: 70 },
-      { ts: new Date(now).toISOString(), event: "eta_update", by: "model", eta_minutes: 25, source: "mmd_model_dashboard" },
-    ])],
-  });
+  const env = envWith(sessionRecord({ session_state:'en_route', customer_eta_label: "legacy label must not win", ...eta(25, now) }));
 
   const response = await handleMemberAppSessionApi(request("/api/member/app/session/current"), env, readIdentity);
   const body = await response.json();
@@ -265,17 +249,13 @@ test("MY MMD derives its ETA label from the newest active ETA event", async () =
   assert.equal(body.etaLabel, "คาดว่าจะถึงในอีก 25 นาที");
   assert.equal(body.etaUpdatedAt, new Date(now).toISOString());
   assert.equal(body.etaStale, false);
-  assert.equal(env.reads.jobs, 1);
+  assert.equal(env.reads.jobs, 0);
   assert.doesNotMatch(JSON.stringify(body), /events_json|model_private_gps|mmd_model_dashboard|legacy label/i);
 });
 
-test("expired ETA events clear stale labels instead of falling back to customer_eta_label", async () => {
+test("an expired ETA clears stale labels instead of falling back to customer_eta_label", async () => {
   const now = Date.now();
-  const env = envWith(sessionRecord({ session_state:'en_route', customer_eta_label: "stale legacy ETA" }), {
-    jobRecords: [jobRecord([
-      { ts: new Date(now - 21 * 60_000).toISOString(), event: "eta_update", eta_minutes: 20 },
-    ])],
-  });
+  const env = envWith(sessionRecord({ session_state:'en_route', customer_eta_label: "stale legacy ETA", ...eta(20, now - 21 * 60_000) }));
 
   const response = await handleMemberAppSessionApi(request("/api/member/app/session/current"), env, readIdentity);
   const body = await response.json();
@@ -285,7 +265,7 @@ test("expired ETA events clear stale labels instead of falling back to customer_
   assert.equal(body.etaStale, true);
 });
 
-test("missing or unavailable Jobs events never revive an unverified legacy ETA", async () => {
+test("a missing ETA never revives an unverified legacy ETA", async () => {
   const env = envWith(sessionRecord({ customer_eta_label: "old ETA must not appear" }));
   const response = await handleMemberAppSessionApi(request("/api/member/app/session/current"), env, readIdentity);
   const body = await response.json();
@@ -293,15 +273,6 @@ test("missing or unavailable Jobs events never revive an unverified legacy ETA",
   assert.equal(body.etaUpdatedAt, null);
   assert.equal(body.etaStale, false);
   assert.doesNotMatch(JSON.stringify(body), /old ETA must not appear/);
-
-  const unavailable = envWith(sessionRecord({ customer_eta_label: "old ETA must not appear" }));
-  unavailable.AIRTABLE_HTTP.fetch = async (request) => {
-    if (decodeURIComponent(new URL(request.url).pathname.split("/").at(-1) || "") === "Jobs") throw new Error("offline");
-    return Response.json({ records: [sessionRecord({ customer_eta_label: "old ETA must not appear" })] });
-  };
-  const failedRead = await handleMemberAppSessionApi(request("/api/member/app/session/current"), unavailable, readIdentity);
-  assert.equal(failedRead.status, 200);
-  assert.equal((await failedRead.json()).etaLabel, null);
 });
 
 test("ETA event parser ignores malformed entries and chooses the newest valid timestamp", () => {

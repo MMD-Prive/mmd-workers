@@ -65,6 +65,6 @@ $("past").append(el("h2","แก้ล่าสุด"));for(const h of d.rows)$
 $("find").onsubmit=async e=>{e.preventDefault();$("edit").hidden=true;current=null;const d=await call({action:"search",query:$("query").value});if(d){items=d.items;draw()}};
 field.level.onchange=field.last_day.oninput=()=>{field.checked.checked=false;promise()};
 $("cancel").onclick=()=>{$("edit").hidden=true;current=null};
-form.onsubmit=async e=>{e.preventDefault();if(!current)return;const x=current,d=await call({action:"save",kind:x.kind,id:x.id,seen:x.seen,level:field.level.value,last_day:field.last_day.value,lower:Boolean(lowers()),reason:field.reason.value,...(x.kind==="client"?{joined:field.joined.value}:{})});
+form.onsubmit=async e=>{e.preventDefault();if(!current)return;if(!field.checked.checked){say("กรุณายืนยันระดับและวันหมดอายุก่อนบันทึก",true);return}const x=current,d=await call({action:"save",kind:x.kind,id:x.id,seen:x.seen,level:field.level.value,last_day:field.last_day.value,lower:Boolean(lowers()&&field.checked.checked),reason:field.reason.value,...(x.kind==="client"?{joined:field.joined.value}:{})});
 if(!d)return;items=items.map(i=>i===x?{...d.item,customer_name:x.customer_name||(x.kind==="client"?x.name:"")}:i);$("edit").hidden=true;current=null;draw();say(d.item.matches?"บันทึกแล้ว: "+level(d.item.level)+" ใช้ได้ถึง "+day(d.item.last_day):"บันทึกแล้วแต่สองตารางยังไม่ตรงกัน ตรวจอีกครั้ง",!d.item.matches)};
 </script></body></html>`;

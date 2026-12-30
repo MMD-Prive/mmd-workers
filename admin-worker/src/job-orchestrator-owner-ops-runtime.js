@@ -94,6 +94,11 @@ export function projectOwnerAction(session, { payment=null, payout=null, openCar
       can_mark_payout_paid:payable&&state==="payout_pending"&&["payout_pending","payout_paid"].includes(payoutStatus) } };
 }
 
+// Longest-waiting appointment first; closed jobs and jobs without a date last.
+export function byAppointment(a, b) {
+  const key = s => [valueName(s?.fields?.[F.session.state]) === "closed" ? "1" : "0", str(s?.fields?.fldpnqoIsUMfN7y3c, 10) || "9999", str(s?.fields?.fldBeG0FkWwa8kgnp, 40).replace(/^(\d)[:.]/, "0$1:") || "99"].join(" ");
+  return key(a).localeCompare(key(b));
+}
 export async function listOwnerJobActions(env={}, sessionId="") {
   const id = escapeFormula(sessionId);
   const limit = sessionId ? 100 : 300;
@@ -107,7 +112,7 @@ export async function listOwnerJobActions(env={}, sessionId="") {
   if (sessionId && sessions.filter(row=>str(row.fields[F.session.sessionId],120)===sessionId).length > 1) {
     throw Object.assign(new Error("session_or_payout_ambiguous"),{status:409});
   }
-  const items=sessions.filter(s=>{if(sessionId&&str(s.fields[F.session.sessionId],120)!==sessionId)return false;const q=valueName(s?.fields?.[F.session.state]);return POST_WORK.has(q)||q==="closed";}).map(s=>{const id=str(s?.fields?.[F.session.sessionId],120);return projectOwnerAction(s,{payment:verifiedPaymentForSession(payments,id),payout:payoutForSession(payouts,id),openCare:openCareForSession(care,id)});});
+  const items=sessions.filter(s=>{if(sessionId&&str(s.fields[F.session.sessionId],120)!==sessionId)return false;const q=valueName(s?.fields?.[F.session.state]);return POST_WORK.has(q)||q==="closed";}).sort(byAppointment).map(s=>{const id=str(s?.fields?.[F.session.sessionId],120);return projectOwnerAction(s,{payment:verifiedPaymentForSession(payments,id),payout:payoutForSession(payouts,id),openCare:openCareForSession(care,id)});});
   const completion=items.filter(x=>["separated","under_review"].includes(x.state)&&!["clear","resolved"].includes(x.completion_review_status));
   const ready=items.filter(x=>x.actions.can_mark_payout_ready||x.state==="payout_pending");
   return {ok:true,authority:JOB_ORCHESTRATOR_AUTHORITY,counts:{completion_review:completion.length,payout_ready:ready.length,confirmation_incomplete:sessions.filter(s=>["offered","confirmed"].includes(valueName(s?.fields?.[F.session.state]))).length},items};

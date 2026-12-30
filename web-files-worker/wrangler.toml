@@ -1,0 +1,16 @@
+# Public browser files that used to load from this repository through jsDelivr,
+# raw.githubusercontent.com and githack. Assets only: no code, bindings or secrets.
+# Do not deploy without Per's approval.
+name = "mmd-web-files"
+compatibility_date = "2026-03-25"
+workers_dev = false
+preview_urls = false
+
+[[routes]]
+pattern = "webfiles.mmdbkk.com"
+custom_domain = true
+
+[assets]
+directory = "./public"
+html_handling = "none"
+not_found_handling = "none"

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptedPrices, changePrice, changePromotions, currentPromotions, emptyPromotions, currentPrice, managedPromotion, parsePromotions, readPromotions, writePromotions } from "./membership-promotions.mjs";
+import { acceptedPrices, changePrice, changePromotions, currentPromotions, emptyPromotions, currentPrice, managedPromotion, parsePromotions, readPromotions, writePromotions, paidAtEndedPrice, priceHasEnded } from "./membership-promotions.mjs";
 import { applyMembershipPromotion, currentPrivateMembershipPromotion } from "./membership-promotion-policy.mjs";
 import { inferMembershipPayment } from "./payment-intelligence.mjs";
 
@@ -113,4 +113,16 @@ test("a price change applies at once and every earlier price stays payable", () 
     { now: Date.parse("2026-12-23T00:00:00Z"), actor: "per", id: "pr_000000000009" });
   assert.equal(promoted.prices.length, 2, "scheduling a promotion keeps the prices");
   assert.throws(() => parsePromotions(JSON.stringify({ ...doc, prices: [{ ...doc.prices[0], amount_thb: "1" }] })), /unreadable/);
+});
+
+test("an ended price stops selling, and a transfer is judged by the prices of its own day", () => {
+  const row = (amount_thb, set_at) => ({ audience: "signup", package_code: "standard", amount_thb, set_at });
+  // Promo 899 from 20 Dec 12:00 to 24 Dec 12:00 (Bangkok), then 1199 again.
+  const prices = [row(899, "2026-12-20T05:00:00.000Z"), row(1199, "2026-12-24T05:00:00.000Z")];
+  assert.deepEqual([priceHasEnded(prices, "signup", "standard", 899), priceHasEnded(prices, "signup", "standard", 1199), priceHasEnded(prices.slice(0, 1), "signup", "standard", 899)], [true, false, false]);
+  assert.equal(priceHasEnded(prices, "signup", "standard", 4990), false, "an amount the list never knew is not judged");
+  const paid = (amount, at) => paidAtEndedPrice(prices, "standard", amount, at);
+  assert.deepEqual([paid(899, "2026-12-22T03:00:00Z"), paid(899, "2026-12-24"), paid(899, "2026-12-24T16:59:00Z")], [false, false, false], "during the promo, or on its last day");
+  assert.deepEqual([paid(899, "2026-12-25"), paid(899, "2026-12-24T17:00:00Z"), paid(899, "2026-12-19")], [true, true, true], "after it, or before it began");
+  assert.deepEqual([paid(1199, "2026-12-22"), paid(1199, "2026-12-25"), paid(499, "2026-12-25"), paid(899, "")], [false, false, false, false], "paying more, old renewal prices and unknown dates are not held here");
 });

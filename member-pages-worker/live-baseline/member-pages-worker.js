@@ -780,10 +780,11 @@ var AirtableLiffGatewayStore = class {
     return { record_id: resolvedId };
   }
   async ensureRenewalPaymentSession({ sessionId, lineUserId, packageCode, amountThb }) {
-    if (!sessionId || !lineSubject(lineUserId) || !CORE_PACKAGE_CODES.has(packageCode) || !(amountThb > 0)) throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
+    const requestedPackage = CORE_PACKAGE_CODES.has(packageCode) ? packageCode : void 0;
+    if (!sessionId || !lineSubject(lineUserId) || !(requestedPackage || publicRenewal.publicRenewalPackage(sessionId) === packageCode) || !(amountThb > 0)) throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
     const table3 = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
     const existing = await this.list(table3, { filterByFormula: `{renewal_session_id}=${formulaString2(sessionId)}`, maxRecords: 2 });
-    if (existing.length > 1 || existing.length === 1 && (existing[0].fields?.line_user_id !== lineUserId || existing[0].fields?.requested_package !== packageCode || Number(existing[0].fields?.renewal_amount_thb) !== amountThb)) throw new LiffGatewayStorageError("LIFF_RENEWAL_PAYMENT_IDENTITY_CONFLICT");
+    if (existing.length > 1 || existing.length === 1 && (existing[0].fields?.line_user_id !== lineUserId || (existing[0].fields?.requested_package || void 0) !== requestedPackage || Number(existing[0].fields?.renewal_amount_thb) !== amountThb)) throw new LiffGatewayStorageError("LIFF_RENEWAL_PAYMENT_IDENTITY_CONFLICT");
     if (existing.length === 1) return { record_id: existing[0].id };
     const result = await this.write("PATCH", table3, { body: {
       performUpsert: { fieldsToMergeOn: ["renewal_session_id"] },
@@ -792,7 +793,7 @@ var AirtableLiffGatewayStore = class {
         line_user_id: lineUserId,
         liff_intent: "renew",
         source_channel: "line_liff",
-        requested_package: packageCode,
+        ...requestedPackage ? { requested_package: requestedPackage } : {},
         renewal_amount_thb: amountThb,
         payment_intent_session_id: sessionId
       } }]
@@ -11558,7 +11559,9 @@ const BUILT_IN_PRICES = Object.freeze({
   renewal: Object.freeze({ standard: 1000, premium: 2500 }),
 });
 // Slips are matched to a package by amount, so one amount may only ever mean one thing.
-const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium", 4990: "elite", 11499: "red_card" });
+const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium", 4990: "elite", 11499: "red_card",
+  // public-renewal.mjs, written out because the member page carries this file without its imports.
+  590: "renewal:mmd_member", 490: "renewal:mmd_member", 4490: "renewal:elite", 3990: "renewal:elite", 10499: "renewal:red_card", 9499: "renewal:red_card" });
 const LIMITS = Object.freeze({ none: 0, days: 365, months: 12, years: 1 });
 const MAX_ITEMS = 200, MAX_LOG = 300, DAY = 86400000, BANGKOK = 7 * 3600000;
 
@@ -11583,7 +11586,7 @@ const validPrice = row => Boolean(row) && builtInPrice(row.audience, row.package
 const overlap = (a, b) => a.audience === b.audience && a.package_code === b.package_code
   && time(a.starts_at) < time(b.ends_at) && time(b.starts_at) < time(a.ends_at);
 
-const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], log: [] });
+const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], renewal_approvals: [], log: [] });
 
 function parsePromotions(text) {
   let doc;
@@ -11592,7 +11595,10 @@ function parsePromotions(text) {
   refuse(doc?.schema === PROMOTIONS_SCHEMA && Number.isSafeInteger(doc.revision) && Array.isArray(items) && Array.isArray(doc.log)
     && items.every(validItem) && !items.some((item, i) => items.slice(i + 1).some(other => overlap(item, other))), "promotions_unreadable", 503);
   refuse(doc.prices === undefined || Array.isArray(doc.prices) && doc.prices.every(validPrice), "promotions_unreadable", 503);
-  return { ...doc, prices: doc.prices || [] };
+  // Owner renewal links; approval reads check each row with owner-renewal-approval.mjs.
+  refuse(doc.renewal_approvals === undefined || Array.isArray(doc.renewal_approvals)
+    && doc.renewal_approvals.every(row => row && typeof row === "object" && !Array.isArray(row)), "promotions_unreadable", 503);
+  return { ...doc, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [] };
 }
 
 // A missing document means nothing was ever scheduled. A failed or damaged read is an
@@ -11667,7 +11673,7 @@ function changePromotions(doc, command, { now = Date.now(), actor, id } = {}) {
     } else refuse(false, "action_invalid");
   }
   const log = [...doc.log, { at: new Date(now).toISOString(), actor: String(actor).slice(0, 120), action, promotion: { ...subject } }];
-  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], log: log.slice(-MAX_LOG) }));
+  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [], log: log.slice(-MAX_LOG) }));
 }
 
 function currentPrice(prices, audience, code) {
@@ -11677,6 +11683,22 @@ function currentPrice(prices, audience, code) {
 function acceptedPrices(prices, audience, code) {
   const first = builtInPrice(audience, code);
   return new Set(first === undefined ? [] : [first, ...(prices || []).filter(row => row.audience === audience && row.package_code === code).map(row => row.amount_thb)]);
+}
+// An unpaid order is only for sale at the price in force now: a saved link must not keep selling a price
+// that ended. False for amounts the price list never knew (Elite, Red Card, older renewal prices).
+function priceHasEnded(prices, audience, code, amount) {
+  return acceptedPrices(prices, audience, code).has(amount) && currentPrice(prices, audience, code) !== amount;
+}
+// Was this transfer below every price in force on the Bangkok day it was made? A reviewed slip may keep
+// only the date, so the whole day counts. Paying more than the price in force is never held.
+function paidAtEndedPrice(prices, code, amount, paidAt) {
+  const paid = Date.parse(String(paidAt || ""));
+  const audience = PROMOTION_LANES.audience.find(lane => acceptedPrices(prices, lane, code).has(amount));
+  if (!audience || !Number.isFinite(paid)) return false;
+  const from = dayStart(bangkokDay(paid)), rows = (prices || []).filter(row => row.audience === audience && row.package_code === code);
+  const inForce = [currentPrice(rows.filter(row => time(row.set_at) <= from), audience, code),
+    ...rows.filter(row => time(row.set_at) > from && time(row.set_at) < from + DAY).map(row => row.amount_thb)];
+  return amount < Math.min(...inForce);
 }
 // What an amount means when only the owner's price list knows it.
 function priceMeaning(prices, amount) {
@@ -11955,7 +11977,19 @@ const renewalPromotions = items => items.filter(item => item.audience === "renew
   .map(({ package_code, starts_at, ends_at }) => ({ package_code, starts_at, ends_before: ends_at }));
 
 const PRICED = /^\/member\/api\/liff\/(?:public-membership\/(?:catalog|purchase)|private-membership\/catalog|renewal\/(?:offer|purchase|eligibility)|package|payment-intent)\/?$/;
-const READS_PRICES = /^\/(?:member\/api\/liff\/|api\/member\/|__internal\/kenji\/|my-mmd)/;
+const PAYMENT_LIST = /^\/v1\/member\/payments\/?$/;
+const READS_PRICES = /^\/(?:member\/api\/liff\/|api\/member\/|__internal\/kenji\/|my-mmd|v1\/member\/payments\/?$)/;
+
+// My MMD keeps the last unpaid bill. Once its price has ended it has no pay button, only the reason.
+const BILL_PACKAGES = { "MMD Member": "mmd_member", "Standard Membership": "standard", "Premium Membership": "premium" };
+function withoutEndedBills(records, prices) {
+  return records.map(record => {
+    const code = Object.hasOwn(BILL_PACKAGES, record?.title) ? BILL_PACKAGES[record.title] : "";
+    if (!code || !record.customer_payment_url || !["signup", "renewal"].some(audience => priceHasEnded(prices, audience, code, record.amount_thb))) return record;
+    const { customer_payment_url, ...bill } = record;
+    return { ...bill, customer_safe_reason: "ราคาของบิลนี้หมดเขตแล้ว กรุณาเปิดบิลใหม่เพื่อรับราคาปัจจุบันครับ หากโอนแล้วไม่ต้องโอนซ้ำ ให้ส่งสลิปทาง LINE ครับ" };
+  });
+}
 
 // Wraps the whole worker: prices are read before a request that may quote or sell, and the
 // signup catalog also says which promotions run now and until when.
@@ -11966,6 +12000,13 @@ async function withMembershipOffers(request, env, next, now = Date.now()) {
   if (offers) knownPrices = offers.prices;
   else if (PRICED.test(path)) return Response.json({ ok: false, error: { code: "MEMBERSHIP_PRICES_UNAVAILABLE" } }, { status: 503, headers: { "cache-control": "no-store" } });
   const response = await next();
+  if (request.method === "GET" && offers && response.ok && PAYMENT_LIST.test(path)) {
+    const list = await response.clone().json().catch(() => null);
+    if (!Array.isArray(list?.records)) return response;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(JSON.stringify({ ...list, records: withoutEndedBills(list.records, offers.prices) }), { status: response.status, headers });
+  }
   if (request.method !== "GET" || !/\/public-membership\/catalog\/?$/.test(path) || !response.ok) return response;
   const body = await response.clone().json().catch(() => null);
   if (body?.ok !== true) return response;
@@ -20031,6 +20072,94 @@ function sameRenewalIdentity(expected, current) {
 }
 __name(sameRenewalIdentity, "sameRenewalIdentity");
 
+// public renewal: begin (scripts/member-pages-public-renewal-patch.mjs)
+var publicRenewal = (() => {
+// Public renewal prices (owner, 23 Dec 2026). The special price needs this much verified
+// service spend in the last 365 days; otherwise the regular renewal price applies.
+// Public has no CARE BACK bonus, and signup prices are never used for a renewal.
+const PUBLIC_RENEWALS = Object.freeze({
+  mmd_member: Object.freeze({ label: "MMD Member", regular_thb: 590, special_thb: 490, min_spend_thb: 5000, years: 1 }),
+  elite: Object.freeze({ label: "Elite", regular_thb: 4490, special_thb: 3990, min_spend_thb: 20000, years: 2 }),
+  red_card: Object.freeze({ label: "Red Card", regular_thb: 10499, special_thb: 9499, min_spend_thb: 50000, years: 1, days: 365 }),
+});
+const isPublicRenewalPrice = (code, amount) => Object.hasOwn(PUBLIC_RENEWALS, code)
+  && [PUBLIC_RENEWALS[code].regular_thb, PUBLIC_RENEWALS[code].special_thb].includes(amount);
+
+// Server-made payment session ids of the LINE renewal card, Private and Public.
+const LIFF_RENEWAL_SESSION = /^liffrenew_(standard|premium|mmd_member|elite|red_card)_[a-f0-9]{24}$/;
+function publicRenewalPackage(sessionId) {
+  const code = LIFF_RENEWAL_SESSION.exec(String(sessionId || "").trim())?.[1] || "";
+  return Object.hasOwn(PUBLIC_RENEWALS, code) ? code : "";
+}
+// Renewal quote for MMD Member, Elite and Red Card. Off unless LIFF_PUBLIC_RENEWAL_ENABLED="true".
+// The level and expiry come from the entitlements that approval extends, not from the level
+// shown on the profile. renewal-offer.js stays Private only.
+
+const token = value => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+const review = reason => ({ status: "review_required", reason });
+// The names payments-worker accepts as history of the same package.
+const NAMES = { mmd_member: "mmd_member", member_690: "mmd_member", elite: "elite", elite_membership: "elite", red_card: "red_card", redcard: "red_card" };
+const PRIVATE_SIDE = new Set(["private_standard", "private_premium", "vip", "svip", "black_card"]);
+const LEVELS = Object.keys(PUBLIC_RENEWALS);
+
+// null: this customer has no Public level to renew, so the existing Private quote decides.
+async function resolvePublicRenewalOffer(env, session, now = new Date(), { readEntitlement = readEntitlementSnapshot } = {}) {
+  if (token(env?.LIFF_PUBLIC_RENEWAL_ENABLED) !== "true" || session?.member_exists !== true) return null;
+  const profile = session.member_profile || {};
+  if (["standard", "premium", "vip", "svip", "black_card"].includes(token(profile.tier))) return null;
+  if (!/^U[0-9a-f]{32}$/i.test(session.line_user_id || "") || !session.member_id) return null;
+  if (["blocked", "suspended", "revoked", "pending_review", "under_review"].includes(token(profile.membership_status))) return review("membership_review");
+
+  const snapshot = await readEntitlement(env, { line_user_id: session.line_user_id });
+  if (snapshot?.source_status !== "verified" || snapshot.member_blocked !== false || !Array.isArray(snapshot.entitlements)) return review("canonical_entitlement_unavailable");
+  const rows = snapshot.entitlements;
+  if (rows.some(row => ["blocked", "revoked"].includes(row.lifecycle))) return review("membership_review");
+  if (rows.some(row => PRIVATE_SIDE.has(row.capability) && row.lifecycle !== "expired")) return null;
+  const current = currentLevel(rows, now);
+  if (!current) return null;
+  if (!current.expires_at) return review("canonical_expiry_required");
+  const timing = privateRenewalTiming(current.expires_at, now);
+  if (!privateRenewalPriceEligible(timing)) return review("renewal_expired_over_90_days_review_required");
+
+  const rule = PUBLIC_RENEWALS[current.package_code];
+  const offer = { package_code: current.package_code, package_label: rule.label, current_expires_at: current.expires_at };
+  const preload = await readMemberHistoryPreload(env, session.line_user_id, { now }).catch(() => null);
+  const spend = verifiedPublicSpend(preload, session.member_id);
+  if (spend === null) return { ...offer, status: "pending_verification", reason: "renewal_service_spend_unverified", eligibility: "unverified", service_spend_365_thb: null };
+  const special = spend >= rule.min_spend_thb;
+  return { ...offer, status: "ready", public_renewal: true, amount_thb: special ? rule.special_thb : rule.regular_thb,
+    price_rule: `public_${current.package_code}_renewal_${special ? "special" : "regular"}`,
+    eligibility: special ? "eligible" : "regular_price", service_spend_365_thb: spend,
+    membership_years: rule.years, membership_days: rule.days, membership_start_at: timing.start_at, promotion: null };
+}
+
+// The highest level still running, otherwise the one that ended last.
+function currentLevel(rows, now) {
+  const levels = LEVELS.flatMap(package_code => {
+    const own = rows.filter(row => NAMES[token(row.package_code)] === package_code);
+    const ends = own.map(row => Date.parse(row.expire_at));
+    return own.length ? [{ package_code, end: ends.every(Number.isFinite) ? Math.max(...ends) : NaN }] : [];
+  });
+  const running = levels.filter(level => !(level.end <= now.getTime())).at(-1);
+  const last = running || levels.toSorted((a, b) => a.end - b.end).at(-1);
+  return last && { package_code: last.package_code, expires_at: Number.isFinite(last.end) ? new Date(last.end).toISOString() : "" };
+}
+
+// null when anything is missing or still under review: an unknown amount is never zero.
+function verifiedPublicSpend(preload, memberId) {
+  const projection = preload?.available === true ? preload.projection : null, identity = projection?.identity || {};
+  const spend = projection?.eligible_service_spend_365d_thb;
+  const complete = Boolean(memberId) && projection?.member_id === memberId
+    && identity.member_linked === true && identity.member_match_count === 1
+    && ["ready", "contact_enrichment_pending"].includes(identity.state)
+    && projection.history_backfill_status === "reconciled"
+    && ["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
+      "amount_anomaly_count", "missing_or_unverified_amount_count"].every(key => projection[key] === 0);
+  return complete && typeof spend === "number" && Number.isFinite(spend) && spend >= 0 ? spend : null;
+}
+return { publicRenewalPackage, resolvePublicRenewalOffer };
+})();
+// public renewal: end
 // src/liff-renewal-card.js
 var ROOT2 = "/member/api/liff/renewal";
 var OFFER_PATH = ROOT2 + "/offer";
@@ -20065,10 +20194,10 @@ async function hmacHex8(secret, value) {
   return [...new Uint8Array(digest2)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 __name(hmacHex8, "hmacHex");
-async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false) {
+async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false, publicAmount = 0) {
   const secret = clean17(env.LIFF_SESSION_SECRET, 5e3);
   if (secret.length < 32) throw new Error("liff_renewal_session_secret_unavailable");
-  const digest2 = await hmacHex8(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${scheduledPromotions.orderPriceKey("renewal", packageCode)}${signupTerms ? ":signup_terms" : ""}`);
+  const digest2 = await hmacHex8(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${scheduledPromotions.orderPriceKey("renewal", packageCode)}${signupTerms ? ":signup_terms" : ""}${publicAmount ? `:public-${publicAmount}` : ""}`);
   return `liffrenew_${packageCode}_${digest2.slice(0, 24)}`;
 }
 __name(renewalSessionId, "renewalSessionId");
@@ -20084,7 +20213,7 @@ __name(sessionForOffer, "sessionForOffer");
 function expiryAfter(offer) {
   const start = new Date(offer.membership_start_at);
   if (!Number.isFinite(start.getTime())) return null;
-  const base = addBangkokCalendarYears(new Date(start), Number(offer.membership_years));
+  const base = offer.membership_days ? new Date(start.getTime() + offer.membership_days * 86400000) : addBangkokCalendarYears(new Date(start), Number(offer.membership_years));
   const withPromo = offer.promotion ? applyMembershipPromotion(new Date(base), offer.promotion, { start_at: offer.membership_start_at }) : null;
   const result = withPromo || base;
   return Number.isFinite(result.getTime()) ? result.toISOString() : null;
@@ -20108,7 +20237,7 @@ async function resolveOffer(request, env) {
   let offer;
   try {
     const input = { ...sessionForOffer(session), member_id: session.memberId };
-    offer = await applyRenewalSpendTerms(env, input, await resolveCanonicalRenewalOffer(env, input));
+    offer = await publicRenewal.resolvePublicRenewalOffer(env, input) || await applyRenewalSpendTerms(env, input, await resolveCanonicalRenewalOffer(env, input));
   } catch {
     offer = { status: "review_required", reason: "renewal_offer_resolution_failed" };
   }
@@ -20127,14 +20256,14 @@ async function handleOffer(request, env) {
       payment_available: false
     });
   }
-  const profileExpiry = clean17(session.memberProfile?.membership_expires_at, 40);
+  const profileExpiry = clean17(offer.current_expires_at ?? session.memberProfile?.membership_expires_at, 40);
   return json13({
     ok: true,
     schema: "mmd_liff_renewal_offer_v1",
     status: "ready",
     payment_available: true,
     package_code: offer.package_code,
-    package_label: PACKAGE_LABELS[offer.package_code] || offer.package_code,
+    package_label: PACKAGE_LABELS[offer.package_code] || offer.package_label || offer.package_code,
     amount_thb: offer.amount_thb,
     current_expires_at: Number.isFinite(Date.parse(profileExpiry)) ? new Date(profileExpiry).toISOString() : null,
     renewal_starts_at: offer.membership_start_at,
@@ -20211,7 +20340,7 @@ async function handlePurchase3(request, env) {
     return json13({ ok: false, error: { code: "LIFF_RENEWAL_PACKAGE_CHANGE_REQUIRES_MEMBERSHIP_FLOW" } }, 409);
   }
   try {
-    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean17(session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true);
+    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean17(offer.public_renewal ? offer.current_expires_at : session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true, offer.public_renewal ? offer.amount_thb : 0);
     const gateway = getLiffGatewayStore(env);
     if (!gateway?.ensureRenewalPaymentSession) throw new Error("LIFF_RENEWAL_GATEWAY_UNAVAILABLE");
     await gateway.ensureRenewalPaymentSession({ sessionId, lineUserId: session.lineUserId, packageCode: offer.package_code, amountThb: offer.amount_thb });
@@ -30999,10 +31128,11 @@ var IdentityPatch = (() => {
       return { record_id: resolvedId };
     }
     async ensureRenewalPaymentSession({ sessionId, lineUserId, packageCode, amountThb }) {
-      if (!sessionId || !lineSubject(lineUserId) || !CORE_PACKAGE_CODES.has(packageCode) || !(amountThb > 0)) throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
+      const requestedPackage = CORE_PACKAGE_CODES.has(packageCode) ? packageCode : void 0;
+      if (!sessionId || !lineSubject(lineUserId) || !(requestedPackage || publicRenewal.publicRenewalPackage(sessionId) === packageCode) || !(amountThb > 0)) throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
       const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
       const existing = await this.list(table, { filterByFormula: `{renewal_session_id}=${formulaString(sessionId)}`, maxRecords: 2 });
-      if (existing.length > 1 || existing.length === 1 && (existing[0].fields?.line_user_id !== lineUserId || existing[0].fields?.requested_package !== packageCode || Number(existing[0].fields?.renewal_amount_thb) !== amountThb)) throw new LiffGatewayStorageError("LIFF_RENEWAL_PAYMENT_IDENTITY_CONFLICT");
+      if (existing.length > 1 || existing.length === 1 && (existing[0].fields?.line_user_id !== lineUserId || (existing[0].fields?.requested_package || void 0) !== requestedPackage || Number(existing[0].fields?.renewal_amount_thb) !== amountThb)) throw new LiffGatewayStorageError("LIFF_RENEWAL_PAYMENT_IDENTITY_CONFLICT");
       if (existing.length === 1) return { record_id: existing[0].id };
       const result = await this.write("PATCH", table, { body: {
         performUpsert: { fieldsToMergeOn: ["renewal_session_id"] },
@@ -31011,7 +31141,7 @@ var IdentityPatch = (() => {
           line_user_id: lineUserId,
           liff_intent: "renew",
           source_channel: "line_liff",
-          requested_package: packageCode,
+          ...requestedPackage ? { requested_package: requestedPackage } : {},
           renewal_amount_thb: amountThb,
           payment_intent_session_id: sessionId
         } }]
