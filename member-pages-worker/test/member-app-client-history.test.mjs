@@ -123,3 +123,11 @@ test("readClientBackedHistory follows committed LINE identity -> canonical Clien
   assert.ok(history.every((item) => !Object.hasOwn(item, "tier")));
   assert.ok(history.every((item) => !Object.hasOwn(item, "points")));
 });
+
+test("a job with two models shows both names to the customer", () => {
+  const items = buildHistoryItems({ now: new Date("2026-12-24T00:00:00Z"), sessions: [{ id: "recPair", fields: {
+    session_id: "sess_1", job_date: "2026-12-20", "Session Status": "Completed", job_type: "PN", model_name: "Mira",
+    note: '[MMD PAIR v1] {"second":{"session_id":"sess_1_m2","model_id":"recNiko0000000001","model_name":"Niko"}}',
+  } }] });
+  assert.match(JSON.stringify(items), /Mira \+ Niko/);
+});

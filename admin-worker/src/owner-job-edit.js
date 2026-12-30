@@ -5,6 +5,7 @@ import { readCredentialBoundAdminActor } from './credential-bound-admin-session.
 import { renderOwnerJobEdit } from './owner-job-edit-page.js';
 import { readVerifiedPaymentBalance } from './verified-payment-balance.js';
 import { sessionBalanceView } from '../../shared/session-balance-view.mjs';
+import { isSecondSessionId, pairedFirstId, pairedSecond, bothModelNames } from '../../shared/paired-job.mjs';
 
 export const EDIT_PAGE = '/internal/admin/jobs/edit';
 export const EDIT_API = '/v1/admin/jobs/edit';
@@ -16,22 +17,22 @@ const origins=new Set(['https://mmdbkk.com','https://www.mmdbkk.com']);
 export const name = v => String(v?.name ?? v ?? '').trim();
 const fail=(code,status=409)=>{throw Object.assign(Error(code),{status});};
 export const reply=(body,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store, private','referrer-policy':'no-referrer'}});
-export function isOwnerJobEditRequest(path){return path===EDIT_PAGE || path===EDIT_API || path===EDIT_API+'/models';}
+export function isOwnerJobEditRequest(path){return path===EDIT_PAGE || path===EDIT_API || path===EDIT_API+'/models' || path===EDIT_API+'/second';}
 export const validSession = id => /^sess_[A-Za-z0-9_-]{1,180}$/.test(id || '');
 const literal=value=>JSON.stringify(String(value));
 const recordId=id=>/^rec[A-Za-z0-9]{14}$/.test(id||'');
 const money=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10000000&&Math.abs(v*100-Math.round(v*100))<1e-6;
 const round=v=>Math.round(v*100)/100;
 export function marker(note,label){const line=String(note||'').split('\n').find(l=>l.trimStart().startsWith('['+label+']'));if(!line)return null;try{return JSON.parse(line.slice(line.indexOf(']')+1).trim());}catch{fail('pricing_review_required');}}
-export async function at(env,table,{id='',formula='',fields=[],patch,complete=false}={}){
+export async function at(env,table,{id='',formula='',fields=[],patch,create,complete=false}={}){
   if(!env.AIRTABLE_API_KEY||!env.AIRTABLE_BASE_ID)fail('edit_unavailable',503);
   const q=new URLSearchParams({returnFieldsByFieldId:'true'});
   if(formula){q.set('filterByFormula',formula);if(!complete)q.set('maxRecords','30');else q.set('pageSize','100');}
-  if(!patch)for(const f of fields)q.append('fields[]',f);
+  if(!patch&&!create)for(const f of fields)q.append('fields[]',f);
   const records=[],seen=new Set();
   for(let page=0;page<50;page++){
   const url=`https://api.airtable.com/v0/${env.AIRTABLE_BASE_ID}/${tables[table]}${id?'/'+id:''}?${q}`;
-  const request=new Request(url,{method:patch?'PATCH':'GET',headers:{authorization:`Bearer ${env.AIRTABLE_API_KEY}`,'content-type':'application/json'},...(patch?{body:JSON.stringify({fields:patch})}:{})});
+  const request=new Request(url,{method:patch?'PATCH':create?'POST':'GET',headers:{authorization:`Bearer ${env.AIRTABLE_API_KEY}`,'content-type':'application/json'},...(patch||create?{body:JSON.stringify({fields:patch||create})}:{})});
   const response=await (env.AIRTABLE_HTTP?.fetch?env.AIRTABLE_HTTP.fetch(request):fetch(request));
   if(!response.ok)fail('edit_storage_unavailable',503);
   const data=await response.json();
@@ -46,11 +47,17 @@ export async function at(env,table,{id='',formula='',fields=[],patch,complete=fa
 }
 export async function loadJob(env,id){
   if(!validSession(id))fail('invalid_session',400);
+  if(isSecondSessionId(id))fail('second_model_job');
   const [ss,jj]=await Promise.all([at(env,'sessions',{formula:`{${S.id}}="${id}"`,fields:Object.values(S)}),at(env,'jobs',{formula:`{${J.id}}="${id}"`,fields:Object.values(J)})]);
   if(ss.records?.length!==1||jj.records?.length!==1)fail('job_not_unique',404);
   const balance=await readVerifiedPaymentBalance(env,id);
   if(balance.total_amount_thb!==ss.records[0].fields[S.amount])fail('job_balance_changed',409);
-  return {session:ss.records[0],job:jj.records[0],balance};
+  const second=pairedSecond(ss.records[0].fields);
+  if(!second)return {session:ss.records[0],job:jj.records[0],balance};
+  // What the second model is paid counts against the customer's price.
+  const rows=(await at(env,'sessions',{formula:`{${S.id}}="${second.session_id}"`,fields:[S.id,S.model,S.name,S.payout,S.note,S.notes]})).records;
+  if(rows?.length!==1||pairedFirstId(rows[0].fields)!==id)fail('second_model_review_required');
+  return {session:ss.records[0],job:jj.records[0],balance,second:rows[0]};
 }
 export async function revision(data){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data, function(k,v){return v && typeof v==='object' && !Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v;})));return [...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,'0')).join('');}
 export function assertEditable(data){
@@ -143,7 +150,8 @@ export function buildEdit(data,body,model,actor,now=new Date().toISOString()){
   const service=round(body.client_base+body.addons.reduce((s,a)=>s+a.client_amount_thb,0));
   const amount=round(service+body.travel),payout=round(body.model_base+body.addons.reduce((s,a)=>s+a.model_payout_thb,0)+body.model_travel);
   const paid=data.balance.verified_paid_thb;
-  if(!Number.isFinite(paid)||paid<0||amount<paid||payout>amount)fail('settlement_review_required');
+  if(data.second?.fields[S.model]?.includes(body.model_id))fail('same_model_twice',400);
+  if(!Number.isFinite(paid)||paid<0||amount<paid||round(payout+(data.second?.fields[S.payout]||0))>amount)fail('settlement_review_required');
   const pricing={...old,client_base_amount_thb:body.client_base,model_base_payout_thb:body.model_base,addons:body.addons,client_total_amount_thb:service,model_total_payout_thb:payout,travel_fee_thb:body.travel,model_travel_fee_thb:body.model_travel};
   const sigil={...(marker(f[S.note]||f[S.notes],'SIGIL Pricing v1')||{}),full_price_thb:amount,net_price_thb:amount,balance_thb:round(amount-paid),deposit_received_thb:paid,deposit_percent:round(paid/amount*100),deposit_basis_thb:amount,deposit_minimum_percent:30,deposit_minimum_thb:Math.ceil(amount*.3),deposit_below_minimum:paid<Math.ceil(amount*.3),deposit_shortfall_thb:Math.max(0,round(Math.ceil(amount*.3)-paid))};
   const changedModel=f[S.model]?.[0]!==body.model_id;
@@ -157,6 +165,22 @@ export function buildEdit(data,body,model,actor,now=new Date().toISOString()){
   const jobPatch={[J.model]:[body.model_id],[J.name]:target,[J.amount]:amount,[J.travel]:body.travel,[J.modelTravel]:body.model_travel,[J.note]:note(data.job.fields[J.note])};
   if(Object.values(sessionPatch).some(v=>typeof v==='string'&&v.length>7000))fail('audit_capacity_reached');
   return {sessionPatch,jobPatch,pricing,amount,payout,paid,remaining:round(amount-paid),changedModel};
+}
+async function reissueModelLink(env,id){
+  try{
+    const r=await env.PAYMENTS_WORKER.fetch(new Request('https://payments.internal/v1/internal/confirm/reissue-model',{method:'POST',headers:{'content-type':'application/json','x-internal-token':env.AUTH_SERVICE_ADMIN_TO_PAYMENTS},body:JSON.stringify({session_id:id}),signal:AbortSignal.timeout(12000)}));
+    const data=await r.json();return r.ok&&data.ok===true&&data.session_id===id?data:null;
+  }catch{return null;}
+}
+async function saveSecondModel(env,body,actor){
+  if(!validSession(body?.session_id)||isSecondSessionId(body.session_id)||!env.JOB_EDIT_COORDINATOR?.getByName)fail('edit_unavailable',503);
+  const saved=await env.JOB_EDIT_COORDINATOR.getByName(body.session_id).fetch(new Request('https://job-edit.internal/second',{method:'POST',body:JSON.stringify({body,actor:{id:actor.id,role:actor.role}})}));
+  if(!saved.ok)return saved;
+  const result=await saved.json();
+  if(result.removed||!result.second_model_changed)return reply(result);
+  const link=await reissueModelLink(env,result.second_session_id);
+  // Until the deposit is approved the link is stored, not handed out.
+  return reply({...result,model_link:link?(link.held_until_payment_approval?'held':'renewed'):'unavailable',...(link?.model_confirmation_url?{model_confirmation_url:link.model_confirmation_url}:{})});
 }
 export async function handleOwnerJobEdit(request,env){
   const u=new URL(request.url),path=u.pathname;
@@ -187,13 +211,19 @@ export async function handleOwnerJobEdit(request,env){
       models.sort((a,b)=>Number(b.name.toLowerCase()===q.toLowerCase())-Number(a.name.toLowerCase()===q.toLowerCase())||a.name.localeCompare(b.name));
       return reply({ok:true,models});
     }
-    if(path!==EDIT_API||!['GET','POST'].includes(request.method))return reply({ok:false,error:'method_not_allowed'},405);
+    const secondPath=path===EDIT_API+'/second';
+    if(secondPath&&request.method==='GET'){
+      const {loadPair,projectPair}=await import('./owner-job-second-model.js');
+      const data=await loadPair(env,u.searchParams.get('session_id'));
+      return reply({ok:true,...projectPair(data),revision:await revision(data)});
+    }
+    if((path!==EDIT_API&&!secondPath)||!['GET','POST'].includes(request.method))return reply({ok:false,error:'method_not_allowed'},405);
     if(request.method==='GET'){
       if(u.searchParams.get('list')==='1'){
         const q=(u.searchParams.get('q')||'').trim().slice(0,60);
         const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok'}).format(new Date());
-        const found=await at(env,'sessions',{complete:true,formula:`AND({${S.date}}>='${today}',${q?`FIND(LOWER(${literal(q)}),LOWER({${S.client}}&" "&{${S.name}}))`:'TRUE()'})`,fields:[S.id,S.client,S.name,S.date,S.amount,S.location]});
-        return reply({ok:true,jobs:(found.records||[]).map(r=>({session_id:r.fields[S.id],client:r.fields[S.client],model:r.fields[S.name],date:r.fields[S.date],amount:r.fields[S.amount]})).filter(r=>validSession(r.session_id)).sort((a,b)=>String(a.date).localeCompare(String(b.date)))});
+        const found=await at(env,'sessions',{complete:true,formula:`AND({${S.date}}>='${today}',${q?`FIND(LOWER(${literal(q)}),LOWER({${S.client}}&" "&{${S.name}}))`:'TRUE()'})`,fields:[S.id,S.client,S.name,S.date,S.amount,S.location,S.note,S.notes]});
+        return reply({ok:true,jobs:(found.records||[]).map(r=>({session_id:r.fields[S.id],client:r.fields[S.client],model:bothModelNames(r.fields,r.fields[S.name]),date:r.fields[S.date],amount:r.fields[S.amount]})).filter(r=>validSession(r.session_id)&&!isSecondSessionId(r.session_id)).sort((a,b)=>String(a.date).localeCompare(String(b.date)))});
       }
       const id=u.searchParams.get('session_id');
       if(u.searchParams.get('history')==='1'){
@@ -211,6 +241,7 @@ export async function handleOwnerJobEdit(request,env){
     if(Number(request.headers.get('content-length')||0)>12000)return reply({ok:false,error:'invalid_edit'},400);
     const raw=await request.text();if(raw.length>12000)fail('invalid_edit',400);
     let body;try{body=JSON.parse(raw);}catch{fail('invalid_edit',400);}
+    if(secondPath)return await saveSecondModel(env,body,actor);
     if(!validSession(body?.session_id)||!recordId(body?.model_id)||!/^[-\w]{16,80}$/.test(body?.request_id||'')||!env.JOB_EDIT_COORDINATOR?.getByName)fail('edit_unavailable',503);
     if(body.amendment===EXPENSE_AMENDMENT&&actor.role!=='owner')return reply({ok:false,error:'forbidden'},403);
     const edited=await env.JOB_EDIT_COORDINATOR.getByName(body.session_id).fetch(new Request('https://job-edit.internal/edit',{method:'POST',body:JSON.stringify({body,actor:{id:actor.id,role:actor.role}})}));
@@ -226,11 +257,7 @@ export async function handleOwnerJobEdit(request,env){
     const result=await edited.json();
     if(result.model_changed!==true)return new Response(JSON.stringify(result),{status:edited.status,headers});
     // Links issued for the previous model no longer work. Store one for the new model.
-    let modelLink='unavailable';
-    try{
-      const r=await env.PAYMENTS_WORKER.fetch(new Request('https://payments.internal/v1/internal/confirm/reissue-model',{method:'POST',headers:{'content-type':'application/json','x-internal-token':env.AUTH_SERVICE_ADMIN_TO_PAYMENTS},body:JSON.stringify({session_id:body.session_id}),signal:AbortSignal.timeout(12000)}));
-      const data=await r.json();if(r.ok&&data.ok===true&&data.session_id===body.session_id)modelLink='renewed';
-    }catch{}
+    const modelLink=await reissueModelLink(env,body.session_id)?'renewed':'unavailable';
     return new Response(JSON.stringify({...result,model_link:modelLink}),{status:edited.status,headers});
   }catch(e){return reply({ok:false,error:e.status?e.message:'edit_unavailable'},e.status||503);}
 }

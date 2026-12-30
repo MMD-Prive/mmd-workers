@@ -1,6 +1,7 @@
 import { sendCanonicalTelegramAlert, telegramAlertDiagnostic } from "./telegram-alert-matrix.js";
 import { readCustomerCompletion, withSessionCompletionLock } from "../../shared/session-completion.mjs";
 import { readVerifiedPayoutDestination, sendOwnerPayoutInstructions } from "./model-payout-destination.js";
+import { isSecondSessionId, pairedFirstId, pairedMoneyRecord } from "../../shared/paired-job.mjs";
 
 // Kept separate from the owner-review queue at /v1/admin/dashboard/owner-actions.
 export const OWNER_JOB_ACTIONS_PATH = "/v1/admin/jobs/owner-actions";
@@ -77,16 +78,31 @@ export function verifiedPaymentForSession(rows = [], sessionId = "", paymentRef 
 }
 export function openCareForSession(rows = [], sessionId = "") { return rows.filter(r => str(r?.fields?.[F.care.sessionId],120)===sessionId && valueName(r?.fields?.[F.care.status])!=="closed"); }
 export function payoutForSession(rows = [], sessionId = "") { return rows.find(r => str(r?.fields?.[F.payout.sessionId],120)===sessionId && valueName(r?.fields?.[F.payout.type])==="session_payout") || null; }
-export function projectOwnerAction(session, { payment=null, payout=null, openCare=[] } = {}) {
+// The customer pays and approves the first row once. The second model's payout reads
+// that payment and approval, and a complaint on the first row holds both payouts.
+const firstIdOf = id => isSecondSessionId(id) ? id.slice(0,-3) : "";
+const idFilter = (field, id) => { const first=firstIdOf(id), one=x=>`{${field}}="${escapeFormula(x)}"`; return first ? `OR(${one(id)},${one(first)})` : one(id); };
+function billedRecord(session, sessions) {
+  const first = pairedFirstId(session?.fields);
+  return first ? pairedMoneyRecord(sessions.find(r => str(r?.fields?.[F.session.sessionId],120) === first), session) : session;
+}
+function ownerActionFor(session, { sessions=[], payments=[], payouts=[], care=[], payout }) {
+  const id=str(session?.fields?.[F.session.sessionId],120);
+  let billed; try { billed=billedRecord(session,sessions); } catch { billed=null; }
+  const billedId=str(billed?.fields?.[F.session.sessionId],120);
+  const openCare=[...openCareForSession(care,id),...(billedId!==id?openCareForSession(care,billedId):[])];
+  return projectOwnerAction(session,{payment:verifiedPaymentForSession(payments,billedId),payout:payout===undefined?payoutForSession(payouts,id):payout,openCare,billed:billed||{fields:{}}});
+}
+export function projectOwnerAction(session, { payment=null, payout=null, openCare=[], billed=session } = {}) {
   const x=session?.fields||{}, state=valueName(x[F.session.state]), completion=valueName(x[F.session.completion]), amount=cash(x[F.session.modelPayout]), payoutStatus=valueName(payout?.fields?.[F.payout.status]);
-  const completionEvidence = readCustomerCompletion(x), approved = completionEvidence.approved;
+  const completionEvidence = readCustomerCompletion(billed?.fields||{}), approved = completionEvidence.approved;
   const clear = ["clear","resolved"].includes(completion) && !str(x[F.session.holdReason],240) &&
     (!completionEvidence.review?.private_care_recommended || Date.parse(x[F.session.reviewedAt]) >= Date.parse(completionEvidence.review.ts));
   const finalVerified = valueName(payment?.fields?.[F.payment.verification]) === "verified" && ["final","full"].includes(valueName(payment?.fields?.[F.payment.stage]));
   const payable = approved && clear && !openCare.length && finalVerified && amount > 0;
   const holds=[]; if(!approved)holds.push("customer_completion_required"); if(openCare.length)holds.push("open_private_care_case"); if(!payment)holds.push("payment_not_verified"); if(!(amount>0))holds.push("payout_amount_missing"); if(!clear)holds.push("completion_not_reviewed");
   return { session_id:str(x[F.session.sessionId],120), job_id:str(x[F.session.jobId],120)||null, client_name:str(x[F.session.clientName],160)||null, model_name:str(x[F.session.modelName],160)||null,
-    state:state||null, customer_approved:approved, customer_review:readCustomerCompletion(x).review, confirmation_complete:Boolean(str(x[F.session.customerAckAt],80)&&str(x[F.session.modelAckAt],80)), completion_review_status:completion||null, payout_amount_thb:amount,
+    state:state||null, customer_approved:approved, customer_review:completionEvidence.review, confirmation_complete:Boolean(str(billed?.fields?.[F.session.customerAckAt],80)&&str(x[F.session.modelAckAt],80)), completion_review_status:completion||null, payout_amount_thb:amount,
     payout_status:payoutStatus||null, payment_verified:Boolean(payment), open_care_case_count:openCare.length, payout_hold_reason:str(x[F.session.holdReason],240)||(holds.join(",")||null),
     actions:{ can_clear_completion:approved&&(["separated","under_review"].includes(state)||(state==="payout_pending"&&!clear))&&!openCare.length&&finalVerified&&amount>0, can_hold_completion:POST_WORK.has(state)&&state!=="closed",
       can_mark_payout_ready:payable&&state==="under_review"&&payoutStatus!=="payout_paid",
@@ -102,9 +118,9 @@ export function byAppointment(a, b) {
 export async function listOwnerJobActions(env={}, sessionId="") {
   const id = escapeFormula(sessionId);
   const limit = sessionId ? 100 : 300;
-  const sessionFilter = sessionId ? `{session_id}="${id}"` : "";
+  const sessionFilter = sessionId ? idFilter("session_id",sessionId) : "";
   const payoutFilter = sessionId ? `{${F.payout.sessionId}}="${id}"` : "";
-  const careFilter = sessionId ? `{${F.care.sessionId}}="${id}"` : "";
+  const careFilter = sessionId ? idFilter(F.care.sessionId,sessionId) : "";
   const [sessions,payments,payouts,care]=await Promise.all([
     all(env,SESSIONS,limit,sessionFilter), all(env,PAYMENTS,limit,sessionFilter),
     all(env,PAYOUTS,limit,payoutFilter), all(env,CARE,limit,careFilter),
@@ -112,24 +128,24 @@ export async function listOwnerJobActions(env={}, sessionId="") {
   if (sessionId && sessions.filter(row=>str(row.fields[F.session.sessionId],120)===sessionId).length > 1) {
     throw Object.assign(new Error("session_or_payout_ambiguous"),{status:409});
   }
-  const items=sessions.filter(s=>{if(sessionId&&str(s.fields[F.session.sessionId],120)!==sessionId)return false;const q=valueName(s?.fields?.[F.session.state]);return POST_WORK.has(q)||q==="closed";}).sort(byAppointment).map(s=>{const id=str(s?.fields?.[F.session.sessionId],120);return projectOwnerAction(s,{payment:verifiedPaymentForSession(payments,id),payout:payoutForSession(payouts,id),openCare:openCareForSession(care,id)});});
+  const items=sessions.filter(s=>{if(sessionId&&str(s.fields[F.session.sessionId],120)!==sessionId)return false;const q=valueName(s?.fields?.[F.session.state]);return POST_WORK.has(q)||q==="closed";}).sort(byAppointment).map(s=>ownerActionFor(s,{sessions,payments,payouts,care}));
   const completion=items.filter(x=>["separated","under_review"].includes(x.state)&&!["clear","resolved"].includes(x.completion_review_status));
   const ready=items.filter(x=>x.actions.can_mark_payout_ready||x.state==="payout_pending");
   return {ok:true,authority:JOB_ORCHESTRATOR_AUTHORITY,counts:{completion_review:completion.length,payout_ready:ready.length,confirmation_incomplete:sessions.filter(s=>["offered","confirmed"].includes(valueName(s?.fields?.[F.session.state]))).length},items};
 }
 export async function readPayoutRetryAction(env, sessionId, recordId) {
   const [sessions,payments,payouts,care]=await Promise.all([
-    all(env,SESSIONS,100, `{session_id}="${escapeFormula(sessionId)}"`),
-    all(env,PAYMENTS,100, `{session_id}="${escapeFormula(sessionId)}"`),
+    all(env,SESSIONS,100, idFilter("session_id",sessionId)),
+    all(env,PAYMENTS,100, idFilter("session_id",sessionId)),
     all(env,PAYOUTS,100, `AND({${F.payout.sessionId}}="${escapeFormula(sessionId)}",{${F.payout.type}}="session_payout")`),
-    all(env,CARE,100, `{${F.care.sessionId}}="${escapeFormula(sessionId)}"`),
+    all(env,CARE,100, idFilter(F.care.sessionId,sessionId)),
   ]);
   const matches=sessions.filter(r=>str(r?.fields?.[F.session.sessionId],120)===sessionId);
   const payoutMatches=payouts.filter(r=>str(r?.fields?.[F.payout.sessionId],120)===sessionId&&valueName(r?.fields?.[F.payout.type])==='session_payout');
   if(matches.length!==1||matches[0].id!==recordId||payoutMatches.length!==1)
     return {error:'session_or_payout_ambiguous'};
   const session=matches[0];
-  return projectOwnerAction(session,{payment:verifiedPaymentForSession(payments,sessionId),payout:payoutMatches[0],openCare:openCareForSession(care,sessionId)});
+  return ownerActionFor(session,{sessions,payments,care,payout:payoutMatches[0]});
 }
 function result(ok,status,extra={}) { return {ok,status,authority:JOB_ORCHESTRATOR_AUTHORITY,...extra}; }
 export async function applyOwnerJobAction(env={}, body={}, actor={}) {
@@ -142,20 +158,22 @@ async function applyOwnerJobActionLocked(env={}, body={}, actor={}) {
   if(!OWNER_ROLES.has(valueName(actor?.role))) return result(false,403,{error:"owner_or_admin_required"});
   const sessionId=str(body.session_id,120), action=valueName(body.action), reason=str(body.reason,500); if(!sessionId||!action)return result(false,400,{error:"session_id_and_action_required"});
   const [sessions,payments,payouts,care]=await Promise.all([
-    all(env,SESSIONS,100, `{session_id}="${escapeFormula(sessionId)}"`),
-    all(env,PAYMENTS,100, `{session_id}="${escapeFormula(sessionId)}"`),
+    all(env,SESSIONS,100, idFilter("session_id",sessionId)),
+    all(env,PAYMENTS,100, idFilter("session_id",sessionId)),
     all(env,PAYOUTS,100, `AND({${F.payout.sessionId}}="${escapeFormula(sessionId)}",{${F.payout.type}}="session_payout")`),
-    all(env,CARE,100, `{${F.care.sessionId}}="${escapeFormula(sessionId)}"`),
+    all(env,CARE,100, idFilter(F.care.sessionId,sessionId)),
   ]);
   if(sessions.filter(r=>str(r?.fields?.[F.session.sessionId],120)===sessionId).length>1 || payouts.filter(r=>str(r?.fields?.[F.payout.sessionId],120)===sessionId&&valueName(r.fields?.[F.payout.type])==='session_payout').length>1)
     return result(false,409,{error:"session_or_payout_ambiguous"});
   const session=sessions.find(r=>str(r?.fields?.[F.session.sessionId],120)===sessionId); if(!session?.id)return result(false,404,{error:"session_not_found"});
+  let billed; try { billed=billedRecord(session,sessions); } catch { return result(false,409,{error:"paired_job_changed"}); }
+  const billedId=str(billed.fields?.[F.session.sessionId],120), bothCare=rows=>[...openCareForSession(rows,sessionId),...(billedId!==sessionId?openCareForSession(rows,billedId):[])];
   // Review revisions must advance even when HOLD and reapproval share a millisecond.
   const previousReviewAt=Date.parse(session.fields?.[F.session.reviewedAt]);
   const now=new Date(Math.max(Date.now(),Number.isFinite(previousReviewAt)?previousReviewAt+1:0)).toISOString();
-  const state=valueName(session.fields?.[F.session.state]), paymentRef=str(session.fields?.[F.session.paymentRef],180), payment=verifiedPaymentForSession(payments,sessionId,paymentRef), openCare=openCareForSession(care,sessionId), payout=payoutForSession(payouts,sessionId), amount=cash(session.fields?.[F.session.modelPayout]);
+  const state=valueName(session.fields?.[F.session.state]), paymentRef=str(billed.fields?.[F.session.paymentRef],180), payment=verifiedPaymentForSession(payments,billedId,paymentRef), openCare=bothCare(care), payout=payoutForSession(payouts,sessionId), amount=cash(session.fields?.[F.session.modelPayout]);
   if (["clear_completion_review", "mark_payout_ready", "mark_payout_paid"].includes(action)) {
-    const completion = readCustomerCompletion(session.fields);
+    const completion = readCustomerCompletion(billed.fields);
     if (!completion.approved) return result(false,409,{error:"customer_completion_required"});
     if (completion.review?.private_care_recommended && action === "clear_completion_review" && reason.length < 5)
       return result(false,409,{error:"customer_review_resolution_required"});
@@ -175,11 +193,11 @@ async function applyOwnerJobActionLocked(env={}, body={}, actor={}) {
     if(JSON.stringify(fresh.fields)!==JSON.stringify(session.fields))return result(false,409,{error:"session_changed_retry"});
   }
   const deliverInstructions=()=>sendOwnerPayoutInstructions(env, session, amount, async fresh => {
-      const [latestPayments,latestCare]=await Promise.all([all(env,PAYMENTS,100, `{session_id}="${escapeFormula(sessionId)}"`),all(env,CARE,100, `{${F.care.sessionId}}="${escapeFormula(sessionId)}"`) ]);
-      const p=verifiedPaymentForSession(latestPayments,sessionId,str(fresh.fields.payment_ref,180));
-      return Boolean(p)&&["final","full"].includes(valueName(p.fields?.[F.payment.stage]))&&!openCareForSession(latestCare,sessionId).length;
+      const [latestPayments,latestCare]=await Promise.all([all(env,PAYMENTS,100, idFilter("session_id",sessionId)),all(env,CARE,100, idFilter(F.care.sessionId,sessionId)) ]);
+      const p=verifiedPaymentForSession(latestPayments,billedId,str(fresh.fields.payment_ref,180));
+      return Boolean(p)&&["final","full"].includes(valueName(p.fields?.[F.payment.stage]))&&!bothCare(latestCare).length;
     });
-  if(action==="clear_completion_review"&&state==="payout_pending"&&projectOwnerAction(session,{payment,payout,openCare}).actions.can_resend_payout_instructions)
+  if(action==="clear_completion_review"&&state==="payout_pending"&&projectOwnerAction(session,{payment,payout,openCare,billed}).actions.can_resend_payout_instructions)
     return result(true,200,{action,session_id:sessionId,state,completion_review_status:valueName(session.fields[F.session.completion]),idempotent:true,money_truth_changed:false});
   if(action==="mark_payout_ready" && state==="payout_pending"){
     if(valueName(payout?.fields?.[F.payout.status])!=="payout_pending")return result(false,409,{error:"payout_evidence_not_pending"});

@@ -1,3 +1,5 @@
+import { bothModelNames } from "../../shared/paired-job.mjs";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const CLIENTS_TABLE = "Clients";
 const SESSIONS_TABLE = "Sessions";
@@ -186,7 +188,7 @@ export function buildHistoryItems({ sessions = [], payments = [], now = new Date
     if (importReview && !["approved", "materialized", "verified"].includes(importReview)) continue;
     const rawJobType = String(fields.job_type || fields.session_type_raw || fields["Session Type"] || "").trim();
     const parsedCodes = parseJobCodes(rawJobType);
-    const model = firstNonEmpty(fields.model_name, fields["Assigned Model"], fields.model, fields.Model);
+    const model = bothModelNames(fields, firstNonEmpty(fields.model_name, fields["Assigned Model"], fields.model, fields.Model));
     const location = firstNonEmpty(fields.location_name, fields["Location Name"], fields.location, fields.Location);
     const startTime = firstNonEmpty(fields.start_time, timeOnly(fields["Start Time"]));
     const endTime = firstNonEmpty(fields.end_time, timeOnly(fields["End Time"]));

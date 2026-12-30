@@ -1,5 +1,6 @@
 import { buildCaptainEdit, verifyCaptainEvidence } from './owner-job-edit-captain.js';
 import { applyAdminJobVoid } from './admin-job-void.js';
+import { applySecondModel, assertModelIsFree } from './owner-job-second-model.js';
 import { at, loadJob, revision, buildEdit, buildCustomerExpense, verifyExpensePayments, reply, S, J } from './owner-job-edit.js';
 
 // A per-session durable journal serializes this editor's writes. Other lifecycle
@@ -9,7 +10,7 @@ export class JobEditJournal {
   async fetch(request){
     if(new URL(request.url).pathname==='/history'){
       const rows=await this.storage.list({prefix:'audit:',reverse:true,limit:20});
-      const pending=await this.storage.get('pending');
+      const pending=await this.storage.get('pending')||await this.storage.get('second:pending');
       return reply({ok:true,pending:pending?{request_id:pending.body.request_id,reason:pending.body.reason}:null,history:[...rows.values()].map(a=>({at:a.at,by:a.actor.id,reason:a.body.reason,before:a.before,after:a.after}))});
     }
     if(this.busy)return reply({ok:false,error:'edit_in_progress'},409);
@@ -27,7 +28,7 @@ export class JobEditJournal {
           if (pending?.hash === hash) await this.storage.delete('void:pending');
           return reply({...done, idempotent: true});
         }
-        if (await this.storage.get('pending')) return reply({ok:false,error:'edit_recovery_required'},409);
+        if (await this.storage.get('pending') || await this.storage.get('second:pending')) return reply({ok:false,error:'edit_recovery_required'},409);
         if (!input.recover && !await this.storage.get('void:pending')) {
           const current = await loadJob(this.env, input.body.session_id);
           if (await revision(current) !== input.body.revision) {
@@ -37,6 +38,11 @@ export class JobEditJournal {
         return await applyAdminJobVoid(this.env, input, this.storage, hash);
       }
       if (await this.storage.get('void:pending')) return reply({ok:false,error:'void_outcome_unknown'},409);
+      if (new URL(request.url).pathname === '/second') {
+        if (await this.storage.get('pending')) return reply({ok:false,error:'edit_recovery_required'},409);
+        return await applySecondModel(this.env, this.storage, input);
+      }
+      if (await this.storage.get('second:pending')) return reply({ok:false,error:'edit_recovery_required'},409);
       return await this.apply(input);
     }
     catch(e){return reply({ok:false,error:e.status?e.message:'edit_recovery_required'},e.status||503);}
@@ -60,6 +66,8 @@ export class JobEditJournal {
       }else{
         const model=await at(this.env,'models',{id:body.model_id,fields:['fldShiT60bmCxFxRu','fld0maFkh4NHpsPxA','fldRcAE3bL8dKmURH']});
         plan=body.amendment==='captain-zero'?await buildCaptainEdit(this.env,data,body,model,actor,atTime):buildEdit(data,body,model,actor,atTime);
+        // Both models of a job must be free at that time.
+        if(data.second&&!data.session.fields[S.model]?.includes(body.model_id))await assertModelIsFree(this.env,body.model_id,data.session.fields,[body.session_id,data.second.fields[S.id]]);
       }
       journal={hash:bodyHash,body,actor,at:atTime,data,plan};
 

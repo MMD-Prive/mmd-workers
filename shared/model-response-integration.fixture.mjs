@@ -59,6 +59,7 @@ export function createOfferFixture() {
       modelSessionStateFromRecord: (_tables, record) => ({field: 'model_session_state', state: record.fields.model_session_state}),
       normalizeSessionState: x => x,
       resolveModelSessionTransition: (action, state) => ({ok: state === 'offered', to: action === 'accept_job' ? 'confirmed' : 'offer_declined'}),
+      modelSessionMoneyRecord: async (_env, record) => record, modelSessionMoneyError: error => {throw error;},
       modelSessionResponseSession: (_tables, record) => ({...projection(), state: record.fields.model_session_state, model_session_state: record.fields.model_session_state}),
       airtablePatchById: async (_env, _table, _id, fields) => {
         writeAttempts++;

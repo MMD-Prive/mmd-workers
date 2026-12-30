@@ -1,5 +1,7 @@
 import { createConfirmTokenRecord, getConfirmTokenTtlSeconds, signConfirmToken } from "./index.js";
 import { modelChangedAt } from "../shared/model-link-currency.mjs";
+import { moneyRecordFor } from "../shared/paired-job.mjs";
+import { readCuratedPaymentTerms } from "../shared/curated-payment-terms.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const CONFIRM_REISSUE_PATH = "/v1/internal/confirm/reissue";
@@ -230,16 +232,22 @@ export async function handleModelConfirmationReissue(request, env = {}) {
     const partnerGuard = partnerModelLinkReissueGuard(session, env);
     if (partnerGuard) return partnerGuard;
 
-    const paymentRef = clean(session.fields?.[SESSION_FIELDS.paymentRef], 220);
+    // The second model of a job has an own link, paid for by the customer's job.
+    const money = await moneyRecordFor(session, (id) => findSingle(env, sessionsTable, "session_id", id), env);
+    const moneySessionId = clean(money.fields?.[SESSION_FIELDS.sessionId], 220) || sessionId;
+    const paymentRef = clean(money.fields?.[SESSION_FIELDS.paymentRef], 220);
     if (!paymentRef) return json({ ok: false, error: "session_payment_ref_missing" }, 409);
 
     const payment = await findSingle(env, paymentsTable, "payment_ref", paymentRef);
     if (!payment?.id) return json({ ok: false, error: "payment_not_found" }, 409);
-    const approved = approvedForConfirmation(session, payment, sessionId);
+    // An agreed no-deposit job has no deposit to wait for, so the second model may confirm now.
+    const noDeposit = money !== session && readCuratedPaymentTerms(money.fields)?.deposit_amount_thb === 0
+      && clean(payment.fields?.[PAYMENT_FIELDS.sessionId], 220) === moneySessionId;
+    const approved = noDeposit || approvedForConfirmation(money, payment, moneySessionId);
     // After a model change the stored link no longer works, also before the
     // deposit is approved. Replace the stored one, but do not hand it out yet.
     const heldReplacement = !approved && modelChangedAt(session.fields) > 0
-      && clean(payment.fields?.[PAYMENT_FIELDS.sessionId], 220) === sessionId;
+      && clean(payment.fields?.[PAYMENT_FIELDS.sessionId], 220) === moneySessionId;
     if (!approved && !heldReplacement) {
       return json({ ok: false, error: "payment_approval_required" }, 409);
     }

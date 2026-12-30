@@ -6,6 +6,7 @@ import { formulaValue, httpError } from "./lib/payment-primitives.js";
 import { BALANCE_FIELDS, readVerifiedSessionBalance, balancePayment } from "./verified-session-balance.js";
 import {sessionCreditIdentity,sessionNeedsCreditRead,creditActorRequest} from './double-moment-balance.js';
 import {sessionBalanceView} from '../shared/session-balance-view.mjs';
+import { pairedFirstId, pairedSecond } from '../shared/paired-job.mjs';
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
@@ -74,9 +75,18 @@ export async function handleFinalPaymentFlow(request, env = {}) {
       return json({ ok: true, authority: "payments-worker", ...intent });
     }
 
+    // The second model asks about the customer's bill, and only that model's own work moves on.
+    const pairedId = clean(body?.paired_session_id, 220);
+    if (pairedId) {
+      const paired = await findSession(env, pairedId, true);
+      const first = await findSession(env, sessionId, true);
+      if (pairedFirstId(paired?.fields) !== sessionId || pairedSecond(first?.fields)?.session_id !== pairedId) {
+        throw httpError(409, "paired_job_changed");
+      }
+    }
     const snapshot = await finalPaymentSnapshot(env, sessionId);
     if (snapshot.final_payment_confirmed) {
-      await promoteFinalPaymentLifecycle(env, sessionId);
+      await promoteFinalPaymentLifecycle(env, pairedId || sessionId);
     }
     return json({ ok: true, authority: "payments-worker", ...snapshot });
   } catch (error) {
@@ -266,8 +276,10 @@ export async function reconcileReviewedFinalPayment(request, response, env = {})
   const payload = await response.clone().json().catch(() => null);
   if (!payload?.ok) return response;
   // A job paid in one bill before the work has no final bill whose approval would open "start work".
-  if (stage === "full" && !(await fullPaymentOpensWork(env, sessionId).catch(() => false))) return response;
+  const opensFirst = stage !== "full" || await fullPaymentOpensWork(env, sessionId).catch(() => false);
   try {
+    await promoteSecondModel(env, sessionId, stage);
+    if (!opensFirst) return response;
     const lifecycle = await promoteFinalPaymentLifecycle(env, sessionId);
     return rebuildJson(response, { ...payload, final_payment_lifecycle: lifecycle });
   } catch (error) {
@@ -280,6 +292,18 @@ export async function reconcileReviewedFinalPayment(request, response, env = {})
       session_id: sessionId,
     }, 502);
   }
+}
+
+// The same approval opens "start work" for the second model, who may have arrived first.
+async function promoteSecondModel(env, sessionId, stage) {
+  const first = await findSession(env, sessionId, true).catch((error) => { if (stage === "full") return null; throw error; });
+  const second = pairedSecond(first?.fields);
+  if (!second) return;
+  const record = await findSession(env, second.session_id, false);
+  if (!record?.id) return;
+  const state = code(record.fields?.[resolveLifecycleField(record.fields || {})]);
+  if (!(stage === "full" ? ["met_customer", "final_payment_pending"] : [...FINAL_WAITING_STATES]).includes(state)) return;
+  if ((await finalPaymentSnapshot(env, sessionId)).final_payment_confirmed) await promoteFinalPaymentLifecycle(env, second.session_id);
 }
 
 async function fullPaymentOpensWork(env, sessionId) {

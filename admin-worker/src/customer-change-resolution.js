@@ -1,6 +1,8 @@
 import { notificationDigest } from "../../shared/payment-notification-outbox.mjs";
 import { revisionAuditLine } from "./model-reconfirm-freshness.js";
 import { buildReconfirmSchedule } from "./model-reconfirm-runtime.js";
+import { pairedFirstId, pairedSecond } from "../../shared/paired-job.mjs";
+import { assertModelIsFree } from "./owner-job-second-model.js";
 
 export const CHANGE_FIELDS = Object.freeze({
   id:"fldWMwebmHhyVQLzW", session:"fldbL2Ya44l6xEYe1", sessionId:"fldMD3Fhu0ibDmjk0",
@@ -118,6 +120,26 @@ export async function previewCustomerChange(env,input,deps) {
     approval_effect:p.block?"approved_pending_action":p.type==="remark"?"remark_recorded":"session_updated_reconfirm_required"};
 }
 
+// Both models work the same appointment, so the second model's row follows an approved change.
+async function secondModelRow(session,{list,sessionsTable}) {
+  const second=pairedSecond(session.fields);
+  if(!second)return null;
+  const rows=await list(sessionsTable,{filterByFormula:`{session_id}='${quote(second.session_id)}'`,maxRecords:2,returnFieldsByFieldId:true});
+  if(rows.length!==1||!pairedFirstId(rows[0].fields))fail(409,"second_model_review_required");
+  return rows[0];
+}
+async function copyToSecondModel(session,j,{list,patch,sessionsTable}) {
+  if(!Object.keys(j.session_patch).length)return;
+  const row=await secondModelRow(session,{list,sessionsTable});
+  if(!row||clean(row.fields[S.notes]).includes(j.request_id))return;
+  const own=new Set([S.customer_ack,S.notes,S.partner_revision,S.partner_confirmation_status,S.partner_confirmed_at,S.partner_confirmation_note,S.partner_notification_status,S.partner_notification_error]);
+  const fields=Object.fromEntries(Object.entries(j.session_patch).filter(([id])=>!own.has(id)));
+  const line=await revisionAuditLine({...row.fields,...fields},{request_id:j.request_id,actor_ref:j.actor.id,resolved_at:j.request_patch[C.reviewedAt]});
+  fields[S.notes]=[clean(row.fields[S.notes]),line].filter(Boolean).join("\n");
+  await patch(sessionsTable,row.id,fields);
+  if(!matches(await secondModelRow(session,{list,sessionsTable}),fields))fail(409,"change_write_requires_reconciliation");
+}
+
 const journalKey=async sessionId=>`customer-change-resolution/v1/sessions/${await notificationDigest(sessionId)}.json`;
 async function readJournal(bucket,key) {const o=await bucket.get(key);return o?{record:JSON.parse(await o.text()),etag:o.etag}:null;}
 async function writeJournal(bucket,key,record,etag) {const o=await bucket.put(key,JSON.stringify(record),{onlyIf:etag?{etagMatches:etag}:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json"}});if(!o)fail(409,"change_review_in_progress");return {record,etag:o.etag};}
@@ -152,6 +174,13 @@ export async function resolveCustomerChange(env,input,deps) {
     if(decision==="approve"&&["request_snapshot_stale","job_already_in_progress","no_job_change"].includes(p.block))fail(409,p.block);
     const status=decision==="reject"?"rejected":p.block?"approved":"applied";
     const sessionPatch=decision==="approve"?p.patch:{};
+    if(Object.keys(sessionPatch).length) {
+      const row=await secondModelRow(session,deps);
+      if(row) {
+        if(!prework.has(clean(row.fields[S.state])))fail(409,"job_already_in_progress");
+        await assertModelIsFree(env,row.fields[S.model]?.[0],{...session.fields,...sessionPatch},[input.session_id,pairedSecond(session.fields).session_id]).catch(e=>fail(e.status||503,e.message));
+      }
+    }
     const reviewedAt=new Date().toISOString();
     if(Object.keys(sessionPatch).length) {
       const line=await revisionAuditLine({...session.fields,...sessionPatch},{request_id:input.request_id,actor_ref:actor.id,resolved_at:reviewedAt});
@@ -188,6 +217,7 @@ export async function resolveCustomerChange(env,input,deps) {
   if(j.phase==="session_applied") {
     const current=await context(env,input,deps);
     if(!same(requestSnapshot(current.request),j.request_before))fail(409,"change_request_modified_requires_reconciliation");
+    await copyToSecondModel(current.session,j,deps);
     await patch(table(env),j.request_record,j.request_patch);
     const verified=await context(env,input,deps);
     if(!matches(verified.request,j.request_patch))fail(409,"change_resolution_requires_reconciliation");

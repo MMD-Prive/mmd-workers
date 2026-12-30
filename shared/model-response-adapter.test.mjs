@@ -25,6 +25,7 @@ function setup({jobDate=fixtureJobDate,now=fixtureNow}={}){
  const legacy=vm.runInNewContext(legacyHandlerSource+';handleModelSessionAction',{
       privateThirtyPercentDeposit, privateDepositConfirmationPending, readCuratedPaymentTerms, isNoDepositPayBeforeStart,
   safeJson:r=>r.json(),resolveModelSessionContext:async()=>ctx(),modelSessionActionTargetsContext:(b,c)=>b.session_id===c.session.fields.session_id,str:x=>String(x??''),modelSessionJson:(x,s=200)=>Response.json(x,{status:s}),
+  modelSessionMoneyRecord:async(_env,record)=>record,modelSessionMoneyError:error=>{throw error;},
   modelSessionResponseSession:(_t,r)=>({...consoleProjection,job_date:jobDate,...r.fields,state:r.fields.model_session_state,normalized_state:r.fields.model_session_state,token:'private-fixture',internal_notes:'private-fixture'}),normalizeModelSessionAction:x=>x,normalizeModelDecline,
   isBangkokJobDay:date=>modelSessionContract.isBangkokJobDay(date,now),
   PUBLIC_EXTENSION_MODEL_ACTIONS:new Set(),MODEL_SESSION_MODEL_ALLOWED_ACTIONS:new Set(['accept_job','decline_job','start_travel']),MODEL_SESSION_MODEL_BLOCKED_ACTIONS:new Set(),

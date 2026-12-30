@@ -1,3 +1,4 @@
+import { isSecondSessionId } from "../../shared/paired-job.mjs";
 import { handlePaymentReviewRequest } from "./payment-review-runtime.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -238,7 +239,9 @@ export function buildCrossSystemStuckSlaWatch(sources = {}, now = new Date(), op
     const fields = record?.fields || {};
     const state = normalize(firstField(fields, [SESSION_FIELDS.state, "model_session_state", "session_state", "status", "Session Status"]));
     if (!CONFIRMATION_STATES.has(state)) continue;
-    const customerAck = firstText(firstField(fields, [SESSION_FIELDS.customerAckAt, "customer_ack_at", "client_ack_at"]));
+    // The customer confirms the first row only; the second model's row waits for the model.
+    const customerAck = firstText(firstField(fields, [SESSION_FIELDS.customerAckAt, "customer_ack_at", "client_ack_at"])) ||
+      isSecondSessionId(firstField(fields, [SESSION_FIELDS.sessionId, "session_id"]));
     const modelAck = firstText(firstField(fields, [SESSION_FIELDS.modelAckAt, "model_ack_at"]));
     if (customerAck && modelAck) continue;
     const observedAt = firstText(

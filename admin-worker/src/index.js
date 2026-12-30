@@ -1,4 +1,5 @@
 import { CURATED_DEPOSIT_POLICY, isNoDepositPayBeforeStart, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
+import { moneyRecordFor } from "../../shared/paired-job.mjs";
 import { validateModelWorkLane } from "../../shared/model-work-lane.mjs";
 import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
@@ -2659,7 +2660,13 @@ function modelSessionPayoutTerms(workLane, packageCode, basePayoutThb) {
   };
 }
 
-function modelSessionResponseSession(tables, record) {
+// For the second model of a job: the customer's job, with this model's own acknowledgement.
+const modelSessionMoneyRecord = (env, record) => moneyRecordFor(record, (id) => readTravelSession(env, id), env);
+const modelSessionMoneyError = (error) => error?.message === "paired_job_changed"
+  ? modelSessionJson({ ok: false, error: "paired_job_changed" }, 409)
+  : modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
+
+function modelSessionResponseSession(tables, record, money = record) {
   const fields = record?.fields || {};
   const names = tables.sessions.fields;
   const stateInfo = modelSessionStateFromRecord(tables, record);
@@ -2670,8 +2677,8 @@ function modelSessionResponseSession(tables, record) {
   const modelWorkLane = str(fields[names.modelWorkLane] || "");
   const safePayModelThb = Number.isFinite(payModelThb) && payModelThb > 0 ? payModelThb : null;
   const jobDate = str(fields[names.jobDate] || "");
-  const pendingConfirmation = normalized === "confirmed" && privateDepositConfirmationPending({}, fields);
-  const deferredCollection = readCuratedPaymentTerms(fields)?.balance_due_when === "after_work";
+  const pendingConfirmation = normalized === "confirmed" && privateDepositConfirmationPending({}, money?.fields || {});
+  const deferredCollection = readCuratedPaymentTerms(money?.fields)?.balance_due_when === "after_work";
   const allowedActions = getAllowedModelSessionActions(normalized).filter(action =>
     action !== "start_travel" || isBangkokJobDay(jobDate) && !pendingConfirmation);
   return {
@@ -3016,9 +3023,14 @@ async function handleModelSessionCurrent(req, env) {
   }
 
   const extension = await findPublicExtensionForSession(env, context.session);
-  const view=modelSessionResponseSession(context.tables, context.session);
-  view.payout=await readModelPayout(env,context.session,view);
-  view.customer_payment=await readModelCustomerPayment(env,context.session,view);
+  let money;
+  try { money = await modelSessionMoneyRecord(env, context.session); }
+  catch (error) { return modelSessionMoneyError(error); }
+  const paired = money !== context.session;
+  const view=modelSessionResponseSession(context.tables, context.session, money);
+  view.payout=await readModelPayout(env,context.session,view,money);
+  view.customer_payment=await readModelCustomerPayment(env,money,paired?{...view,session_id:money.fields.session_id}:view);
+  if (paired && view.customer_payment.session_id) view.customer_payment.session_id=view.session_id;
   return modelSessionJson({
     ok: true,
     session: view,
@@ -3040,6 +3052,7 @@ export async function verifyStartWorkPaymentTruth(env, session) {
     },
     body: JSON.stringify({
       session_id: session.session_id,
+      ...(session.paired_session_id ? { paired_session_id: session.paired_session_id } : {}),
       action: "start_work_preflight",
     }),
   };
@@ -3147,8 +3160,12 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
   }
 
+  let money;
+  try { money = await modelSessionMoneyRecord(env, reread.session); }
+  catch (error) { return modelSessionMoneyError(error); }
+  const paired = money !== reread.session;
   const state = normalizeSessionState(stateInfo.state);
-  const curatedTerms = readCuratedPaymentTerms(reread.session.fields);
+  const curatedTerms = readCuratedPaymentTerms(money.fields);
   const deferredCollection = curatedTerms?.balance_due_when === "after_work";
   if (modelCompletionAlreadyRecorded(action, state)) {
     const recordedAt = Date.parse(reread.session.fields.model_session_state_updated_at);
@@ -3156,8 +3173,8 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     const receipts = action === "confirm_separated" && state === "separated" && age >= 0 && age < 23 * 3600000
       ? await modelCompletionNotices(env, reread.session)
       : {};
-    const session = modelSessionResponseSession(reread.tables, reread.session);
-    if (action === "mark_work_finished" && deferredCollection && curatedTerms.deposit_amount_thb > 0) {
+    const session = modelSessionResponseSession(reread.tables, reread.session, money);
+    if (action === "mark_work_finished" && deferredCollection && !paired && curatedTerms.deposit_amount_thb > 0) {
       receipts.final_payment_activation = await activateCuratedClosingBalance(env, session);
     }
     return modelSessionJson({ ok: true, idempotent: true, session, ...receipts });
@@ -3171,7 +3188,11 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
   }
 
-  const currentSession = modelSessionResponseSession(reread.tables, reread.session);
+  const currentSession = modelSessionResponseSession(reread.tables, reread.session, money);
+  // Bills belong to the customer's job, also when the second model is the one who arrives or starts.
+  const billedSession = paired
+    ? { ...currentSession, session_id: money.fields.session_id, paired_session_id: currentSession.session_id }
+    : currentSession;
   let locationEta=null;
   if (locationReport) {
     const modelId=str(reread.payload.model_record_id),models=canonicalModelIds(reread.session);
@@ -3198,12 +3219,12 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   if (action === "start_travel" && !isBangkokJobDay(currentSession.job_date)) {
     return modelSessionJson({ ok: false, error: "travel_not_on_job_day" }, 409);
   }
-  const depositDue = privateThirtyPercentDeposit(reread.session.fields);
+  const depositDue = privateThirtyPercentDeposit(money.fields);
   if (depositDue && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
-    const pending = privateDepositConfirmationPending(env, reread.session.fields);
+    const pending = privateDepositConfirmationPending(env, money.fields);
     if (pending) return modelSessionJson({ ok: false, error: pending }, 409);
     try {
-      const balance = await readVerifiedSessionBalance(withPaymentsCredit(env), reread.session);
+      const balance = await readVerifiedSessionBalance(withPaymentsCredit(env), money);
       if (balance.verified_deposit_thb < depositDue) {
         return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
       }
@@ -3216,12 +3237,12 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   }
   // Agreed no-deposit jobs are confirmed without a payment gate, so both sides must acknowledge first.
   if ((deferredCollection || isNoDepositPayBeforeStart(curatedTerms)) && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
-    const ack = jobAcknowledgements(env, reread.session.fields);
+    const ack = jobAcknowledgements(env, money.fields);
     if (!Number.isFinite(ack.customer) || !Number.isFinite(ack.model)) {
       return modelSessionJson({ ok: false, error: "curated_confirmation_required" }, 409);
     }
     try {
-      const ledger = await readVerifiedSessionBalance(withPaymentsCredit(env), reread.session);
+      const ledger = await readVerifiedSessionBalance(withPaymentsCredit(env), money);
       // A customer may have upgraded the agreed deposit to a verified full
       // payment. Full money satisfies the deposit gate without creating a
       // synthetic deposit row.
@@ -3234,11 +3255,11 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   }
   // A no-deposit pay-before-start job already has its full-payment link; the final-intent flow needs a verified deposit.
   if (action === "mark_arrived" && !deferredCollection && !isNoDepositPayBeforeStart(curatedTerms)) {
-    const activation = await activateFinalPaymentAfterArrival(env, currentSession);
+    const activation = await activateFinalPaymentAfterArrival(env, billedSession);
     if (!activation.ok) return modelSessionJson({ ok: false, error: activation.error }, 503);
   }
   if (action === "start_work" && !deferredStart) {
-    const payment = await verifyStartWorkPaymentTruth(env, currentSession);
+    const payment = await verifyStartWorkPaymentTruth(env, billedSession);
     if (!payment.ok) return modelSessionJson({ ok: false, error: payment.error }, 403);
   }
 
@@ -3264,7 +3285,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   // Money approved before the meeting, or paid 100% up front, has no later approval to open
   // "start work". Ask Payments once the model has met the customer; it moves the state itself.
   if (action === "mark_met_customer" && !deferredCollection) {
-    const payment = await verifyStartWorkPaymentTruth(env, currentSession).catch(() => ({ ok: false }));
+    const payment = await verifyStartWorkPaymentTruth(env, billedSession).catch(() => ({ ok: false }));
     if (payment.ok) {
       const fresh = await resolveModelSessionContext(req, env, body).catch(() => null);
       if (fresh?.ok && fresh.session.id === savedRecord.id) savedRecord.fields = fresh.session.fields;
@@ -3275,7 +3296,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     : ["start_travel", "mark_nearby", "mark_arrived", "report_wrong_location"].includes(action)
       ? { notification: await notifyTravelEvent(env, savedRecord, locationReport ? locationReport.report_id : action, action) }
       : {};
-  if (action === "mark_work_finished" && deferredCollection && curatedTerms.deposit_amount_thb > 0) {
+  if (action === "mark_work_finished" && deferredCollection && !paired && curatedTerms.deposit_amount_thb > 0) {
     delivery.final_payment_activation = await activateCuratedClosingBalance(env, currentSession);
   }
   if (locationReport) delivery.owner_notification = await notifyOwnerWrongLocation(env, savedRecord, locationReport, locationEta);
@@ -3289,7 +3310,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
 
   return modelSessionJson({
     ok: true,
-    session: modelSessionResponseSession(reread.tables, savedRecord),
+    session: modelSessionResponseSession(reread.tables, savedRecord, paired ? money : savedRecord),
     ...(locationEta?{location_report:locationReport,eta:locationEta}:{}),
     ...delivery,
     ...(memberReplyRefreshQueued !== null ? { member_reply_refresh_queued: memberReplyRefreshQueued } : {}),

@@ -2,6 +2,7 @@ import { drainAdminSlipAlerts } from "./payment-review-runtime.js";
 import { drainMembershipNotices } from "./membership-line-notice.js";
 import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
 import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
+import { bothModelNames, pairedFirstId, pairedSecond } from "../../shared/paired-job.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -183,10 +184,11 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
         await sendDm("model", targets.model_telegram_user_id, f[SESSION_FIELDS.modelName], modelUrl),
       ];
 
+  const second = await sendSecondModelLink(env, f, targets, { sendLine, sendDm });
   const opsTarget = {
     chat_id: clean(env.TELEGRAM_CHAT_ID || "-1003546439681", 120),
     message_thread_id: Number(env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || env.TG_THREAD_CONFIRM || 22),
-    memberUrl, modelUrl,
+    memberUrl, modelUrl, ...(second ? { secondModelUrl: second.url } : {}),
   };
   const sent = await once("telegram_ops", opsTarget, () => sendTelegram(env, {
     chat_id: clean(env.TELEGRAM_CHAT_ID || "-1003546439681", 120),
@@ -194,9 +196,9 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     text: [
       waitingForModel
         ? "<b>เงินเข้าแล้ว ✅</b> · ลิงก์ลูกค้าพร้อมใช้ · รอผูกโมเดล"
-        : "<b>เงินเข้าแล้ว ✅</b> · 2 ลิงก์พร้อมใช้",
+        : `<b>เงินเข้าแล้ว ✅</b> · ${second?.url ? 3 : 2} ลิงก์พร้อมใช้`,
       `ลูกค้า: <b>${escapeHtml(f[SESSION_FIELDS.clientName] || "-")}</b>`,
-      `โมเดล: <b>${escapeHtml(f[SESSION_FIELDS.modelName] || "-")}</b>`,
+      `โมเดล: <b>${escapeHtml(bothModelNames(f, f[SESSION_FIELDS.modelName]) || "-")}</b>`,
       `งาน: <b>${escapeHtml(f[SESSION_FIELDS.jobType] || "-")}</b>`,
       `วันที่: <b>${escapeHtml(f[SESSION_FIELDS.jobDate] || "-")}</b>`,
       `เวลา: <b>${escapeHtml(f[SESSION_FIELDS.startTime] || "-")} - ${escapeHtml(f[SESSION_FIELDS.endTime] || "-")}</b>`,
@@ -207,6 +209,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
       "",
       "🧑‍💼 <b>ลิงก์โมเดล</b>",
       modelUrl ? escapeHtml(modelUrl) : "รอผูกโมเดลเข้ากับ Session",
+      ...(second ? ["", `🧑‍💼 <b>ลิงก์โมเดลคนที่ 2 · ${escapeHtml(second.name)}</b>`, second.url ? escapeHtml(second.url) : "ลิงก์ยังไม่พร้อม"] : []),
       "",
       "🌐 <b>ลิงก์สำรอง (เว็บ) · ใช้เมื่อเปิดผ่าน LINE ไม่ได้</b>",
       `ลูกค้า: ${escapeHtml(memberConfirmUrl)}`,
@@ -220,19 +223,21 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
       `Model LINE: <b>${escapeHtml(modelLine.ok ? "sent" : modelLine.status || "not_sent")}</b>`,
       `Customer Telegram: <b>${escapeHtml(customerTelegram.ok ? "sent" : customerTelegram.status || "not_sent")}</b>`,
       `Model Telegram: <b>${escapeHtml(modelTelegram.ok ? "sent" : modelTelegram.status || "not_sent")}</b>`,
+      ...(second ? [`Model 2 LINE: <b>${escapeHtml(second.line.ok ? "sent" : second.line.status)}</b>`, `Model 2 Telegram: <b>${escapeHtml(second.telegram.ok ? "sent" : second.telegram.status)}</b>`] : []),
       lineIdentityCollision ? "<b>LINE dispatch held: customer/model identity collision</b>" : "",
       telegramIdentityCollision ? "<b>Telegram dispatch held: customer/model identity collision</b>" : "",
     ].filter(Boolean).join("\n"),
   }));
 
-  const retryRequired = waitingForModel || !sent.ok
+  const retryRequired = waitingForModel || !sent.ok || Boolean(second?.retry)
     || (!lineIdentityCollision && ((targets.customer_line_user_id && !customerLine.ok) || (targets.model_line_user_id && !modelLine.ok)))
     || (!telegramIdentityCollision && ((targets.customer_telegram_user_id && !customerTelegram.ok) || (targets.model_telegram_user_id && !modelTelegram.ok)));
   return {
     status: sent.ok ? retryRequired ? "partial" : "sent" : "failed",
     dispatched: sent.ok === true,
     retry_required: Boolean(retryRequired),
-    manual_delivery_required: !(customerLine.ok || customerTelegram.ok) || !(modelLine.ok || modelTelegram.ok),
+    manual_delivery_required: !(customerLine.ok || customerTelegram.ok) || !(modelLine.ok || modelTelegram.ok) || Boolean(second && !(second.line.ok || second.telegram.ok)),
+    ...(second ? { second_model_url_present: Boolean(second.url), second_model_line_status: second.line.status, second_model_telegram_status: second.telegram.status } : {}),
     member_url_present: true,
     model_url_present: Boolean(modelUrl),
     telegram_status: sent.status || null,
@@ -247,6 +252,29 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     line_identity_collision: lineIdentityCollision,
     telegram_identity_collision: telegramIdentityCollision,
   };
+}
+
+// The second model of the job gets an own link, never the first model's or the customer's.
+async function sendSecondModelLink(env, firstFields, first, { sendLine, sendDm }) {
+  const pair = pairedSecond(firstFields);
+  if (!pair) return null;
+  const f = (await findSession(env, pair.session_id).catch(() => null))?.fields || {};
+  const name = f[SESSION_FIELDS.modelName] || pair.model_name;
+  const url = pairedFirstId(f) && isCanonicalModelUrl(clean(f[SESSION_FIELDS.modelConfirmationUrl], 4000))
+    ? modelLiffConfirmationUrl(clean(f[SESSION_FIELDS.modelConfirmationUrl], 4000)) : "";
+  const pending = { ok: false, status: "model_link_pending" };
+  if (!url) return { name, url: "", line: pending, telegram: pending, retry: true };
+  const { model_line_user_id: line, model_telegram_user_id: telegram } = await resolveNotificationTargets(env,
+    { [SESSION_FIELDS.canonicalModel]: f[SESSION_FIELDS.canonicalModel] }, { requireCanonicalCustomerLine: false });
+  const collision = { ok: false, status: "identity_collision" };
+  const used = (value, ...others) => Boolean(value) && others.includes(value);
+  const lineUsed = used(line, first.customer_line_user_id, first.model_line_user_id);
+  const telegramUsed = used(telegram, first.customer_telegram_user_id, first.model_telegram_user_id);
+  const result = {
+    line: lineUsed ? collision : await sendLine("model", line, name, url),
+    telegram: telegramUsed ? collision : await sendDm("model", telegram, name, url),
+  };
+  return { name, url, ...result, retry: Boolean((line && !lineUsed && !result.line.ok) || (telegram && !telegramUsed && !result.telegram.ok)) };
 }
 
 async function resolveNotificationTargets(env, sessionFields, { requireCanonicalCustomerLine }) {

@@ -6,6 +6,8 @@
 // Truth territory and needs the payment authority, not a void).
 // Auth, host and Origin are enforced by the credential-bound route first.
 
+import { pairedSecond, pairedFirstId } from "../../shared/paired-job.mjs";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_BASE_ID = "appsV1ILPRfIjkaYg";
 const T = Object.freeze({
@@ -156,10 +158,28 @@ export async function applyAdminJobVoid(env, { body, actor, recover }, storage, 
         warning = "payment_intent_not_marked";
       }
     }
+    if (!await voidSecondModel(env, baseId, tables.sessions, updated[0].fields, { actor, reason, at })) warning = "second_model_not_cancelled";
     return await finish({ ok: true, voided: true, session_id: sessionId, payment_intents_marked: paymentMarked, ...(warning ? { warning } : {}) });
   } catch (_) {
     return voidJson({ ok: false, error: await storage.get("void:pending") ? "void_outcome_unknown" : "void_unavailable" }, 503);
   }
+}
+
+// The second model of the job is off the job too, and that day is free again.
+async function voidSecondModel(env, baseId, table, fields, note) {
+  const second = pairedSecond(fields);
+  if (!second) return true;
+  try {
+    const ids = [VOID_SESSION.id, VOID_SESSION.status, VOID_SESSION.note];
+    const rows = await list(env, baseId, table, `{${VOID_SESSION.id}}="${second.session_id}"`, ids);
+    if (rows.length !== 1 || !pairedFirstId(rows[0].fields)) return false;
+    await patch(env, baseId, table, rows[0].id, {
+      [VOID_SESSION.status]: "Cancelled",
+      fld57fhdWqIcOy4Jp: "offer_declined",
+      [VOID_SESSION.note]: buildVoidNote(rows[0].fields[VOID_SESSION.note], note),
+    });
+    return true;
+  } catch { return false; }
 }
 
 async function list(env, baseId, table, formula, fieldIds) {

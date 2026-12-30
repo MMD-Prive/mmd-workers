@@ -5,9 +5,9 @@ export function renderOwnerJobEdit(){return `<!doctype html><html lang="th"><hea
 <section><h2>ราคาลูกค้า</h2><div class="grid"><label>PN<input id="clientBase" type="number" min="0.01" step="0.01" required></label><label>ค่าเดินทาง<input id="travel" type="number" min="0" step="0.01" required></label></div><div id="clientAddons"></div></section>
 <section><h2>ยอดถึงตัวน้อง</h2><div class="grid"><label>PN<input id="modelBase" type="number" min="0.01" step="0.01" required></label><label>ค่าเดินทางน้อง<input id="modelTravel" type="number" min="0" step="0.01" required></label></div><div id="modelAddons"></div></section>
 <section class="summary"><div>ยอดลูกค้า <b id="total"></b></div><div>ยอดถึงตัวน้อง <b id="payout"></b></div><div>เงินรับที่ยืนยันแล้ว (ไม่รวมเครดิต) <span id="paid"></span></div><div>คงเหลือ <b id="remaining"></b></div></section>
-<label>เหตุผลที่แก้ไข<input id="reason" minlength="3" maxlength="300" required></label><p class="muted">หลังแก้ไข ลูกค้าและน้องต้องอ่านรายละเอียดและยืนยันใหม่ การบันทึกจะไม่ส่งข้อความให้อัตโนมัติ</p><button id="review">ตรวจทานการแก้ไข</button></form><section id="historyBox" hidden><details><summary>ประวัติการแก้ไข</summary><div id="history"></div></details></section>
+<label>เหตุผลที่แก้ไข<input id="reason" minlength="3" maxlength="300" required></label><p class="muted">หลังแก้ไข ลูกค้าและน้องต้องอ่านรายละเอียดและยืนยันใหม่ การบันทึกจะไม่ส่งข้อความให้อัตโนมัติ</p><button id="review">ตรวจทานการแก้ไข</button></form><section id="secondBox" hidden><h2>น้องคนที่ 2</h2><p id="secondStatus"></p><p class="muted">ราคาลูกค้าใช้ยอดเดียวจากด้านบน ถ้าคิดเพิ่มให้แก้ราคาด้านบนด้วย ช่องนี้ใส่เฉพาะยอดถึงตัวน้องคนที่ 2</p><div id="secondForm"><label>ค้นหาน้อง<input id="secondSearch" autocomplete="off"></label><button id="secondFind" type="button">ค้นหา</button><div id="secondResults"></div><p>น้องที่เลือก: <strong id="secondName">ยังไม่ได้เลือก</strong></p><label>ยอดถึงตัวน้องคนที่ 2 (รวมค่าเดินทาง)<input id="secondPayout" type="number" min="0.01" step="0.01"></label><label>เหตุผล<input id="secondReason" maxlength="300"></label><div class="actions"><button id="secondSave" type="button">ตรวจทานน้องคนที่ 2</button><button id="secondRemove" type="button" hidden>ถอดน้องคนที่ 2</button></div></div><p id="secondMessage" role="status" aria-live="polite"></p><input id="secondLink" readonly hidden aria-label="ลิงก์ยืนยันงานของน้องคนที่ 2"></section><section id="historyBox" hidden><details><summary>ประวัติการแก้ไข</summary><div id="history"></div></details></section>
 <dialog id="confirm"><h2>ตรวจทานก่อนบันทึก</h2><p id="confirmText"></p><div class="actions"><button id="back" type="button">กลับไปแก้</button><button id="save" type="button">บันทึกการแก้ไข</button></div></dialog><section id="cancelJob" hidden><button type="button" id="reviewVoid">ตรวจทานเพื่อยกเลิกงาน</button><button type="button" id="recoverVoid" hidden>ตรวจผลการยกเลิก</button><p id="voidStatus" role="status"></p></section>
-<dialog id="voidDialog"><h2>ยืนยันยกเลิกงาน</h2><p id="voidSummary"></p><button type="button" id="backVoid">กลับ</button><button type="button" id="submitVoid">ยืนยันยกเลิกงาน</button></dialog></main><script>
+<dialog id="secondDialog"><h2>ตรวจทานก่อนบันทึก</h2><p id="secondConfirm"></p><div class="actions"><button id="secondBack" type="button">กลับไปแก้</button><button id="secondOk" type="button">บันทึก</button></div></dialog><dialog id="voidDialog"><h2>ยืนยันยกเลิกงาน</h2><p id="voidSummary"></p><button type="button" id="backVoid">กลับ</button><button type="button" id="submitVoid">ยืนยันยกเลิกงาน</button></dialog></main><script>
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
@@ -15,9 +15,9 @@ const fmt=v=>Number(v).toLocaleString('th-TH',{maximumFractionDigits:2})+' บ�
 const labels={mk:'MK',burn:'Burn',live:'Live',group:'Group'};
 const tasks=new Map();
 let job=null,rev='',model=null,addons=[],pending=null,saveLocked=false,retryAction=null,expense=null;
-const errors={amendment_relationship_unverified:'ยังต้องยืนยันว่า EMs20 อยู่กับ Kendo ก่อนบันทึก การไม่มีข้อมูลอัปโหลดใน MY Partner ไม่ได้แปลว่าไม่มีความสัมพันธ์',amendment_existing_links_require_review:'พบลิงก์ยืนยันเดิม ต้องตรวจว่าหยุดเรียกเก็บได้แล้วก่อนแก้งาน ระบบจะไม่ปิดหรือสร้างลิงก์ให้อัตโนมัติ',amendment_payment_links_require_review:'รายการชำระเดิมยังไม่ตรงยอดรับ 7,500 หรือมีรายการเพิ่มเติม ต้องตรวจสอบก่อน',amendment_evidence_unavailable:'อ่านความสัมพันธ์หรือรายการชำระไม่ได้ จึงยังบันทึกไม่ได้',amendment_evidence_changed:'ต้นทางหรือรายการชำระเปลี่ยนแล้ว กรุณาตรวจใหม่',amendment_settlement_changed:'ยอดรับเดิมเปลี่ยนแล้ว ต้องตรวจยอดใหม่ก่อน',edit_list_incomplete:'โหลดรายการงานยังไม่ครบ กรุณาลองใหม่หรือค้นหาด้วยชื่อลูกค้า',job_changed_reload:'งานนี้มีการเปลี่ยนแปลงแล้ว กรุณาเปิดงานใหม่ก่อนแก้ไข',job_already_started:'งานนี้เริ่มดำเนินการแล้ว กรุณาตรวจรายการกับเปอร์ก่อนปรับยอด',pricing_review_required:'งานนี้มีรายละเอียดราคาเพิ่มเติม ต้องตรวจรายการเดิมก่อนแก้ไข',partner_settlement_review_required:'งานนี้มีข้อตกลง Partner ต้องตรวจส่วนแบ่งก่อนแก้ไข',settlement_review_required:'ยอดใหม่ต่ำกว่ายอดรับเงิน หรือยอดถึงตัวเกินยอดลูกค้า กรุณาตรวจราคา',edit_conflict_requires_review:'พบข้อมูลเปลี่ยนระหว่างบันทึก หยุดไว้ให้ตรวจรายการก่อน กรุณาแจ้งเปอร์',edit_recovery_required:'บันทึกยังไม่ครบ กรุณากดบันทึกซ้ำรายการเดิม หากเปิดหน้าใหม่แล้วกรุณาแจ้งเปอร์พร้อมรหัสงาน',edit_in_progress:'กำลังบันทึกรายการนี้อยู่ กรุณารอสักครู่',unauthorized:'กรุณาเข้าสู่ระบบใหม่',forbidden:'บัญชีนี้ไม่มีสิทธิ์แก้ไขงาน',job_not_unique:'ไม่พบงานที่ตรงเพียงรายการเดียว',model_unavailable:'น้องที่เลือกยังไม่พร้อมสำหรับการผูกงาน กรุณาตรวจรายการ',invalid_amount:'กรุณาตรวจตัวเลขราคาให้ถูกต้อง',invalid_edit:'กรุณาระบุเหตุผลและเลือกน้องให้ครบ',edit_unavailable:'ยังเปิดระบบแก้ไขไม่ได้ กรุณาลองใหม่',audit_capacity_reached:'ประวัติงานนี้มีรายละเอียดมาก กรุณาให้เปอร์ตรวจรายการก่อนแก้ไข'};
+const errors={second_model_job:'รายการนี้เป็นของน้องคนที่ 2 ให้เปิดงานหลักของลูกค้า',same_model_twice:'น้องคนนี้อยู่ในงานนี้แล้ว ให้เลือกอีกคน',model_schedule_conflict:'น้องคนนี้มีงานอื่นเวลาชนกัน หรืองานวันเดียวกันยังไม่ได้ใส่เวลา ให้ตรวจคิวก่อน',second_model_missing:'งานนี้ยังไม่มีน้องคนที่ 2',second_model_review_required:'ข้อมูลน้องคนที่ 2 ไม่ครบ ต้องตรวจก่อน',job_date_required:'งานนี้ยังไม่มีวันที่ ใส่วันที่ก่อนเพิ่มน้องคนที่ 2',amendment_relationship_unverified:'ยังต้องยืนยันว่า EMs20 อยู่กับ Kendo ก่อนบันทึก การไม่มีข้อมูลอัปโหลดใน MY Partner ไม่ได้แปลว่าไม่มีความสัมพันธ์',amendment_existing_links_require_review:'พบลิงก์ยืนยันเดิม ต้องตรวจว่าหยุดเรียกเก็บได้แล้วก่อนแก้งาน ระบบจะไม่ปิดหรือสร้างลิงก์ให้อัตโนมัติ',amendment_payment_links_require_review:'รายการชำระเดิมยังไม่ตรงยอดรับ 7,500 หรือมีรายการเพิ่มเติม ต้องตรวจสอบก่อน',amendment_evidence_unavailable:'อ่านความสัมพันธ์หรือรายการชำระไม่ได้ จึงยังบันทึกไม่ได้',amendment_evidence_changed:'ต้นทางหรือรายการชำระเปลี่ยนแล้ว กรุณาตรวจใหม่',amendment_settlement_changed:'ยอดรับเดิมเปลี่ยนแล้ว ต้องตรวจยอดใหม่ก่อน',edit_list_incomplete:'โหลดรายการงานยังไม่ครบ กรุณาลองใหม่หรือค้นหาด้วยชื่อลูกค้า',job_changed_reload:'งานนี้มีการเปลี่ยนแปลงแล้ว กรุณาเปิดงานใหม่ก่อนแก้ไข',job_already_started:'งานนี้เริ่มดำเนินการแล้ว กรุณาตรวจรายการกับเปอร์ก่อนปรับยอด',pricing_review_required:'งานนี้มีรายละเอียดราคาเพิ่มเติม ต้องตรวจรายการเดิมก่อนแก้ไข',partner_settlement_review_required:'งานนี้มีข้อตกลง Partner ต้องตรวจส่วนแบ่งก่อนแก้ไข',settlement_review_required:'ยอดใหม่ต่ำกว่ายอดรับเงิน หรือยอดถึงตัวเกินยอดลูกค้า กรุณาตรวจราคา',edit_conflict_requires_review:'พบข้อมูลเปลี่ยนระหว่างบันทึก หยุดไว้ให้ตรวจรายการก่อน กรุณาแจ้งเปอร์',edit_recovery_required:'บันทึกยังไม่ครบ กรุณากดบันทึกซ้ำรายการเดิม หากเปิดหน้าใหม่แล้วกรุณาแจ้งเปอร์พร้อมรหัสงาน',edit_in_progress:'กำลังบันทึกรายการนี้อยู่ กรุณารอสักครู่',unauthorized:'กรุณาเข้าสู่ระบบใหม่',forbidden:'บัญชีนี้ไม่มีสิทธิ์แก้ไขงาน',job_not_unique:'ไม่พบงานที่ตรงเพียงรายการเดียว',model_unavailable:'น้องที่เลือกยังไม่พร้อมสำหรับการผูกงาน กรุณาตรวจรายการ',invalid_amount:'กรุณาตรวจตัวเลขราคาให้ถูกต้อง',invalid_edit:'กรุณาระบุเหตุผลและเลือกน้องให้ครบ',edit_unavailable:'ยังเปิดระบบแก้ไขไม่ได้ กรุณาลองใหม่',audit_capacity_reached:'ประวัติงานนี้มีรายละเอียดมาก กรุณาให้เปอร์ตรวจรายการก่อนแก้ไข'};
 const current=t=>tasks.get(t.key)===t&&!t.cancelled;
-const foreground=()=>[...tasks.values()].some(t=>t.active&&t.key!=='history');
+const foreground=()=>[...tasks.values()].some(t=>t.active&&t.key!=='history'&&t.key!=='secondLoad');
 function sync(){
   const active=foreground();
   $('loadState').hidden=!active;
@@ -27,7 +27,7 @@ function sync(){
   $('captainAmend').disabled=active||saveLocked;
   $('review').disabled=active||saveLocked||!job;
   $('retry').disabled=active;
-  for(const root of ['picker','lookup','editor','expenseBox'])for(const el of $(root).querySelectorAll('input,button')){
+  for(const root of ['picker','lookup','editor','expenseBox','secondBox'])for(const el of $(root).querySelectorAll('input,button')){
     if(el.id!=='review')el.disabled=saveLocked;
   }
 }
@@ -60,7 +60,8 @@ function selected(m){model=m;$('modelName').textContent=m.name;$('modelPhoto').s
 function values(){return {client_base:Number($('clientBase').value),model_base:Number($('modelBase').value),travel:Number($('travel').value),model_travel:Number($('modelTravel').value),addons:addons.map(o=>({option:o,client_amount_thb:Number($('c_'+o).value),model_payout_thb:Number($('m_'+o).value)}))};}
 function totals(){const v=values(),amount=v.client_base+v.travel+v.addons.reduce((s,a)=>s+a.client_amount_thb,0),payout=v.model_base+v.model_travel+v.addons.reduce((s,a)=>s+a.model_payout_thb,0);$('total').textContent=fmt(amount);$('payout').textContent=fmt(payout);$('paid').textContent=fmt(job.paid);$('remaining').textContent=fmt(amount-job.paid);return {amount,payout};}
 function resetJob(){
-  for(const key of ['job','models','history','captain'])cancel(key);
+  for(const key of ['job','models','history','captain','secondLoad','secondSave','secondModels'])cancel(key);
+  pair=null;secondModel=null;secondPending=null;$('secondBox').hidden=true;$('secondLink').hidden=true;$('secondDialog').close();
   job=null;model=null;pending=null;rev='';addons=[];
   $('captainAmend').hidden=true;
   expense=null;$('expenseBox').hidden=true;$('expenseAmount').value='';$('expenseReason').value='';
@@ -78,6 +79,7 @@ async function load(){
     const d=await api(t,'/v1/admin/jobs/edit?session_id='+encodeURIComponent(id));
     if(!current(t)||$('session').value.trim()!==id)return;
     $('captainAmend').hidden=id!=='sess_mw4pp2cg_d5788ca38716eab1';
+    loadSecond(id);
     if(d.expense){expense={...d.expense,id,revision:d.revision,client:d.job.client};$('expenseBox').hidden=false;$('expenseContext').textContent=d.job.client+' · '+d.job.model_name+' · ยอดเดิม '+fmt(d.expense.total)+' · รับแล้ว '+fmt(d.expense.paid);}
     if(d.job.blocked&&expense)return;
     if(d.job.blocked==='credit_settlement_review_required')throw Error('งานนี้ใช้เครดิตแล้ว ต้องตรวจยอดและสิทธิ์ก่อนแก้ราคา');
@@ -97,6 +99,65 @@ async function load(){
   }catch(e){if(current(t)){$('message').textContent=readError(e);offerRetry(load);}}
   finally{finish(t);}
 }
+let pair=null,secondModel=null,secondPending=null;
+const secondUrl='/v1/admin/jobs/edit/second';
+function pickSecond(m){secondModel=m;$('secondName').textContent=m?m.name:'ยังไม่ได้เลือก';$('secondResults').replaceChildren();}
+function showPair(d,id){
+  pair={...d,id};
+  $('secondBox').hidden=false;
+  $('secondStatus').textContent=d.second?'น้องยืนยันแล้ว '+d.confirmed+' จาก 2'+(d.waiting_for.length?' · รอ '+d.waiting_for.join(' และ '):' · ครบแล้ว'):'งานนี้มีน้องคนเดียว';
+  $('secondForm').hidden=Boolean(d.blocked);
+  $('secondRemove').hidden=!d.second;
+  if(d.blocked)$('secondStatus').textContent+=' · '+(errors[d.blocked]||'แก้น้องคนที่ 2 ตอนนี้ไม่ได้');
+  pickSecond(d.second?{id:d.second.model_id,name:d.second.model_name}:null);
+  $('secondPayout').value=d.second?d.second.payout:'';$('secondReason').value='';$('secondSearch').value='';
+}
+async function loadSecond(id){
+  const t=start('secondLoad');
+  try{const d=await api(t,secondUrl+'?session_id='+encodeURIComponent(id));if(current(t)&&$('session').value.trim()===id)showPair(d,id);}
+  catch(e){if(current(t)&&$('session').value.trim()===id){$('secondBox').hidden=false;$('secondForm').hidden=true;$('secondStatus').textContent=readError(e);}}
+  finally{finish(t);}
+}
+async function findSecond(){
+  const q=$('secondSearch').value,target=pair;if(saveLocked||!target)return;
+  $('secondResults').replaceChildren();const t=start('secondModels');
+  try{
+    const d=await api(t,'/v1/admin/jobs/edit/models?q='+encodeURIComponent(q));
+    if(!current(t)||pair!==target)return;
+    for(const m of d.models){const b=document.createElement('button');b.type='button';b.className='result';b.textContent=m.name;b.onclick=()=>{if(!saveLocked&&pair===target)pickSecond(m);};$('secondResults').append(b);}
+    if(!d.models.length)$('secondResults').textContent='ไม่พบชื่อที่ค้นหา';
+  }catch(e){if(current(t))$('secondMessage').textContent=readError(e);}
+  finally{finish(t);}
+}
+function reviewSecond(action){
+  if(saveLocked||foreground()||!pair)return;
+  const reason=$('secondReason').value.trim(),payout=Number($('secondPayout').value);
+  if(reason.length<3||(action==='set'&&(!secondModel||!(payout>0)))){$('secondMessage').textContent=action==='set'?'เลือกน้อง ใส่ยอดถึงตัว และเหตุผลก่อน':'ใส่เหตุผลก่อน';return;}
+  $('secondMessage').textContent='';
+  secondPending={session_id:pair.id,revision:pair.revision,request_id:crypto.randomUUID(),reason,action,...(action==='set'?{model_id:secondModel.id,payout}:{})};
+  $('secondConfirm').textContent=action==='set'?'น้องคนที่ 2 · '+secondModel.name+' · ยอดถึงตัว '+fmt(payout)+' · ถ้าเปลี่ยนคน ลูกค้าต้องยืนยันรายละเอียดใหม่':'ถอด '+pair.second.model_name+' ออกจากงานนี้ · งานของลูกค้าและน้องอีกคนยังอยู่ · ลูกค้าต้องยืนยันรายละเอียดใหม่';
+  $('secondDialog').showModal();
+}
+async function saveSecond(){
+  // The same request is sent again after an uncertain answer.
+  if(foreground()||!secondPending||!pair)return;
+  const body=secondPending,id=body.session_id;
+  saveLocked=true;clearRetry();const t=start('secondSave');let settled=false;
+  try{
+    const d=await api(t,secondUrl,body);
+    settled=true;
+    $('secondMessage').textContent=d.removed?'ถอดน้องคนที่ 2 แล้ว ลิงก์เดิมของน้องใช้ไม่ได้แล้ว':'บันทึกแล้ว · '+d.second_model_name+' · ยอดถึงตัว '+fmt(d.second_payout)+(d.model_link==='held'?' · ลิงก์จะส่งให้น้องเมื่ออนุมัติมัดจำ':d.model_link==='renewed'?' · ส่งลิงก์ด้านล่างให้น้องคนนี้':d.model_link==='unavailable'?' · ยังออกลิงก์ไม่สำเร็จ ให้ออกลิงก์ใหม่จากหน้างานทั้งหมด':'');
+    $('secondLink').hidden=!d.model_confirmation_url;$('secondLink').value=d.model_confirmation_url||'';
+  }catch(e){
+    if(e.code&&!['edit_recovery_required','edit_in_progress','edit_unavailable','edit_storage_unavailable'].includes(e.code)){settled=true;$('secondMessage').textContent=e.message;}
+    else{$('secondMessage').textContent='ยังยืนยันผลบันทึกไม่ได้ กดลองใหม่เพื่อส่งรายการเดิม';offerRetry(saveSecond);}
+  }finally{
+    $('secondDialog').close();finish(t);
+    if(settled){saveLocked=false;secondPending=null;sync();const text=$('secondMessage').textContent,link=$('secondLink').value,shown=!$('secondLink').hidden;await load();$('secondMessage').textContent=text;$('secondLink').value=link;$('secondLink').hidden=!shown||$('session').value.trim()!==id;}
+  }
+}
+$('secondFind').onclick=findSecond;$('secondSave').onclick=()=>reviewSecond('set');$('secondRemove').onclick=()=>reviewSecond('remove');
+$('secondBack').onclick=()=>{secondPending=null;$('secondDialog').close();};$('secondOk').onclick=saveSecond;
 async function history(target){
   const t=start('history');
   try{
