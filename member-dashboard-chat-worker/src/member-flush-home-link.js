@@ -3,11 +3,16 @@
 export function memberFlushHomeLinkScript() {
   'use strict';
   if (typeof window === 'undefined' || typeof document === 'undefined'
-    || typeof RT === 'undefined' || typeof render !== 'function'
+    || location.protocol !== 'https:' || !['mmdbkk.com', 'www.mmdbkk.com'].includes(location.hostname)) return;
+
+  // Only the validated public gallery response emits this marker. The gallery
+  // has no V Final render loop. Never infer membership from a query string.
+  const gallery = /^\/my-mmd\/profiles\/?$/.test(location.pathname)
+    && document.querySelector('html[data-mmd-app="2027"] > body.curated > main[data-curated-gallery]');
+  if (!gallery && (typeof RT === 'undefined' || typeof render !== 'function'
     || RT.isCustomerApp !== true || RT.isIsolatedQa === true
-    || location.protocol !== 'https:' || !['mmdbkk.com', 'www.mmdbkk.com'].includes(location.hostname)
     || !/^\/my-mmd\/_vfinal\/[a-f0-9]{64}\/_home$/.test(location.pathname)
-    || render.memberFlushHomeLinkInstalled === true) return;
+    || render.memberFlushHomeLinkInstalled === true)) return;
 
   const marker = '[data-member-flush-nav]';
   const copy = {
@@ -78,6 +83,11 @@ export function memberFlushHomeLinkScript() {
       document.removeEventListener('focusin', outside, true);
       host.remove();
     } };
+  }
+
+  if (gallery) {
+    if (!document.querySelector('[data-curated-site-header]')) syncSiteHeader(gallery, true);
+    return;
   }
 
   function applyLink() {
