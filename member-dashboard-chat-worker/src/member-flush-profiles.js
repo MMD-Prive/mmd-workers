@@ -1,7 +1,7 @@
 import { words, style, renderCuratedFlushGrid, curatedFlushGalleryScript, memberFlushItemUrls } from '../../shared/member-flush-gallery.mjs';
 import { renderModelProfile } from '../../r5/vfinal/presentation.mjs';
 import { memberFlushProfileAssets } from './artifacts/member-flush-profile-assets.mjs';
-import { memberFlushHomeLinkScript } from './member-flush-home-link.js';
+import { memberFlushHomeLinkScript, memberHomeHeaderStyle, memberHomeHeaderLogo } from './member-flush-home-link.js';
 
 const ROOT = '/my-mmd/profiles';
 const API = '/member/api/liff/flush-profiles';
@@ -72,7 +72,13 @@ export function isMemberFlushPageRequest(request) {
 
 function staticResponse(request, path) {
   let contentType, body;
-  if (path === '/my-mmd/gallery.js' || path === ROOT + '/entry.js') {
+  if (path === ROOT + '/home-2027.css') {
+    contentType = 'text/css; charset=utf-8';
+    body = memberHomeHeaderStyle();
+  } else if (path === ROOT + '/home-2027.svg') {
+    contentType = 'image/svg+xml; charset=utf-8';
+    body = memberHomeHeaderLogo();
+  } else if (path === '/my-mmd/gallery.js' || path === ROOT + '/entry.js') {
     contentType = 'text/javascript; charset=utf-8';
     const fn = path === '/my-mmd/gallery.js' ? curatedFlushGalleryScript : memberFlushHomeLinkScript;
     body = '(' + fn.toString() + ')();';

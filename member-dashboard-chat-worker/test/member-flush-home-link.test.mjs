@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { memberFlushHomeLinkScript } from '../src/member-flush-home-link.js';
+import { memberFlushHomeLinkScript, memberHomeHeaderStyle, memberHomeHeaderLogo } from '../src/member-flush-home-link.js';
 
 const release = 'd713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45';
 const home = '/my-mmd/_vfinal/' + release + '/_home';
@@ -202,8 +202,21 @@ test('verified Curated Home has one fixed Webflow header and retains the member 
     const host = doc.querySelector(selector);
     assert.equal(host.nextElementSibling.id, 'app');
     const bar = host.shadowRoot;
-    assert.match(bar.querySelector('style').textContent, /\.hpfh-header\{position:fixed;inset:0 0 auto/);
-    assert.match(bar.querySelector('img').src, /hp-festive-logo-gold\.svg$/);
+    assert.match(memberHomeHeaderStyle(), /\.hpfh-header\{position:fixed;inset:0 0 auto/);
+    const link = bar.querySelector('link[rel="stylesheet"]');
+    const logo = bar.querySelector('img');
+    assert.equal(link.href, 'https://mmdbkk.com/my-mmd/profiles/home-2027.css');
+    assert.equal(logo.src, 'https://mmdbkk.com/my-mmd/profiles/home-2027.svg');
+    assert.equal(bar.querySelector('style'), null);
+    assert.match(memberHomeHeaderLogo(), /^<svg .*width="1254"/);
+    assert.doesNotMatch(memberHomeHeaderLogo(), /<script|\bon\w+\s*=|href="(?!#)/i);
+    assert.equal(host.hidden, true);
+    Object.defineProperty(link, 'sheet', { value: {} });
+    link.dispatchEvent(new window.Event('load'));
+    assert.equal(host.hidden, true);
+    Object.defineProperty(logo, 'naturalWidth', { value: 1254 });
+    logo.dispatchEvent(new window.Event('load'));
+    assert.equal(host.hidden, false);
     assert.deepEqual([...bar.querySelectorAll('.hpfh-primary-nav a')].map(a => a.href), [
       'https://mmdbkk.com/profiles', 'https://mmdbkk.com/booking',
       'https://mmdbkk.com/member/liff?intent=signup&world=public', 'https://mmdbkk.com/my-mmd/',
