@@ -153,6 +153,7 @@ test('QA, legacy, unauthorized, non-Home and mismatched runtime surfaces receive
       const before = f.document.getElementById('app').innerHTML;
       f.install();
       assert.equal(f.document.querySelector(marker), null, JSON.stringify(options));
+      assert.equal(f.document.querySelector('[data-curated-site-header]'), null, JSON.stringify(options));
       assert.equal(f.document.getElementById('app').innerHTML, before);
       assert.equal(f.run('testState.networkCalls'), 0);
     } finally { f.close(); }
@@ -189,5 +190,66 @@ test('missing runtime or missing Home slot is a harmless no-op', () => {
     f.install();
     assert.equal(f.document.querySelector(marker), null);
     assert.equal(f.document.getElementById('app').innerHTML, before);
+  } finally { f.close(); }
+});
+
+test('verified Curated Home has one fixed Webflow header and retains the member strip and Gallery', () => {
+  const f = fixture();
+  try {
+    f.install();
+    const {document: doc, dom: {window}} = f;
+    const selector = '[data-curated-site-header]';
+    const host = doc.querySelector(selector);
+    assert.equal(host.nextElementSibling.id, 'app');
+    const bar = host.shadowRoot;
+    assert.match(bar.querySelector('style').textContent, /\.hpfh-header\{position:fixed;inset:0 0 auto/);
+    assert.match(bar.querySelector('img').src, /hp-festive-logo-gold\.svg$/);
+    assert.deepEqual([...bar.querySelectorAll('.hpfh-primary-nav a')].map(a => a.href), [
+      'https://mmdbkk.com/profiles', 'https://mmdbkk.com/booking',
+      'https://mmdbkk.com/member/liff?intent=signup&world=public', 'https://mmdbkk.com/my-mmd/',
+    ]);
+    assert.equal(bar.querySelector('a[href*="#mmd-services-overview"]').href,
+      'https://mmdbkk.com/#mmd-services-overview');
+    const button = bar.querySelector('button');
+    const menu = bar.getElementById(button.getAttribute('aria-controls'));
+    assert.equal(menu.hidden, true);
+    button.click();
+    assert.equal(menu.hidden, false);
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
+    menu.querySelector('a').dispatchEvent(new window.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+    assert.equal(menu.hidden, true);
+    assert.equal(bar.activeElement, button);
+    button.click();
+    doc.body.dispatchEvent(new window.Event('pointerdown', {bubbles:true, composed:true}));
+    assert.equal(menu.hidden, true);
+    f.install();
+    f.run('render(); render()');
+    assert.equal(doc.querySelectorAll(selector).length, 1);
+    assert.equal(doc.querySelector(selector), host);
+    assert.ok(doc.querySelector('.next-mast'));
+    assert.ok(doc.querySelector('.next-member-strip + [data-member-flush-nav]'));
+    assert.equal(f.run('testState.networkCalls'), 0);
+  } finally { f.close(); }
+});
+
+test('leaving verified Curated Home removes public navigation on the same render', () => {
+  const f = fixture();
+  try {
+    f.install();
+    const present = () => !!f.document.querySelector('[data-curated-site-header]');
+    assert.equal(present(), true);
+    for (const [key, other, back] of [
+      ['RT.rt.session','checking','ok'], ['testState.view','membership',null],
+      ['RT.rt.brand','sigil','curated'], ['RT.isCustomerApp',false,true],
+    ]) {
+      f.set(key, other);
+      f.run('render()');
+      assert.equal(present(), false, key);
+      f.set(key, back);
+      f.run('render()');
+      assert.equal(present(), true, key);
+    }
+    f.run('history.pushState({}, "", "/member/liff"); render()');
+    assert.equal(present(), false);
   } finally { f.close(); }
 });
