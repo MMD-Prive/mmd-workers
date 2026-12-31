@@ -29,11 +29,20 @@ const copy = {
 };
 
 export function answer(c, state, raw, mode) {
-  const m = raw.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?!？!~]+$/g,'').trim();
+  let m = raw.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?!？!~]+$/g,'').trim();
   const svip = mode === 'svip', member = mode === 'member' || svip;
-  if (mode === 'owner' || /^(check points|checkpts|เช็กสิทธิ์|เช็คสิทธิ์)$/.test(m)) return '';
+  const confirming = state.confirmPast;
+  delete state.confirmPast;
+  if (state.handoff || mode === 'owner' || /^(check points|checkpts|เช็กสิทธิ์|เช็คสิทธิ์)$/.test(m)) return '';
   if (m === 'my status') return 'QA · ไม่มีข้อมูลบัญชีจริงในห้องทดลองนี้';
   const compact = m.replace(/\s/g,'');
+  // QA-only escalation. Never dispatch a notification or perform a booking.
+  const ownerRequest = /(?:ขอ|อยาก|ต้องการ|รบกวน)(?:คุย|พูด)(?:กับ)?(?:คุณ)?เปอร์|ขอคนจริง|ให้เปอร์(?:โทร|ติดต่อ)กลับ|ขอคุยกับแอดมิน/.test(compact);
+  const dispute = /ร้องเรียน|โดนหัก(?:เงิน)?ซ้ำ|ตัด(?:เงิน|บัตร)ซ้ำ|โอนเงินผิด|มีปัญหากับงาน/.test(compact);
+  if ((ownerRequest || dispute) && !/ไม่(?:ต้อง|ขอ|อยาก|ต้องการ|ได้จะ)|อย่า|ยังไม่/.test(compact)) {
+    state.handoff = dispute ? 'ต้องตรวจปัญหา' : 'ขอคุยกับเปอร์';
+    return '';
+  }
   const dropPerson = /(?:ไม่เอา|ไม่ชอบ|ไม่สนใจ|ไม่ใช่|เปลี่ยนจาก)(?:คนนี้|คนเดิม|น้อง)/.test(compact);
   const termsQuestion = /ไม่(?:ต้อง)?สมัคร.*(?:ใช่ไหม|ได้ไหม|ได้มั้ย|ได้มั๊ย|ได้ปะ|ได้รึเปล่า|ได้หรือเปล่า)/.test(compact);
   const decline = /ขอคิด|คิดดูก่อน|ไว้ก่อน|ไว้วันหลัง|ขอผ่าน|ขอเวลาตัดสินใจ|ขอตัดสินใจ|ดูเฉย|แค่ดู|หยุดขาย|หยุดส่ง|อย่าขาย|อย่าส่ง|ไม่ต้องเสนอ|ยังไม่พร้อม|ไม่พร้อม|ไม่ต้องส่ง|ห้ามส่ง|ไม่ขอรับ|ไม่ต้องการ|ไม่(?:อยาก|ขอ|สะดวก|คิดจะ|สนใจ|พร้อมจะ|ต้อง|ได้)?(?:สมัคร|จ่าย|ซื้อ|ต่ออายุ|เป็นสมาชิก|รับลิงก์)|ยังไม่สมัคร|สมัครทีหลัง/.test(compact)
@@ -61,6 +70,49 @@ export function answer(c, state, raw, mode) {
     return mode === 'pending' ? c.pending : 'เปอร์ขอเช็กยอดก่อนนะครับ ยังไม่ต้องจ่ายซ้ำครับ';
   if (/รูปน้อง|รูปของ|รูปส่วนตัว|เบอร์|ไลน์ส่วนตัว|ขอ.*ไอจี/.test(m)) return 'ขอเช็กสิทธิ์ก่อนเปิดรายละเอียดรายคนนะครับ';
   // Only the current simulated customer's history is retained.
+  const history = member ? state.history : null;
+  const recallPast = /ครั้งก่อน|คราวก่อน|รอบที่แล้ว|ครั้งที่แล้ว|เคยเจอ|เคยนัด/.test(compact);
+  const asksPreference = /ปกติผมชอบ|จำได้ไหมว่าผมชอบ|ผมชอบแนวไหน/.test(compact);
+  if ((recallPast || asksPreference || (history && !state.model && /คนเดิม/.test(compact))) &&
+      !dropPerson && !/ไม่เอา|เปลี่ยนคน|คนอื่น|ไม่ชอบ/.test(compact)) {
+    if (mode === 'pending') return c.pending;
+    if (!history) return asksPreference ? 'ชอบน้องแนวไหนครับ' : 'ขอชื่อน้องหรือการ์ดสักนิดครับ จะได้ดูให้ตรงคน';
+    if (asksPreference) return 'ครั้งก่อนชอบแนว' + history.style + 'ครับ';
+    if (state.model && state.model !== history.model)
+      return 'หมายถึง' + history.model + 'ที่เคยเจอ หรือ' + state.model + 'ที่คุยกันอยู่ครับ';
+    state.confirmPast = true;
+    return (svip ? history.model+'ที่ไป' : 'หมายถึง'+history.model+'ที่ไป') +
+      history.activity + 'ด้วยกันครั้งก่อนใช่ไหมครับ';
+  }
+  if (confirming) {
+    if (history && /^(?:ใช่|ใช่เลย|ถูกต้อง|คนนี้แหละ)(?:ครับ|คับ|ค่ะ|เลย|ผม)*$/.test(compact)) {
+      state.model=history.model;
+      state.fromHistory=true;
+      delete state.summary;
+      return state.stop ? 'ได้ครับ' : 'คราวนี้อยากชวน'+state.model+'ไปไหนครับ';
+    }
+    if (/^ไม่ใช่(?:ครับ|ค่ะ|คับ)?$/.test(compact)) return 'ขอชื่อน้องที่หมายถึงหน่อยครับ';
+  }
+  if (mode === 'pending') return c.pending;
+  if (mode === 'unknown') return 'ตอนนี้ยังยืนยันบัญชีไม่ได้ครับ เปอร์ขอให้ข้อมูลทั่วไปก่อนนะครับ';
+  if (state.model && /^(?:ขอคิด|คิดดู|ขอตัดสินใจ|ขอเวลา|ยังลังเล|ไว้ก่อน|ขอปรึกษา)(?:ดู|อีกที|ก่อน|นิดนึง|นะ|ครับ|ค่ะ|คับ|ผม|อยู่)*$/.test(compact)) {
+    if (state.considering && state.closed) return '';
+    state.stop=true;
+    state.considering=true;
+    state.bookingRequested=false;
+    state.closed=true;
+    return svip ? 'ได้เลยครับ ไว้ตัดสินใจแล้วค่อยบอกเปอร์นะ 😊' :
+      member ? 'ได้ครับ ไว้สะดวกค่อยบอกเปอร์นะครับ' : 'ได้เลยครับ ค่อย ๆ ตัดสินใจนะครับ';
+  }
+  if (state.considering && state.model && /^(?:งั้น|ผม)?(?:ตกลงตามเดิม|ตกลงเอาคนนี้|เอาคนนี้|ขอนัด|ขอจอง|พร้อมนัด|เช็กคิว|เช็คคิว)(?:แล้ว|คนนี้|เลย|ตามเดิม|ตามนั้น|ให้หน่อย|ครับ|ค่ะ|คับ|นะ)*$/.test(compact)) {
+    state.considering=false;
+    state.stop=false;
+    state.closed=false;
+    state.bookingRequested=true;
+    delete state.summary;
+    delete state.asked;
+    m='ขอนัดคนนี้ครับ';
+  }
   const doneLooking = /^(?:โอเค|ได้|ขอบคุณ|งั้น|ครับ|ค่ะ|คับ|ผม|เดี๋ยว|ขอ|ลอง|นะ|ๆ|😊)*(?:ดูก่อน|ดูเองก่อน|ดูไปก่อน|ดูก่อนนะ)(?:ครับ|ค่ะ|คับ|นะ|ผม|😊|🙏)*$/.test(compact);
   if (doneLooking && (state.samplesSent || /เดี๋ยว|โอเค|ขอบคุณ/.test(compact))) {
     state.stop=true;
@@ -69,14 +121,11 @@ export function answer(c, state, raw, mode) {
     state.closed=true;
     return svip ? 'ได้คร้าบบบ'+person+' 😊' : 'ได้เลยคร้าบบ 😊';
   }
-  const adjustment = /(?:เพิ่ม|บวก|ลด|หัก)(?:งบ)?(?:อีก|ลง|ขึ้น|ออก)?(?:พัน|ร้อย|[0-9]|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)/.test(compact);
+  const adjustment = /(?:ขยับขึ้น|ขยับลง|เพิ่ม|บวก|ลด|หัก)(?:งบ)?(?:อีก|ลง|ขึ้น|ออก)?(?:พัน|ร้อย|[0-9]|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)/.test(compact);
   const repeat = samples && state.samplesSent && !resend;
   const sampleReply = samples && !repeat && !noLink ? (state.stop ? 'ดูตัวอย่างได้เลยครับ 😊' : c.sample) + '\n' + c.profiles : '';
   const sampleOnly = sampleReply && !adjustment && !dues && !availability && !services && !feeQuestion && !/งบ|ไม่เกิน/.test(m);
   if (sampleOnly && !closing && !/เพิ่มเป็น|ลดเหลือ|ขอเป็น|เปลี่ยนเป็น|ปรับเป็น/.test(m)) { state.samplesSent=true; state.closed=false; return sampleReply; }
-  if (mode === 'pending') return c.pending;
-  if (mode === 'unknown') return 'ตอนนี้ยังยืนยันบัญชีไม่ได้ครับ เปอร์ขอให้ข้อมูลทั่วไปก่อนนะครับ';
-
   if (repeat && !/จำงบ/.test(m) && !adjustment && !dues && !availability && !services && !feeQuestion && !/งบ|ไม่เกิน/.test(m))
     return paused ? ok.trim() : 'ดูจากลิงก์ด้านบนได้เลยครับ 😊';
   if (thinking && !adjustment && !dues && !availability && !services && !feeQuestion && !sampleReply && !/งบ/.test(m))
@@ -115,7 +164,7 @@ export function answer(c, state, raw, mode) {
   }
   if (/วันเดิมผ่าน|เลยวัน/.test(m)) { delete state.day; delete state.time; return c.day; }
   const change = dropPerson || /เปลี่ยนคน|คนอื่น|ไม่เอาคนเดิม|^เปลี่ยนใจ(ครับ|ค่ะ)?$/.test(m);
-  if (change) { delete state.model; delete state.style; delete state.asked; delete state.summary; }
+  if (change) { delete state.considering; delete state.history; delete state.model; delete state.style; delete state.asked; delete state.summary; }
   if (dropPerson) return 'ได้ครับ งั้นข้ามคนนี้ไปก่อนนะครับ';
   if ((m.match(/น้อง/g) || []).length > 1 || /น้อง.+(?:หรือ|กับ).+/.test(m)) {
     delete state.model;
@@ -131,7 +180,8 @@ export function answer(c, state, raw, mode) {
   const revision = /(?:เพิ่มเป็น|ขยับเป็น|ปรับเป็น|ขอเป็น|เปลี่ยนเป็น|ลดเหลือ|ลดเป็น|เอาเป็น)\s*(\d{1,3}(?:,\d{3})+|\d{2,7})(?=\s*(?:บาท|฿|ได้ครับ|ได้ค่ะ|ครับ|คับ|ค่ะ|นะ|$))/g;
   // Normalize only bounded Thai amounts inside budget clauses.
   const digits = {หนึ่ง:1,สอง:2,สาม:3,สี่:4,ห้า:5,หก:6,เจ็ด:7,แปด:8,เก้า:9};
-  const spoken = raw.replace(/(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)(หมื่น|พัน|ร้อย)(?:(ครึ่ง)|(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)(พัน|ร้อย)?)?/g,
+  const spoken = raw.trim().replace(/(?:ละกัน|แล้วกัน|ละกาน|ก็ได้)(?:ครับ|คับ|ค่ะ)?$/, '')
+    .replace(/ขยับขึ้น/g,'เพิ่ม').replace(/ขยับลง/g,'ลด').replace(/(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)(หมื่น|พัน|ร้อย)(?:(ครึ่ง)|(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)(พัน|ร้อย)?)?/g,
     (word, n, unit, half, rest, suffix) => {
       const scale = {หมื่น:10000,พัน:1000,ร้อย:100}[unit];
       if (suffix && suffix !== ({หมื่น:'พัน',พัน:'ร้อย'})[unit]) return word;
@@ -156,6 +206,9 @@ export function answer(c, state, raw, mode) {
   let amount = revised || (uncertain || (!/งบ/.test(budgetClause) && /ค่าตัว|ค่าสมาชิก|ค่าบริการ|เวลา/.test(budgetClause)) ? undefined : initial);
   let cap = !revised && /ไม่เกิน/.test(budgetClause.split('งบ').at(-1));
   let clarify = '';
+  const tentative = /(?:ได้ปะ|ได้มั้ย|ได้ไหม|ดีไหม|ไหวไหม|ดีมั้ย|หรือเปล่า|ได้ป่าว|ได้รึเปล่า|[?？])/.test(deltaText);
+  if (tentative && adjustment && !amount && !samples && !dues && !availability)
+    return state.budget ? 'ตอนนี้งบ' + (state.cap ? 'ไม่เกิน ' : ' ') + state.budget + ' บาทครับ จะให้ปรับเลยไหมครับ' : 'งบเดิมเท่าไหร่ครับ';
   if (delta) {
     const start = amount || state.budget;
     const step = Number(delta[2].replaceAll(',',''));
@@ -171,7 +224,7 @@ export function answer(c, state, raw, mode) {
   const sameBudget = budget && budget === state.budget && state.cap === cap;
   const model = raw.trim().match(/น้อง\s*([A-Za-z]{2,16}|[ก-๙]{1,14}?)(?=ว่าง|ล่ะ|นะครับ|แทน|คืนนี้|วันนี้|พรุ่งนี้|วันเสาร์|ครับ|คับ|ไปทานข้าว|ไปเที่ยว|ไปดูหนัง|\s|$)/)?.[1];
   if (model && !style && !/^(นี้|นั้น|เดิม|กี่|สนใจ|ล่ะ|แทน|ที่|คน|ว่าง|ชื่อ|คิว|มี|ราคา|ไหม|มั้ย|ยัง|เท่า|ครับ|คับ|แนว|แบบ|ไป|มา|หน่อย|หนุ่ม|คุย|ผู้|รับ|เป็น|ได้|ด้วย|ให้|เขา|เค้า)/.test(model))
-    state.model='น้อง'+model;
+    { state.model='น้อง'+model; delete state.fromHistory; }
   const reference = /คนนี้|คนเดิม|คนนั้น|การ์ดนี้|น้องเขา|น้องเค้า/.test(m);
   if (reference && !state.model && !paused)
     return once('who','ขอชื่อน้องที่หมายถึงหน่อยครับ เปอร์จะได้ดูให้ตรงคน 😊','ส่งชื่อหรือการ์ดมาได้เลยครับ');
@@ -297,7 +350,7 @@ function chat(c, respond) {
   let state = {}, busy = false, generation = 0;
   async function verifyRoom() {
     const r = await fetch(location.pathname,{method:'HEAD',cache:'no-store',redirect:'error'});
-    if (r.status !== 200 || r.headers.get('X-Kenji-Draft') !== '2.8') throw Error();
+    if (r.status !== 200 || r.headers.get('X-Kenji-Draft') !== '2.9') throw Error();
   }
   function lock() {
     reset();
@@ -310,7 +363,7 @@ function chat(c, respond) {
     try {
       await verifyRoom();
       if (id !== generation) return;
-      $('status').textContent = 'ยืนยัน V2.8 แล้ว · จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE';
+      $('status').textContent = 'ยืนยัน V2.9 แล้ว · จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE';
       $('controls').disabled = false;
     } catch { if (id === generation) lock(); }
   });
@@ -327,7 +380,27 @@ function chat(c, respond) {
     $('text').value = '';
   }
   $('reset').onclick = reset;
+  $('history').onclick = () => {
+    if (busy || $('controls').disabled || state.handoff) return;
+    if (!['member','svip'].includes($('mode').value)) {
+      bubble('เลือกสมาชิกหรือ SVIP ก่อนใช้ประวัติจำลอง','note');
+      return;
+    }
+    state.history={model:'น้องเอ',activity:'ทานข้าว',style:'คุยเก่ง'};
+    bubble('เพิ่มประวัติจำลองแล้ว · ลองถามว่า “จำคนที่เคยเจอได้ไหม”','note');
+  };
+  function clearHistory() {
+    if (state.fromHistory) {
+      delete state.model;
+      delete state.fromHistory;
+      delete state.considering;
+      delete state.summary;
+    }
+    delete state.history;
+    delete state.confirmPast;
+  }
   $('mode').onchange = () => {
+    clearHistory();
     const labels = {new:'ลูกค้าใหม่',member:'สมาชิก',svip:'SVIP',owner:'เปอร์รับช่วง',pending:'รอตรวจ',unknown:'ยืนยันไม่ได้'};
     bubble('คนเดิม · ' + labels[$('mode').value], 'note');
   };
@@ -338,6 +411,7 @@ function chat(c, respond) {
     bubble('วันถัดไป · บัญชีจำลองเดิม', 'note');
   };
   $('advance').onclick = () => {
+    clearHistory();
     $('mode').value = 'member';
     bubble('จำลองยืนยันสมาชิกแล้ว · คนเดิม', 'note');
   };
@@ -370,7 +444,7 @@ function chat(c, respond) {
         state.smileGap = reply.includes('😊') ? 2 : Math.max(0,(state.smileGap||0)-1);
       }
       bubble(m,'user');
-      bubble(reply || 'งดตอบตามกฎ',reply ? 'per' : 'note');
+      bubble(state.handoff ? 'จำลองให้เปอร์รับช่วง · '+state.handoff+' · งดตอบจนกดเริ่มใหม่' : reply || 'งดตอบตามกฎ',reply ? 'per' : 'note');
       $('text').value = '';
       $('controls').disabled = false;
       $('text').focus();
@@ -391,8 +465,8 @@ function chat(c, respond) {
 
 const legacy = '/member/kenji/draft-v21';
 const previousRoom = '/member/kenji/draft-v25';
-const room = '/member/kenji/draft-v28';
-const isRoom = path => path === room || path === '/member/kenji/draft-v26' || path === '/member/kenji/draft-v27' || path === previousRoom || path === legacy;
+const room = '/member/kenji/draft-v29';
+const isRoom = path => path === room || path === '/member/kenji/draft-v26' || path === '/member/kenji/draft-v27' || path === '/member/kenji/draft-v28' || path === previousRoom || path === legacy;
 const loginPath = 'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=' + encodeURIComponent(room);
 
 export function draftLogin(request, env, render) {
@@ -443,21 +517,21 @@ export async function draft(request, env, verify, owner) {
   } catch { return deny(503); }
   if (url.pathname !== room) return new Response(null,{status:302,headers:{...headers,Location:room}});
   const nonce = crypto.randomUUID().replaceAll('-','');
-  headers['X-Kenji-Draft']='2.8';
+  headers['X-Kenji-Draft']='2.9';
   headers['Content-Type']='text/html;charset=utf-8';
   headers['Content-Security-Policy']="default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
   return new Response(request.method==='HEAD' ? null : `<!doctype html><html lang="th"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kenji QA · Draft V2.8</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kenji QA · Draft V2.9</title>
 <style nonce="${nonce}">
 *{box-sizing:border-box}body{background:#121211;color:#faf5e7;font:16px/1.55 system-ui;margin:auto;max-width:620px;padding:16px;height:100dvh;display:flex;flex-direction:column}
 b{color:#eed393;font-size:19px}small,.note{color:#c7bda9;font-size:13px}fieldset{padding:0;border:none;margin:0;min-width:0}
 #log{flex:1;overflow:auto;padding:8px 0}p{width:fit-content;max-width:95%;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:16px;background:#302f2b;margin:9px 0}
 .user,button[type=submit]{margin-left:auto;background:#f2d692;color:#211a0d}.note{background:none;margin:auto}
 form,nav{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}input,button,select{border:1px solid #554e40;border-radius:12px;background:#252421;color:inherit;padding:9px;font:inherit}input{flex:1;min-width:0}nav button,select{font-size:14px}
-</style><b>Kenji QA · Draft V2.8</b><small><span id="status" role="status">กำลังตรวจสิทธิ์และรุ่น…</span><br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
+</style><b>Kenji QA · Draft V2.9</b><small><span id="status" role="status">กำลังตรวจสิทธิ์และรุ่น…</span><br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
 <div id="log" role="log"></div><fieldset id="controls" disabled><nav><select id="mode" aria-label="สถานการณ์">
 <option value="new">ลูกค้าใหม่</option><option value="member">สมาชิก</option><option value="svip">SVIP</option><option value="pending">รอตรวจ</option><option value="unknown">ยืนยันไม่ได้</option><option value="owner">เปอร์รับช่วง</option></select>
-<button id="reset">เริ่มใหม่</button></nav><nav><button id="days">วันถัดไป</button><button id="advance">ยืนยันสมาชิกจำลอง</button></nav>
+<button id="reset">เริ่มใหม่</button></nav><nav><button id="history">ประวัติจำลอง</button><button id="days">วันถัดไป</button><button id="advance">ยืนยันสมาชิกจำลอง</button></nav>
 <form id="form"><input id="text" placeholder="พิมพ์เป็นลูกค้าจำลอง" autocomplete="off" maxlength="300" aria-label="ข้อความ"><button type="submit">ส่ง</button></form></fieldset>
 <script nonce="${nonce}">(${chat})(${JSON.stringify(copy)},${answer})</script></html>`,{headers});
 }
