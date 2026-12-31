@@ -10,6 +10,7 @@ export const MMS_QUOTE_POLICY = Object.freeze({
   course_min_thb: 2000,
   course_max_thb: 5000,
   travel_rate_thb_per_km: 25,
+  travel_minimum_thb: 100,
   max_distance_km: 300,
   deposit_percent: 50,
 });
@@ -17,13 +18,18 @@ export const MMS_QUOTE_POLICY = Object.freeze({
 const PATH_RE = /^\/internal\/mms\/admin\/prebookings\/(mmspre_[a-f0-9]{24})\/quote$/;
 const FIELDS = Object.freeze({ json: "Quote JSON", status: "Quote Status", version: "Quote Version", at: "Quote Confirmed At" });
 
-/** Distance is billed to 0.1 km; the fee is rounded up to a whole baht. */
+/** Distance is billed to 0.1 km and rounded up to a whole baht, with a minimum for any real trip. Zero distance stays free. */
 export function mmsTravelFee(distanceKm) {
   const tenths = Math.round(Number(distanceKm) * 10);
   if (typeof distanceKm !== "number" || !Number.isFinite(distanceKm) || distanceKm < 0 || tenths > MMS_QUOTE_POLICY.max_distance_km * 10) {
     throw quoteError(400, "QUOTE_DISTANCE_INVALID");
   }
-  return { distance_km: tenths / 10, rate_thb_per_km: MMS_QUOTE_POLICY.travel_rate_thb_per_km, fee_thb: Math.ceil(tenths * MMS_QUOTE_POLICY.travel_rate_thb_per_km / 10) };
+  const rate = MMS_QUOTE_POLICY.travel_rate_thb_per_km, minimum = MMS_QUOTE_POLICY.travel_minimum_thb;
+  return { distance_km: tenths / 10, rate_thb_per_km: rate, minimum_fee_thb: minimum, fee_thb: travelFeeThb(tenths, rate, minimum) };
+}
+
+function travelFeeThb(tenths, rate, minimum) {
+  return tenths === 0 ? 0 : Math.max(minimum, Math.ceil(tenths * rate / 10));
 }
 
 export function mmsQuoteAmounts(coursePriceThb, distanceKm) {
@@ -50,6 +56,7 @@ export function customerQuote(fields = {}, acceptedTherapistId = "") {
     course_thb: amounts.course_thb,
     distance_km: amounts.travel.distance_km,
     travel_rate_thb_per_km: amounts.travel.rate_thb_per_km,
+    travel_minimum_thb: amounts.travel.minimum_fee_thb ?? 0,
     travel_thb: amounts.travel.fee_thb,
     total_thb: amounts.total_thb,
     deposit_percent: amounts.deposit_percent,
@@ -150,7 +157,7 @@ async function confirmQuote(env, context, body, draft) {
   const destination = clean(body.destination, 2000);
   // The address stays in its existing private Job field and is not copied into the quote.
   const pricing = mmsJobPricing(quote.amounts.course_thb, quote.amounts.travel.fee_thb);
-  // Course and travel are both split 30/70; the Therapist sees this agreed share in the work app.
+  // MMS keeps 30% of the course; travel goes to the Therapist in full, who sees this share in the work app.
   await patch(env, "JOBS", context.job.id, {
     ...(destination ? { "Exact Address Private": destination } : {}),
     "Therapist Payout THB": pricing.therapist_share_thb,
@@ -178,8 +185,9 @@ function storedQuote(fields = {}) {
     if (!q.therapist_id || typeof q.course?.name !== "string" || !Number.isInteger(q.course.duration_minutes) || !Number.isFinite(Date.parse(q.confirmed_at))) return null;
     // Stored totals are recomputed so an edited cell cannot become a customer price.
     const a = q.amounts, travel = a?.travel;
-    const consistent = [a.course_thb, travel.fee_thb, a.total_thb, a.deposit_thb, a.balance_thb].every((n) => Number.isInteger(n) && n >= 0)
-      && a.course_thb === q.course.price_thb && travel.fee_thb === Math.ceil(Math.round(travel.distance_km * 10) * travel.rate_thb_per_km / 10)
+    const minimum = travel?.minimum_fee_thb ?? 0; // quotes confirmed before the minimum existed
+    const consistent = [a.course_thb, travel.fee_thb, minimum, a.total_thb, a.deposit_thb, a.balance_thb].every((n) => Number.isInteger(n) && n >= 0)
+      && a.course_thb === q.course.price_thb && travel.fee_thb === travelFeeThb(Math.round(travel.distance_km * 10), travel.rate_thb_per_km, minimum)
       && a.total_thb === a.course_thb + travel.fee_thb && a.deposit_thb === Math.ceil(a.total_thb * a.deposit_percent / 100)
       && a.balance_thb === a.total_thb - a.deposit_thb;
     return consistent ? q : null;

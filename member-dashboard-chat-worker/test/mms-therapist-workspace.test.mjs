@@ -603,3 +603,15 @@ for(const data of [undefined,{zones:[]}])test('current-main invalid zone catalog
  let ready=0,failed=0;const h=clientHarness({graphics:{begin(){return 1;},received(){},ready(){ready++;},fail(){failed++;},failCurrent(){}},responses:{'service-zones':()=>Response.json({ok:true,...(data===undefined?{}:{data})})}});
  await settle();const before=ready;await h.tabs[2].click();assert.equal(ready,before+1);assert.equal(failed,1);assert.equal(h.els['base-zone'].dataset.ready,'false');assert.equal(h.els['profile-form'].hidden,false);
 });
+test('job detail explains the split each job was agreed under',async()=>{
+  const detail=async pricing=>{
+    const h=clientHarness({respond:url=>/mmsjob_[a-z0-9]+$/.test(url)?Response.json({ok:true,data:{jobId:url.split('/').at(-1),state:'OFFERED',serviceLabel:'Aroma',payoutLabel:'x',pricing,expiresAt:new Date(Date.now()+60000).toISOString(),disclosure:{locationUnlocked:false}}}):undefined});
+    await settle();await findButton(h.els['offer-list'].children[0],'ดูรายละเอียด').click();
+    return h.els.detail.children.map(el=>el.textContent).join('\n');
+  };
+  const base={course_amount_thb:2000,travel_amount_thb:300,full_amount_thb:2300};
+  const now=await detail({...base,mms_share_thb:600,therapist_share_thb:1700,split_policy:'course_70_travel_100_v2'});
+  assert.match(now,/ค่าคอร์ส 70% \+ ค่าเดินทางเต็ม 100% = 1,700 บาท/);assert.match(now,/MMS 30% ของค่าคอร์ส: 600 บาท/);
+  const old=await detail({...base,mms_share_thb:690,therapist_share_thb:1610});
+  assert.match(old,/MMS 30%: 690 · ส่วนของคุณ 70%: 1,610 บาท/);assert.doesNotMatch(old,/100%/);
+});

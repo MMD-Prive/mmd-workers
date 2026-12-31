@@ -186,3 +186,12 @@ test('native list and detail reject a source row from another requested scope', 
   f.job.fields['Accepted Therapist ID']=therapistA; f.job.fields['Job ID']='mmsjob_'+'e'.repeat(24);
   assert.equal((await f.native()).status,503);
 });
+
+test('the Therapist work app shows each job with the split it was agreed under', async t => {
+  const f=fixture(t);
+  const shown=async pricing=>{f.job.fields['Internal Payload JSON']=JSON.stringify({pricing});const r=await f.native();assert.equal(r.status,200);return (await r.json()).data.pricing;};
+  const old=await shown({course_amount_thb:2000,travel_amount_thb:300,mms_share_thb:690,therapist_share_thb:1610});
+  assert.deepEqual([old.mms_share_thb,old.therapist_share_thb],[690,1610]);
+  const now=await shown({course_amount_thb:2000,travel_amount_thb:300,split_policy:'course_70_travel_100_v2'});
+  assert.deepEqual([now.mms_share_thb,now.therapist_share_thb,now.split_policy],[600,1700,'course_70_travel_100_v2']);
+});
