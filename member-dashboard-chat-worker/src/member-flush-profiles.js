@@ -94,16 +94,24 @@ function staticResponse(request, path) {
   });
 }
 
-function shell({ scope, lang }, inner, assetBase, canOpen = false) {
+function shell({ scope, lang }, inner, assetBase, canOpen = false, verifiedList = false) {
   const w = words[lang], t = COPY[lang], privateSide = scope === 'private';
   const logo = assetBase + '/brand/' + (privateSide ? 'sigil-2027.webp' : 'mmd-2027.webp');
   const languages = ['th', 'en', 'zh'].map(l => '<a lang="' + l + '" ' + (lang === l ? 'aria-current="page" ' : '')
     + 'href="' + ROOT + '?scope=' + scope + '&amp;lang=' + l + '">' + ({ th: 'TH', en: 'EN', zh: '中文' })[l] + '</a>').join(' · ');
+  // Preserve the original home link until the shared bar is fully loaded.
+  const curated = verifiedList && !privateSide;
+  const galleryStyle = curated ? `
+[data-curated-site-header]:not([hidden]) + main[data-curated-gallery] > header{margin:0;padding:0;border:0}
+[data-curated-site-header]:not([hidden]) + main[data-curated-gallery] > header > a{display:none}
+main[data-curated-gallery] :is(a,button){scroll-margin-top:calc(70px + env(safe-area-inset-top,0px))}
+` : '';
   const viewer = '<dialog data-curated-flush-dialog aria-label="' + w[10] + '"><button type="button" aria-label="' + w[5] + '">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>'
     + '<span role="status" data-loading="' + w[6] + '" data-unavailable="' + w[7] + '"></span></dialog><script src="/my-mmd/gallery.js" defer></script>';
   return '<!doctype html><html lang="' + lang + '" data-mmd-app="2027"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-    + '<title>' + w[0] + ' · ' + (privateSide ? 'SĪGIL' : 'MY MMD') + '</title><style>' + style + '</style></head><body class="' + (privateSide ? 'private' : 'curated') + '"><main>'
+    + '<title>' + w[0] + ' · ' + (privateSide ? 'SĪGIL' : 'MY MMD') + '</title><style>' + style + galleryStyle + '</style>'
+    + (curated ? '<script defer src="/my-mmd/profiles/entry.js"></script>' : '') + '</head><body class="' + (privateSide ? 'private' : 'curated') + '"><main' + (curated ? ' data-curated-gallery' : '') + '>'
     + '<header><a href="/my-mmd/"><img src="' + logo + '" alt="' + (privateSide ? 'SĪGIL' : 'MMD') + '"></a><b>' + (privateSide ? 'SĪGIL PRIVATE' : 'CURATED') + '</b></header>'
     + '<h1>' + w[0] + '</h1>' + inner + '<footer><a href="/my-mmd/">‹ ' + t.home + '</a><nav aria-label="Language">' + languages + '</nav></footer></main>'
     + (canOpen ? viewer : '') + '</body></html>';
@@ -157,7 +165,7 @@ async function renderPage(request, env, target, assetBase) {
   if (!Array.isArray(data.items) || data.items.length > 9 || data.items.some(item => !safeItem(item, params.scope))
     || new Set(data.items.map(item => item.id)).size !== data.items.length) return fail(503, t.unavailable);
   const grid = renderCuratedFlushGrid(data.items, params.lang, w[10], w[3]);
-  return htmlResponse(request, shell(params, grid ? '<p>' + w[1] + '</p>' + grid : '<p role="status">' + w[2] + '</p>', assetBase, Boolean(grid)));
+  return htmlResponse(request, shell(params, grid ? '<p>' + w[1] + '</p>' + grid : '<p role="status">' + w[2] + '</p>', assetBase, Boolean(grid), true));
 }
 
 // Synchronous null for unrelated routes is required by the outer gateway.

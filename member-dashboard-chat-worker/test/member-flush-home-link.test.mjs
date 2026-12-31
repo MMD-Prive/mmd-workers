@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { routeMemberFlushProfiles } from '../src/member-flush-profiles.js';
 import { JSDOM } from 'jsdom';
 import { memberFlushHomeLinkScript, memberHomeHeaderStyle, memberHomeHeaderLogo } from '../src/member-flush-home-link.js';
 
@@ -265,4 +266,46 @@ test('leaving verified Curated Home removes public navigation on the same render
     f.run('history.pushState({}, "", "/member/liff"); render()');
     assert.equal(present(), false);
   } finally { f.close(); }
+});
+
+test('only approved CURATED lists opt into the shared bar, including empty lists in all languages', async () => {
+  const root = '/my-mmd/profiles';
+  const options = { enabled: true, assetBase: '/my-mmd/_vfinal/' + release };
+  for (const [scope, status, enabled] of [['public', 200, true], ['private', 200, false],
+    ['public', 403, false], ['public', 409, false], ['public', 503, false]]) {
+    for (const lang of ['th','en','zh']) {
+      const url = 'https://mmdbkk.com' + root + '?scope=' + scope + '&lang=' + lang;
+      const env = { MEMBER_PAGES_WORKER: { fetch: () => Response.json({ ok: true, scope, items: [] }, { status }) } };
+      const response = await routeMemberFlushProfiles(new Request(url, {
+        headers: { cookie: '__Host-mmd_liff_session=synthetic-member' },
+      }), env, options);
+      assert.equal(response.status, status);
+      const dom = new JSDOM(await response.text(), { url, runScripts: 'outside-only' });
+      try {
+        const doc = dom.window.document;
+        assert.equal(!!doc.querySelector('script[src="/my-mmd/profiles/entry.js"]'), enabled);
+        assert.equal(!!doc.querySelector('main[data-curated-gallery]'), enabled);
+        const before = doc.querySelector('main').innerHTML;
+        vm.runInContext(script + script, dom.getInternalVMContext());
+        const bars = doc.querySelectorAll('[data-curated-site-header]');
+        assert.equal(bars.length, enabled ? 1 : 0);
+        assert.equal(doc.querySelector('main').innerHTML, before);
+        assert.equal(doc.querySelectorAll('footer nav a').length, 3);
+        if (!enabled) continue;
+        assert.equal(bars[0].hidden, true);
+        const shadow = bars[0].shadowRoot;
+        const link = shadow.querySelector('link');
+        const logo = shadow.querySelector('img');
+        Object.defineProperty(logo, 'naturalWidth', { value: 1254 });
+        logo.dispatchEvent(new dom.window.Event('load'));
+        assert.equal(bars[0].hidden, true);
+        Object.defineProperty(link, 'sheet', { value: {} });
+        link.dispatchEvent(new dom.window.Event('load'));
+        assert.equal(bars[0].hidden, false);
+        shadow.querySelector('button').click();
+        assert.equal(shadow.querySelector('.hpfh-mobile-menu').hidden, false);
+        assert.equal(doc.querySelector('[data-member-flush-nav]'), null);
+      } finally { dom.window.close(); }
+    }
+  }
 });
