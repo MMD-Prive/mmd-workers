@@ -74,7 +74,7 @@ async function reconcile(h){
 }
 function immutable(h){return copy([h.payment,h.proof,h.entitlement,h.member]);}
 
-async function runPackage(pkg){
+async function runPackage(pkg,preview=false){
   const h=fixture(pkg), before=immutable(h), initial=copy(h.renewal);
   const dry=await syncLiffSignupMaterialization(h.env,h.input);
   check(dry.status==='ready'&&dry.dry_run===true&&same(dry.fields,h.desired)&&h.writes.length===0&&same(h.renewal,initial),'dry_run');
@@ -103,7 +103,7 @@ async function runPackage(pkg){
   }
   return {package_code:pkg,amount_thb:h.terms.amount,years:h.terms.years,bonus_days:h.terms.bonus,
     passed:true,proof:'verified_fixture',receipt:'existing_paid',liff_status:'materialized',canonical_capability:h.terms.capability,
-    original_expiry_preserved:true,original_time_preserved:true,dry_run_no_write:true,simulated_session_patches:h.writes.length,
+    ...(preview?{fixture_expire_at:h.expiry,fixture_paid_at:PAID}:{}),original_expiry_preserved:true,original_time_preserved:true,dry_run_no_write:true,simulated_session_patches:h.writes.length,
     replay_no_write:true,immutable_payment_proof_member_entitlement:true,guards:negative};
 }
 export async function runSignup22PostPaymentCheck(){
@@ -116,3 +116,26 @@ export async function runSignup22PostPaymentCheck(){
     evidence_basis:'existing #3943 materialization fixtures; no real payment',production_write:false,real_payment:false,
     persistent_write:false,approved_packages:results.filter(r=>r.passed).length,total_packages:results.length,results};
 }
+
+ // QA diagnostic presentation only. This is not a receipt, grant, or account status.
+ // Reuse the verified Elite fixture and the existing Next LV card asset/classes.
+export async function runEliteCardPreview(){
+  const headers={
+    'Content-Type':'text/html; charset=utf-8',
+    'Cache-Control':'private, no-store',
+    'Referrer-Policy':'no-referrer',
+    'X-Robots-Tag':'noindex, nofollow',
+    'X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  };
+  try{
+    const r=await runPackage('elite',true);
+    check(r.passed===true&&r.package_code==='elite'&&r.amount_thb===4990&&r.years===2&&r.bonus_days===0&&
+      r.original_expiry_preserved===true&&r.immutable_payment_proof_member_entitlement===true&&
+      r.replay_no_write===true,'elite_preview_fixture_invalid');
+    const date=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'}).format(new Date(r.fixture_expire_at));
+    // No caller identity, stored proof, session, real entitlement or navigation action.
+    return new Response(`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Elite · Kenji QA preview</title><link rel="stylesheet" href="/my-mmd-next-lv/skin.css"><link rel="stylesheet" href="/my-mmd-next-lv/next-lv.css"><link rel="stylesheet" href="/my-mmd-next-lv/next-runtime.css"></head><body><div id="app"><main data-qa-preview="3980" data-fixture="3943"><p class="eyebrow">KENJI QA · ทดสอบการแสดงบัตรเท่านั้น</p><h1>บัตรสมาชิก Elite</h1><p class="quiet-meta">ข้อมูลจำลอง · ไม่ใช่สิทธิ์สมาชิกจริง</p><figure class="member-card-art"><img src="/my-mmd-next-lv/member-card/elite.webp" alt="ภาพบัตรสมาชิก Elite สำหรับทดสอบ"><span class="member-card-flag">แพ็กเกจทดสอบ</span><figcaption><strong>Elite</strong><span>Fixture #3943</span></figcaption></figure><div class="quiet-meta"><span>ใช้ได้ถึง (จำลอง)</span><strong>${date}</strong></div><div class="quiet-meta"><span>แพ็กเกจ</span><strong>฿4,990 · 2 ปี</strong></div><p>ไม่มีการชำระเงินจริงหรือบันทึกสิทธิ์ถาวร</p></main></div></body></html>`,{headers});
+  }catch{return new Response('Elite QA fixture unavailable',{status:503,headers});}
+}
+
