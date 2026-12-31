@@ -18,3 +18,10 @@ test("sending a booking needs admin login and the same origin", async () => {
   assert.equal((await go(path, {}, false)).status, 401); assert.equal((await go(path, post("https://evil.example"))).status, 403); assert.equal((await go(path, { method: "DELETE" })).status, 405);
   const ok = await (await go(path, post("https://www.mmdbkk.com"))).json(); assert.equal(ok.seen, path.replace("/v1/admin/mms", "/internal/mms/admin")); assert.equal(ok.method, "POST");
 });
+test("every approval has a reject beside it, saved as a reversible status through the existing update route", async () => {
+  const page = await (await go("/internal/admin/mms")).text();
+  assert.match(page, /window\.mmsRejectTherapist/); assert.match(page, /status:reject\?'Rejected':'Review'\},'PATCH'/);
+  assert.match(page, /data-app-reject=/); assert.match(page, /sel\.value='Rejected';await saveApplication\(b,id,false\)/);
+  const id = "mmst_" + "a".repeat(24), out = await (await go("/v1/admin/mms/therapists/" + id, { method: "PATCH", body: '{"status":"Rejected"}', headers: { "content-type": "application/json" } })).json();
+  assert.equal(out.seen, "/internal/mms/admin/therapists/" + id); assert.equal(out.method, "PATCH");
+});
