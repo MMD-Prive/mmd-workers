@@ -1,4 +1,5 @@
 import { checkinMessage, createTapLink } from '../../shared/model-line-checkin.mjs';
+import { worldOf } from '../../shared/model-line-page.mjs';
 import { stepsOn } from '../../shared/model-line-steps.mjs';
 import { jobAcknowledgements, privateDepositConfirmationPending, privateThirtyPercentDeposit } from "../../shared/sigil-deposit-start.mjs";
 import {
@@ -941,7 +942,7 @@ export async function pushModelReconfirm(env, sessionRecord, reminder, shortStar
     const model = classifyModelRef(sessionModelRef(env, fields)), clock = clean(fields.start_time);
     const start = Date.parse(/^\d{1,2}:\d{2}$/.test(clock) ? `${date}T${clock.padStart(5, "0")}:00+07:00` : clock);
     if (model.status === "one" && start > Date.now()) try {
-      const link = await createTapLink(env, { sessionId: sessionIdFromFields(env, fields), modelId: model.id, kind: "ack", start, expected: start }, Date.now());
+      const link = await createTapLink(env, { sessionId: sessionIdFromFields(env, fields), modelId: model.id, kind: "ack", start, expected: start, world: worldOf(clean(fields.model_work_lane)) }, Date.now());
       messages.splice(0, messages.length, checkinMessage("ack", link, new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(start)));
     } catch { /* The ordinary notice still goes out. */ }
   }

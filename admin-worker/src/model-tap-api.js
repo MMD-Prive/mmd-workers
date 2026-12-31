@@ -3,6 +3,7 @@
 import { readBoundedTravelBody, travelError, travelJson } from '../../shared/model-travel-store.mjs';
 import { MODEL_TAP_PATH, readTapLink, recordTap } from '../../shared/model-line-checkin.mjs';
 import { ETA_CHOICES, jobView, scopeField, stepsOn } from '../../shared/model-line-steps.mjs';
+import { caretaker, tapPage } from '../../shared/model-line-page.mjs';
 import { escapeTelegram, ictClock, jobLink, sendOwnerSafetyMessage } from '../../shared/model-safety-alert.mjs';
 import { helpMessage, jobContext } from './model-help-api.js';
 import { handleModelReconfirmRequest } from './model-reconfirm-runtime.js';
@@ -44,11 +45,10 @@ async function jobClient(env, link, worker, ctx, now) {
   };
 }
 
-function whenText(session) {
+function jobTimes(session) {
   const start = jobTime(session.start_time, session.job_date), end = jobTime(session.end_time, session.job_date);
-  if (start === null) return '';
-  const day = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', weekday: 'short', day: 'numeric', month: 'short' }).format(start);
-  return `${day} ${ictClock(start)}${end === null ? '' : `–${ictClock(end)}`} น.`;
+  if (start === null) return null;
+  return { start: ictClock(start), end: end === null ? '' : ictClock(end), day: new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'short' }).format(start) };
 }
 
 async function answer(request, env, now, worker, ctx) {
@@ -79,7 +79,7 @@ async function answer(request, env, now, worker, ctx) {
   if (saved?.first && now - link.expected >= LATE_MS) await tell(`✅ ${name} กด "${LABEL[link.kind]}" แล้ว ${ictClock(now)} น.`, 'model_safety_answered');
   if (!steps) { if (!safety) throw travelError('tap_invalid', 400); return travelJson({ ok: true }); }
 
-  const view = session => jobView(session, { when: whenText(session), scope: record?.fields[scopeField(env)] });
+  const view = session => jobView(session, { times: jobTimes(session), who: caretaker(link.world), scope: record?.fields[scopeField(env)] });
   let client, session;
   try { client = await jobClient(env, link, worker, ctx, now); session = await client.current(); }
   catch (error) { if (safety) return travelJson({ ok: true }); throw error; }
@@ -96,7 +96,7 @@ async function answer(request, env, now, worker, ctx) {
     const stuck = failed || link.kind === 'left' && !WENT_HOME.includes(session.normalized_state);
     if (stuck && (link.kind === 'travel' || saved?.first)) await tell([`<b>${name} กด "${LABEL[link.kind]}" แล้ว แต่ขั้นตอนงานยังไม่ขยับ</b>`,
       `ขั้นตอนตอนนี้: ${escapeTelegram(session.normalized_state)}${failed ? ` · ${escapeTelegram(failed)}` : ''}`, 'เปิดงานเพื่อเช็กยอดหรือปิดงาน', jobLink(link.session_id)].join('\n'), 'model_step_stuck');
-    return travelJson({ ok: true, view: stuck ? { title: 'รับทราบแล้วครับ', facts: [], note: 'เปอร์จะดูต่อให้', buttons: [], help: link.kind !== 'left' } : view(session) });
+    return travelJson({ ok: true, view: stuck ? { big: 'รับทราบครับ', title: `${caretaker(link.world)}จะดูต่อให้`, buttons: [], help: link.kind !== 'left' } : view(session) });
   }
   if (body.a === 'step') {
     const current = view(session), eta = body.action === 'send_eta';
@@ -104,7 +104,7 @@ async function answer(request, env, now, worker, ctx) {
     if (!offered) return travelJson({ ok: true, view: current }); // The job moved on: show what is true now.
     const result = await client.act(body.action, eta ? { eta_minutes: body.minutes, expected_eta_updated_at: record?.fields.model_eta_updated_at ?? null } : {});
     if (!result.ok) return travelJson({ ok: false, error: result.error }, 409);
-    return travelJson({ ok: true, ...(eta ? { said: result.data.delivery?.delivered ? `บอกลูกค้าแล้ว อีก ${body.minutes} นาที` : 'บันทึกเวลาแล้ว แต่ยังส่งถึงลูกค้าไม่ได้ ทักเปอร์ด้วย' } : {}), view: view(await client.current().catch(() => result.data.session)) });
+    return travelJson({ ok: true, ...(eta ? { said: result.data.delivery?.delivered ? `บอกลูกค้าแล้ว อีก ${body.minutes} นาที` : 'บันทึกเวลาแล้ว แต่ยังส่งถึงลูกค้าไม่ได้ ทักมาในแชตด้วยนะครับ' } : {}), view: view(await client.current().catch(() => result.data.session)) });
   }
   return travelJson({ ok: true, view: view(session) });
 }
@@ -118,29 +118,6 @@ export async function handleModelTap(request, env, now = Date.now(), worker = nu
     try { link = await readTapLink(env, url.searchParams.get('t'), now); } catch { /* The page still shows how to call for help. */ }
     return new Response(request.method === 'HEAD' ? null : tapPage({ help: wanted === 'help', view: wanted === 'view' || ['offer', 'ack'].includes(link?.kind), link }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer',
       'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
   } catch (error) { return travelJson({ ok: false, error: error.code || 'tap_unavailable' }, error.status || 503); }
-}
-
-export function tapPage({ help, view = false, link }) {
-  const done = link?.kind === 'left' ? 'โอเคครับ พักผ่อนนะ' : 'โอเคครับ';
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>งานของคุณ</title><style>
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:28px 24px;font-family:"Noto Sans Thai",system-ui,sans-serif;text-align:center;background:#fbf8f4;color:#18171b}
-body.red{background:#841220;color:#fff}h1{margin:0;font-size:38px;line-height:1.35}p{margin:0 0 14px;font-size:22px;line-height:1.55;white-space:pre-line}#buttons,#eta{display:flex;flex-direction:column;gap:14px}#eta>div{display:flex;gap:10px}#eta span{font-size:17px}
-a,button{display:flex;align-items:center;justify-content:center;width:100%;max-width:420px;min-height:68px;margin:0 auto;border-radius:18px;font:700 24px/1.3 "Noto Sans Thai",system-ui,sans-serif;text-decoration:none;border:2px solid currentColor;background:transparent;color:inherit}
-#buttons button:first-child{background:#18171b;color:#fff;border-color:#18171b;min-height:88px;font-size:28px}#eta button{min-height:54px;font-size:18px}a{background:#fff;color:#841220;border-color:#841220}#sos{color:#841220;border-color:#841220;margin-top:22px}#oops{min-height:52px;border:0;font-size:18px;text-decoration:underline}button:disabled{opacity:.45}:focus-visible{outline:4px solid currentColor;outline-offset:4px}</style></head>
-<body${help ? ' class="red"' : ''}><div role="status"><h1 id="h">${link ? 'แป๊บนะครับ…' : 'ลิงก์นี้หมดอายุแล้ว'}</h1><p id="p"></p></div><div id="buttons"></div><div id="eta" hidden><span>จะไปช้า บอกว่าอีกกี่นาทีถึง</span><div></div></div>
-<button id="sos" type="button" hidden>ช่วยด้วย</button><a id="call" href="tel:191"${help || !link ? '' : ' hidden'}>โทร 191</a><button id="again" type="button" hidden>ลองอีกครั้ง</button><button id="oops" type="button" hidden>กดผิด</button>
-<script>(()=>{const $=i=>document.getElementById(i),t=new URL(location.href).searchParams.get('t');let retry=null,busy=false,red=false;
-const post=b=>fetch(${JSON.stringify(MODEL_TAP_PATH)},{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t,...b}),signal:AbortSignal.timeout(25000)}).then(r=>r.json().then(v=>r.ok&&v.ok===true?v:null)).catch(()=>null);
-const say=(h,p)=>{$('h').textContent=h;$('p').textContent=p||''};const clear=()=>{for(const i of['eta','sos','call','again','oops'])$(i).hidden=true;$('buttons').replaceChildren()};
-const button=(label,on)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=on;return b};
-const show=(v,said)=>{clear();document.body.classList.remove('red');say(v.title,[said,...v.facts,v.note].filter(Boolean).join('\\n'));$('buttons').replaceChildren(...v.buttons.map(b=>button(b.label,()=>run(b.action==='refresh'?{a:'view'}:{a:'step',action:b.action}))));
-$('eta').hidden=!v.eta;if(v.eta)$('eta').lastChild.replaceChildren(...v.eta.map(m=>button(m+' นาที',()=>run({a:'step',action:'send_eta',minutes:m}))));$('sos').hidden=!v.help};
-const run=async b=>{if(busy)return;busy=true;document.querySelectorAll('button:not(#sos)').forEach(x=>x.disabled=true);$('again').hidden=true;const r=await post(b);busy=false;if(red)return;document.querySelectorAll('button').forEach(x=>x.disabled=false);
-if(!r){say('ยังไม่สำเร็จ','ลองกดอีกครั้ง ถ้ายังไม่ได้ ทักเปอร์');$('buttons').replaceChildren();$('eta').hidden=true;$('sos').hidden=${link?.kind === 'offer'};retry=()=>run(b.a==='step'?{a:'view'}:b);$('again').hidden=false;return}
-r.view?show(r.view,r.said):(clear(),say(${JSON.stringify(done)},'ปิดหน้านี้ได้เลย'))};
-const sos=async()=>{red=true;clear();document.body.classList.add('red');say('กำลังแจ้งเปอร์…');$('call').hidden=false;if(await post({a:'help'})){say('แจ้งเปอร์แล้ว','ถ้าอันตราย โทร 191 เลย');$('oops').hidden=false}else{say('ยังส่งไม่ได้','โทร 191 หรือคนที่ไว้ใจได้เลย');retry=sos;$('again').hidden=false}};
-$('again').onclick=()=>retry&&retry();$('sos').onclick=sos;$('oops').onclick=async()=>{$('oops').hidden=true;if(await post({a:'oops'}))say('ไม่เป็นไรครับ','เดี๋ยวเปอร์โทรเช็กอีกที');else $('oops').hidden=false};
-if(${Boolean(link)})${help ? 'sos()' : `run({a:'${view ? 'view' : 'ok'}'})`}})()</script></body></html>`;
 }

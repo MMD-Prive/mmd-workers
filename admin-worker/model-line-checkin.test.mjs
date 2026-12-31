@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleModelTap, tapPage } from './src/model-tap-api.js';
+import { handleModelTap } from './src/model-tap-api.js';
+import { tapPage } from '../shared/model-line-page.mjs';
 import { runModelSafetyWatch } from './src/model-safety-watch.js';
 import { memoryR2 } from '../shared/test/payment-memory-r2.mjs';
 

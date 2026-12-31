@@ -14,9 +14,9 @@ const save = (bucket, key, value) => bucket.put(key, JSON.stringify(value), { ht
 const tapKey = async (sessionId, kind) => `${ROOT}taps/${await notificationDigest(sessionId)}-${kind}.json`;
 
 // A random link per question. Only its digest is stored, so reading storage does not reveal a working link.
-export async function createTapLink(env, { sessionId, modelId, kind, start, expected }, now) {
+export async function createTapLink(env, { sessionId, modelId, kind, start, expected, world = 'curated' }, now) {
   const token = [...crypto.getRandomValues(new Uint8Array(24))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  await save(bucketOf(env), `${ROOT}links/${await notificationDigest(token)}.json`, { session_id: sessionId, model_record_id: modelId, kind, start, expected, expires_at: ['offer', 'ack'].includes(kind) ? expected : now + LIFE_MS });
+  await save(bucketOf(env), `${ROOT}links/${await notificationDigest(token)}.json`, { session_id: sessionId, model_record_id: modelId, kind, start, expected, world, expires_at: ['offer', 'ack'].includes(kind) ? expected : now + LIFE_MS });
   return `https://mmdbkk.com${MODEL_TAP_PATH}?t=${token}`;
 }
 export async function readTapLink(env, token, now) {

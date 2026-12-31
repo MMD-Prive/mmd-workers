@@ -3,6 +3,7 @@ import { agreedMeetingLocation, readTravelSession } from '../../shared/model-tra
 import { customerSessionLifecycle } from '../../shared/model-travel-lifecycle.mjs';
 import { dispatchPaymentNotification } from '../../shared/payment-notification-outbox.mjs';
 import { checkinMessage, createTapLink, readTaps } from '../../shared/model-line-checkin.mjs';
+import { worldOf } from '../../shared/model-line-page.mjs';
 import { stepsOn } from '../../shared/model-line-steps.mjs';
 import { resolveModelLineUserId } from './model-reconfirm-runtime.js';
 import { escapeTelegram, ictClock, jobLink, sendOwnerSafetyMessage } from '../../shared/model-safety-alert.mjs';
@@ -101,7 +102,7 @@ async function askModel(env, bucket, record, ask, now) {
       if (!Array.isArray(models) || models.length !== 1 || !token) return { ok: false, retryable: false, error: 'checkin_not_ready' };
       const to = await resolveModelLineUserId(env, record.fields);
       if (!/^U[0-9a-f]{32}$/i.test(to || '')) return { ok: false, retryable: false, error: 'model_line_missing' };
-      const link = await createTapLink(env, { sessionId, modelId: models[0], kind, start: ask.start, expected: ask.expected }, now), id = journal.id;
+      const link = await createTapLink(env, { sessionId, modelId: models[0], kind, start: ask.start, expected: ask.expected, world: worldOf(record.fields.model_work_lane) }, now), id = journal.id;
       const response = await fetch('https://api.line.me/v2/bot/message/push', { method: 'POST', signal: AbortSignal.timeout(8000),
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'X-Line-Retry-Key': `${id.slice(0, 8)}-${id.slice(8, 12)}-4${id.slice(13, 16)}-8${id.slice(17, 20)}-${id.slice(20, 32)}` },
         body: JSON.stringify({ to, messages: [checkinMessage(kind, link, ictClock(ask.expected))] }) });
