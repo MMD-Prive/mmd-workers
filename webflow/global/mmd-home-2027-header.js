@@ -148,7 +148,9 @@ button{background:none;padding:0}
     // Only the seven legacy global bars and their spacers are superseded.
     const style = document.createElement('style');
     style.textContent = `
-html{scroll-padding-top:calc(66px + env(safe-area-inset-top,0px))!important}
+html:root:has(body > [data-mmd-home-bar]){scroll-padding-top:calc(70px + env(safe-area-inset-top,0px))!important}
+html:root[data-mmd-public-lv3]{--mmd5-header-height:calc(59px + env(safe-area-inset-top,0px))!important}
+body .dm-skip:focus{top:calc(68px + env(safe-area-inset-top,0px))!important}
 body > [data-mmd-home-bar]{display:block!important;position:relative!important;z-index:140!important;transform:none!important;overflow:visible!important}
 .mc10-nav{top:calc(55px + env(safe-area-inset-top,0px))!important}
 @media(min-width:801px){.mc10-nav{top:calc(59px + env(safe-area-inset-top,0px))!important}}
