@@ -7,6 +7,7 @@ import {
   sessionIdsForHistoricalPoints,
   isHistoricalPointsRecord,
 } from "./points-display-source-guard.js";
+import { matchingVisibility } from "./member-matching-visibility.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const MEMBERS_TABLE = "tblgWc5VRon5o8Mhk";
@@ -305,6 +306,8 @@ export function patchLifetimePointsPayload(path, payload, summary) {
       ...payload,
       points: { ...current, ...safeSummary },
       pointsRecoveryPending: false,
+      // Visibility follows the same confirmed balance the member sees.
+      matching: matchingVisibility(safeSummary.confirmedBalance, payload.membership),
       pointsPolicy: { expires: true, mode: "expiring_lots", ttlDays: 365 },
     };
   }
@@ -415,6 +418,7 @@ function patchPendingLifetimePointsPayload(path, payload) {
         redeemedTotal: null,
       },
       pointsRecoveryPending: true,
+      matching: null,
     };
   }
   if (/^\/api\/member\/app\/profile\/?$/.test(path)) {
