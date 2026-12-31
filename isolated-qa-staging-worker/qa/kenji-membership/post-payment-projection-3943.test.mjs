@@ -108,3 +108,35 @@ test('Elite input delta is version pinned and cannot patch an unverified handoff
   await assert.rejects(compose('','','',ELITE_BASE,'elite-input'),/version mismatch/);
   assert.throws(()=>patchEliteInputHandoff('unverified source'),/drift/);
 });
+
+import {renderStatusCards,isStatusQuery,statusChanges} from './compose-3943.mjs';
+import {homeGrants,confirmedStatusText} from './home-grants.mjs';
+test('MY STATUS accepts only exact fixture selectors, retains the version guard',async()=>{
+  const url=q=>new URL('https://example.invalid/?candidate=3943&view=status-cards'+q);
+  assert.ok(isStatusQuery(url('')));
+  assert.ok(isStatusQuery(url('&utm_source=chatgpt.com')));
+  for(const tail of ['&candidate=3943','&view=status-cards','&world=private','&utm_source=other','&utm_source=chatgpt.com&utm_source=chatgpt.com']){
+    assert.equal(isStatusQuery(url(tail)),false);
+  }
+  assert.throws(()=>statusChanges('','',''),/source mismatch/);
+  await assert.rejects(compose('','','',ELITE_INPUT_BASE,'status-cards'),/version mismatch/);
+});
+test('MY STATUS renders 4 separate dry-run fixtures, rejects cross-world data and fails closed',async()=>{
+  const result=await runSignup22PostPaymentCheck();
+  const lookup=async pkg=>({...result.results.find(r=>r.package_code===pkg),
+    fixture_paid_at:new Date(Date.now()-86400000).toISOString(),
+    fixture_expire_at:new Date(Date.now()+86400000).toISOString()});
+  const res=await renderStatusCards(lookup,homeGrants,confirmedStatusText);
+  assert.equal(res.status,200);
+  const body=await res.text();
+  assert.equal(body.match(/<section /g).length,4);
+  for(const asset of ['member','elite','standard','premium'])assert.ok(body.includes('/member-card/'+asset+'.webp'));
+  assert.doesNotMatch(body,/<script|<form|<button|<a /i);
+  assert.equal(res.headers.get('cache-control'),'private, no-store');
+  const leak=async(...args)=>{
+    const data=await (await homeGrants(...args)).json();
+    if(!data.rows.length)data.rows.push({label:'unexpected'});
+    return Response.json(data);
+  };
+  assert.equal((await renderStatusCards(lookup,leak,confirmedStatusText)).status,503);
+});

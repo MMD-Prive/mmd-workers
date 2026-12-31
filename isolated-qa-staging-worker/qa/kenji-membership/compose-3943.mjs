@@ -186,7 +186,93 @@ async function composeEliteInput(input,output){
   await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
   return manifest;
 }
+// Render only the existing #3943 verified, replay-checked fixtures. The injected
+// reader receives synthetic dependencies, never the Worker's account or storage.
+export async function renderStatusCards(runPackage,homeGrants,confirmedStatusText){
+  const names={mmd_member:['MMD Member','member'],elite:['Elite','elite'],standard:['Standard','standard'],premium:['Premium','premium']};
+  const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+  const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
+    'Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
+  const requireMatch=ok=>{if(!ok)throw Error('QA status mismatch')};
+  const cards=[];
+  try{
+    for(const [pkg,[label,art]] of Object.entries(names)){
+      const r=await runPackage(pkg,true);
+      requireMatch(r.passed&&r.package_code===pkg&&r.replay_no_write&&r.immutable_payment_proof_member_entitlement);
+      const world=r.canonical_capability==='public_member'?'public':'private';
+      const ref='QA-00000000-0000-4000-8000-'+String(cards.length+1).padStart(12,'0');
+      const plan={ref,package_code:pkg,amount_thb:r.amount_thb,total_years:r.years,bonus_days:r.bonus_days,
+        proof_pending:true,review_required:false,grant:{count:1,start:r.fixture_paid_at,end:r.fixture_expire_at,capability:r.canonical_capability}};
+      const read=async scope=>{
+        const request=new Request(origin+'/qa/kenji-membership/signup/home/'+scope,{method:'POST',
+          headers:{Origin:origin,'X-Kenji-View':'home','Content-Type':'application/json'},body:'{}'});
+        const env={QA_ENABLED:'true',MY_MMD_QA_MEMBER_SESSION:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942'};
+        const response=await homeGrants(request,env,{
+          verifiedHomeAccount:async()=>({subject:'fixture-'+pkg,accountKey:'fixture-'+pkg}),
+          checkout:async()=>Response.json({ok:true,simulation:true,production_write:false,plans:[plan]})
+        },scope);
+        const data=await response.json();
+        requireMatch(response.ok&&data.ok&&data.world===scope&&Array.isArray(data.rows));
+        return data;
+      };
+      const data=await read(world);
+      requireMatch(data.rows.length===1&&data.rows[0].label===label&&data.rows[0].ref===ref.slice(-5)&&data.rows[0].end===r.fixture_expire_at);
+      requireMatch((await read(world==='public'?'private':'public')).rows.length===0);
+      const status=confirmedStatusText(data,world);
+      requireMatch(status.startsWith(label+' · ')&&!/[<>&]/.test(status));
+      const term=r.years+' ปี'+(r.bonus_days?' + '+r.bonus_days+' วัน':'');
+      cards.push(`<section data-world="${world}"><h2>${label}</h2><figure class="member-card-art"><img src="/my-mmd-next-lv/member-card/${art}.webp" alt="บัตรทดสอบ ${label}"><span class="member-card-flag">แพ็กเกจทดสอบ</span></figure><p>${status}</p><div class="quiet-meta"><span>แพ็กเกจ</span><strong>฿${r.amount_thb.toLocaleString('en-US')} · ${term}</strong></div></section>`);
+    }
+    return new Response(`<!doctype html><html lang="th" data-mmd-app="2027"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>MY STATUS · Kenji QA</title><link rel="stylesheet" href="/my-mmd-next-lv/skin.css"><link rel="stylesheet" href="/my-mmd-next-lv/next-lv.css"><link rel="stylesheet" href="/my-mmd-next-lv/next-runtime.css"></head><body><div id="app"><main data-fixture="3943"><p class="eyebrow">KENJI QA · ทดสอบการแสดงผล</p><h1>MY STATUS</h1><p>ข้อมูลจำลอง 4 บัญชีแยกกัน ไม่มีการรับเงินหรือบันทึกสิทธิ์จริง</p>${cards.join('')}</main></div></body></html>`,{headers});
+  }catch{return new Response('QA status unavailable',{status:503,headers})}
+}
+
+export const STATUS_BASE='92fd4e39-e02d-42c0-a851-32464e292260';
+export function isStatusQuery(url){
+  const q=url.searchParams;
+  return q.getAll('candidate').length===1&&q.get('candidate')==='3943'&&
+    q.getAll('view').length===1&&q.get('view')==='status-cards'&&
+    (!q.has('utm_source')||(q.getAll('utm_source').length===1&&q.get('utm_source')==='chatgpt.com'))&&
+    [...q.keys()].every(k=>['candidate','view','utm_source'].includes(k));
+}
+export function statusChanges(handoff,adapter,home){
+  if(sha256(handoff)!=='d46a376f7dbbcf42f40fe19a706fc6c4db69a5feedd41ba6a66265425395c99f'||
+     sha256(adapter)!=='063b2f06a42be046b4dc3eb11feb25e7e139bc49de13abb8595db502fce25716'||
+     sha256(home)!=='91aeaec4a0765a65feb437fd745d2373e9313ef7b935debece462f83d6cf6125')throw Error('QA v456 source mismatch');
+  const edit=(a,b)=>{
+    if(handoff.split(a).length!==2)throw Error('Status anchor drift');
+    handoff=handoff.replace(a,()=>b);
+  };
+  edit("import {homeGrants} from","import {homeGrants,confirmedStatusText as statusText3943} from");
+  edit('runSignup22PostPaymentCheck,runEliteCardPreview}', 'runSignup22PostPaymentCheck,runEliteCardPreview,runStatusCards}');
+  const anchor='if((function isElitePreviewQuery(url){';
+  edit(anchor,`if((${isStatusQuery.toString()})(url))return runStatusCards(homeGrants,statusText3943);\n    ${anchor}`);
+  return {'kenji-membership-signup.mjs':handoff,['pr3943/'+SOURCE_DIR+'/post-payment-projection-3943.mjs']:
+    adapter+'\n'+renderStatusCards.toString()+'\nexport function runStatusCards(home,text){return renderStatusCards(runPackage,home,text)}\n'};
+}
+async function composeStatus(input,output){
+  const name='pr3943/'+SOURCE_DIR+'/post-payment-projection-3943.mjs';
+  const read=k=>readFile(join(input,k),'utf8');
+  const before={'kenji-membership-signup.mjs':await read('kenji-membership-signup.mjs'),[name]:await read(name)};
+  const changes=statusChanges(before['kenji-membership-signup.mjs'],before[name],await read('home-grants.mjs'));
+  const manifest={worker:TARGET,base_version:STATUS_BASE,scope:'status-cards',modules:{}};
+  await mkdir(output,{recursive:false});
+  for(const [key,value] of Object.entries(changes)){
+    const f=join(output,key);
+    await mkdir(dirname(f),{recursive:true});
+    await writeFile(f,value,{flag:'wx'});
+    manifest.modules[key]={before:sha256(before[key]),after:sha256(value),bytes:Buffer.byteLength(value)};
+  }
+  await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+  return manifest;
+}
+
 export async function compose(input,output,repoRoot,version,scope='signup'){
+  if(scope==='status-cards'){
+    if(version!==STATUS_BASE)throw Error('Status QA version mismatch');
+    return composeStatus(input,output);
+  }
   if(scope==='elite-input'){
     if(version!==ELITE_INPUT_BASE)throw Error('Active Elite QA input version mismatch');
     return composeEliteInput(input,output);
