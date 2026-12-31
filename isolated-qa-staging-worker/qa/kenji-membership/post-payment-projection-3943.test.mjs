@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CANDIDATE_SHA,runSignup22PostPaymentCheck} from './post-payment-projection-3943.mjs';
-import {resumeNews,NEWS_BASE,patchNews,patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose} from './compose-3943.mjs';
+import {CANDIDATE_SHA,runSignup22PostPaymentCheck,runEliteCardPreview} from './post-payment-projection-3943.mjs';
+import {resumeNews,NEWS_BASE,patchNews,patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose,ELITE_BASE,patchElitePreviewHandoff} from './compose-3943.mjs';
 
 test('QA adapter uses exact reviewed-proof write-through on four existing synthetic paid entitlements, with no external fetch',async()=>{
   const oldFetch=globalThis.fetch;
@@ -59,3 +59,30 @@ test('v445 news return only for the same pending chooser and exact news callback
   assert.equal(NEWS_BASE,'edad25c2-91d8-4f07-8b35-9181dcb0ceab');
   assert.throws(()=>patchNews('other'),/drift/);
 });
+
+test('Elite diagnostic card is based only on the existing #3943 fixture, with original expiry and no member actions',async()=>{
+  const fetch=globalThis.fetch;
+  globalThis.fetch=()=>{throw Error('external fetch forbidden')};
+  try{
+    const r=await runEliteCardPreview();
+    assert.equal(r.status,200);
+    assert.match(r.headers.get('content-type'),/text\/html/);
+    assert.match(r.headers.get('cache-control'),/no-store/);
+    assert.match(r.headers.get('content-security-policy'),/default-src 'none'/);
+    const html=await r.text();
+    assert.match(html,/data-qa-preview="3980" data-fixture="3943"/);
+    assert.match(html,/member-card\/elite\.webp/);
+    assert.match(html,/26 ธ\.ค\. 2571/);
+    assert.match(html,/฿4,990 · 2 ปี/);
+    assert.match(html,/แพ็กเกจทดสอบ/);
+    assert.match(html,/ไม่ใช่สิทธิ์สมาชิกจริง/);
+    assert.doesNotMatch(html,/<(?:script|form|button|a)(?:\s|>)/i);
+    assert.doesNotMatch(html,/mmd_member|member_id|line_user_id|qa_signup22_elite/);
+  }finally{globalThis.fetch=fetch}
+});
+test('Elite QA composer rejects a stale release or unpinned handoff',async()=>{
+  await assert.rejects(compose('','','',BASE_VERSION,'elite-preview'),/version mismatch/);
+  assert.equal(ELITE_BASE,'7fe988d5-cf90-406c-8fb3-09fa6df2ad56');
+  assert.throws(()=>patchElitePreviewHandoff('unexpected source'),/drift/);
+});
+
