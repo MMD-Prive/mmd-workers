@@ -10,6 +10,7 @@ import { renderMmsAdminPage } from "./mms-admin-page.js";
 import { wireMmsWorkspaceUi } from "./mms-admin-workspace-ui.js";
 import { readMmsAiOps } from "./mms-ai-ops-read.js";
 import { wireMmsAiOpsUi } from "./mms-ai-ops-ui.js";
+import { wireMmsSimpleUi } from "./mms-admin-simple-ui.js";
 import { handleRelaxSpaAdmin, isRelaxSpaAdminRequest } from "./relax-spa-admin.js";
 import {
   appendMmsJobReceipt,
@@ -101,7 +102,7 @@ export async function handleMmsAdminRequest(request, env = {}) {
     const build = mmsAdminBuild(env);
     const page = renderMmsAdminShell(stampMmsAdminBuild(wireMmsAiOpsUi(wireMmsWorkspaceUi(wireMmsQuoteUi(wireMmsJobsUi(wireMmsAdminMobileBundle(wireMmsApproveUi(renderMmsAdminPage())))))), build))
       .replace('<div id="attentionList"', '<a class="btn primary" href="/internal/admin/mms/relax-spa">Relax Spa by 9 · แนะนำคนและส่วนแบ่ง</a><div id="attentionList"');
-    const response = html(page);
+    const response = html(wireMmsSimpleUi(page));
     response.headers.set("x-mmd-admin-build", build);
     response.headers.set("x-mmd-admin-surface", "mms-admin");
     return method === "HEAD" ? new Response(null, { status: 200, headers: response.headers }) : response;
@@ -164,6 +165,14 @@ export async function handleMmsAdminRequest(request, env = {}) {
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
     return proxyJson(request, env, `/internal/mms/admin/therapists/${workApproval[1]}/work-approval`);
+  }
+
+  const prebookingOffer = path.match(/^\/v1\/admin\/mms\/prebookings\/(mmspre_[a-f0-9]{24})\/offer$/);
+  if (prebookingOffer) {
+    if (method !== "GET" && method !== "POST") return methodNotAllowed(["GET", "POST"]);
+    const origin = request.headers.get("origin");
+    if (method === "POST" && origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
+    return proxyJson(request, env, `/internal/mms/admin/prebookings/${prebookingOffer[1]}/offer`);
   }
 
   const prebookingQuote = path.match(/^\/v1\/admin\/mms\/prebookings\/(mmspre_[a-f0-9]{24})\/quote$/);

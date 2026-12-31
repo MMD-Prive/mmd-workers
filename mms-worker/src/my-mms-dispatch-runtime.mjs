@@ -97,6 +97,18 @@ export class MmsDispatchCoordinator extends DurableObject {
     return this.snapshot(jobId);
   }
 
+  /** Offer the job to one Therapist again, or for the first time. Never reopens a job that someone already holds. */
+  offerTo(jobId, offer, now) {
+    this.initialize(jobId, [offer], now);
+    const job = this._job(jobId);
+    if (job?.winner_therapist_id || !["OFFERED", "MATCHING"].includes(job?.state || "")) return { offered: false, state: job?.state || "CHECKING" };
+    this.ctx.storage.sql.exec(
+      "UPDATE dispatch_offers SET status='OFFERED', expires_at=?, responded_at=NULL, updated_at=? WHERE therapist_id=? AND status IN ('OFFERED','EXPIRED','DECLINED')",
+      Number(offer.expires_at), now, offer.therapist_id,
+    );
+    return { offered: this._offer(offer.therapist_id)?.status === "OFFERED", state: job.state };
+  }
+
   snapshot(jobId) {
     const job = this._job(jobId);
     const offers = this.ctx.storage.sql.exec("SELECT * FROM dispatch_offers ORDER BY therapist_id").toArray();

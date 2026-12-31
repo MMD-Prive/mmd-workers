@@ -329,6 +329,7 @@ function publicPrebookingRecord(record) {
     member_ref: clean(fields["Member Ref"], 120),
     recipient_gender: clean(fields["Recipient Gender"], 80),
     zone: clean(fields.Zone, 80),
+    service_zone_code: zoneCodeOf(fields),
     service_date: clean(fields["Service Date"], 20),
     service_time: clean(fields["Service Time"], 20),
     duration_minutes: numberOrZero(fields["Duration Minutes"]),
@@ -340,6 +341,10 @@ function publicPrebookingRecord(record) {
     updated_at: clean(fields["Updated At"], 80),
     internal_notes: clean(fields["Internal Notes"], 4000),
   };
+}
+
+function zoneCodeOf(fields) {
+  try { const code = JSON.parse(fields["Payload JSON"] || "{}").service_zone_code; return /^[A-Z0-9-]{2,60}$/.test(code || "") ? code : ""; } catch { return ""; }
 }
 
 async function requireInternalRequest(request, env) {
