@@ -29,7 +29,19 @@ const route=vm.runInNewContext('(async (r,env,subject,access,headers={},fail=sta
   gateway.slice(gateway.lastIndexOf('function inquiryResponse('))+'})',{Response});
 const record=vm.runInNewContext(events.slice(events.indexOf('function renewalKind('),events.indexOf('\n}',events.indexOf('function renewalEvidence('))+2)+';renewalEvidence');
 const embedded=name=>JSON.parse(liff.split('\n').find(x=>x.startsWith('const '+name+' = ')).split(' = ').slice(1).join(' = ').slice(0,-1));
-const adapter=embedded('ADAPTER'),care=embedded('CARE_CLIENT');
+const baseAdapter=embedded('ADAPTER'),care=embedded('CARE_CLIENT');
+const adapter=vm.runInNewContext(liff.split('\n').find(l=>l.startsWith('const RENEW_ADAPTER = '))+';RENEW_ADAPTER',{ADAPTER:baseAdapter});
+const original=readFileSync(resolve(base,'liff2027-rc22-qa.mjs'),'utf8');
+async function page(source,mode){
+  const mod=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  const url='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/liff?intent='+mode+'&view='+mode+'22';
+  const html=await mod.handleRc22Qa(new Request(url),{QA_ENABLED:'true',QA_LIFF_ID:'2012247942-w3oDpgpB'}).text();
+  assert.ok(html.includes('window.__SIGNUP22__'));
+  return html.replace(/nonce="[0-9a-f]+"/g,'');
+}
+for(const mode of ['signup','status'])assert.equal(await page(liff,mode),await page(original,mode));
+const renewalPage=await page(liff,'renew');
+for(const value of [adapter,care,'Hito-SIGIL-Smile.webp','6.95cqw']) assert.ok(renewalPage.includes(value));
 new vm.Script(care);
 const renew=care.slice(care.indexOf('async function renewal()'),care.indexOf('async function myStatus()'));
 const origin='https://qa.invalid';
@@ -44,7 +56,7 @@ async function exercise(body,mode='renew'){
       return Response.json(body);
     }};
   const heading={},document={addEventListener(){},querySelector:()=>heading};
-  vm.runInNewContext(adapter,{window,document,MutationObserver:class{observe(){}},Response,URL,location:new URL(origin)});
+  vm.runInNewContext(mode==='renew'?adapter:baseAdapter,{window,document,MutationObserver:class{observe(){}},Response,URL,location:new URL(origin)});
   const response=await window.fetch('/'+mode);
   assert.equal(response.status,200);
   assert.equal(called,1);
