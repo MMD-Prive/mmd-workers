@@ -1,7 +1,7 @@
 import { words, style, renderCuratedFlushGrid, curatedFlushGalleryScript, memberFlushItemUrls } from '../../shared/member-flush-gallery.mjs';
 import { renderModelProfile } from '../../r5/vfinal/presentation.mjs';
 import { memberFlushProfileAssets } from './artifacts/member-flush-profile-assets.mjs';
-import { memberFlushHomeLinkScript } from './member-flush-home-link.js';
+import { memberFlushHomeLinkScript, curatedHeaderCss, curatedAccessCss } from './member-flush-home-link.js';
 
 const ROOT = '/my-mmd/profiles';
 const API = '/member/api/liff/flush-profiles';
@@ -76,6 +76,9 @@ function staticResponse(request, path) {
     contentType = 'text/javascript; charset=utf-8';
     const fn = path === '/my-mmd/gallery.js' ? curatedFlushGalleryScript : memberFlushHomeLinkScript;
     body = '(' + fn.toString() + ')();';
+  } else if (path === ROOT + '/curated-header.css' || path === ROOT + '/curated-access.css') {
+    contentType = 'text/css; charset=utf-8';
+    body = path === ROOT + '/curated-header.css' ? curatedHeaderCss : curatedAccessCss;
   } else {
     const key = path.slice(ROOT.length + 1);
     if (!Object.hasOwn(memberFlushProfileAssets, key)) return null;
