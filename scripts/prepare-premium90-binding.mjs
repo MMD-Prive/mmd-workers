@@ -10,9 +10,9 @@ const historyPin = process.env.PREMIUM90_HOLDS_SHA256;
 // Admin is binding-only: never rewrite the deployed review handler.
 export function verifyAdminBinding(manifest, bundle) {
   const ref = manifest.baselines['admin-worker'];
-  if (ref.version !== 1869 || ref.id !== '1b19ae75-2b62-484c-b186-cc6ff0ba9d78' ||
+  if (ref.version !== 1872 || ref.id !== 'c829fdc7-c526-408b-8d33-811145ff1a9a' ||
       ref.entry !== 'admin-login-hero-worker.js' || ref.change !== 'binding_only' ||
-      ref.bytes !== 9443303 || ref.sha256 !== '752512dc5ada2d8a487e40d698913fbd8055777322b0519d639e1237192f2a1f' ||
+      ref.bytes !== 9443638 || ref.sha256 !== '8447cf3d31a30bb3b7788ea0c9cf38b4a19e156c66c44f3e13189899d72b7f92' ||
       bundle.length !== ref.bytes || createHash('sha256').update(bundle).digest('hex') !== ref.sha256)
     throw Error('admin_baseline_mismatch');
   const services = manifest.proposed_delta.admin.services;

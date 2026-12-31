@@ -117,6 +117,27 @@ test('same approval in parallel, retry and immutable paid term',async t=>{
   assert.deepEqual(data,before);
   assert.deepEqual(authority.read(memberId),old);
 });
+test('a redirect never follows or creates a review slot, even with a plausible response body',async t=>{
+  const {env,dispatch,pending,count,authority}=await rig(t);
+  const before=authority.read(memberId);
+  const read=env.AIRTABLE_HTTP.fetch;
+  for(const status of [301,302,303,307,308,200]){
+    let calls=0, redirect;
+    env.AIRTABLE_HTTP.fetch=async req=>{
+      calls++;
+      redirect=req.redirect;
+      const response=await read(req);
+      return {status,redirected:status===200,headers:new Headers({location:'https://example.invalid/'}),
+        json:()=>response.json()};
+    };
+    assert.equal((await dispatch()).care_back_premium90,'review');
+    assert.equal(redirect,'manual');
+    assert.equal(calls,1);
+    assert.equal(pending(),0);
+    assert.equal(count(),0);
+    assert.deepEqual(authority.read(memberId),before);
+  }
+});
 test('lost response never reissues the grant',async t=>{
   const {service,dispatch,count,pending}=await rig(t);
   const lost={async settleRenewal(keys){await service.settleRenewal(keys);throw Error('lost')}};
@@ -282,7 +303,7 @@ test('release manifest pins reviewed sources, denies grants and keeps rollback s
   assert.deepEqual(m.proposed_delta.payments.migration_plan,{previous_tag:'partner-model-link-issuer-v1',tag:null,new_sqlite_classes:['Premium90Ledger']});
   const admin=m.baselines['admin-worker'];
   assert.deepEqual([admin.version,admin.id,admin.bytes,admin.sha256,admin.change],
-    [1869,'1b19ae75-2b62-484c-b186-cc6ff0ba9d78',9443303,'752512dc5ada2d8a487e40d698913fbd8055777322b0519d639e1237192f2a1f','binding_only']);
+    [1872,'c829fdc7-c526-408b-8d33-811145ff1a9a',9443638,'8447cf3d31a30bb3b7788ea0c9cf38b4a19e156c66c44f3e13189899d72b7f92','binding_only']);
   const pins={...m.source.sha256,...m.test_sha256};
   for(const path of ['shared/premium90-digest.mjs','shared/care-back-premium-plan.mjs',
     'payments-worker/care-back-premium90-rpc.mjs','payments-worker/care-back-verified-renewal.mjs'])

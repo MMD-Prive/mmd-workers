@@ -5,7 +5,7 @@ import {readFileSync,mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
-const {ADMIN_V1869_PATH,PREMIUM90_V461_PATH,WORKERD_BIN}=process.env;
+const {ADMIN_V1872_PATH,PREMIUM90_V461_PATH,WORKERD_BIN}=process.env;
 const manifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.deepEqual([manifest.local_only,manifest.release_ready,manifest.automatic_grants,manifest.model,manifest.send],
@@ -16,7 +16,7 @@ function base(name,path,version,pin){
   return source;
 }
 import {verifyAdminBinding} from './prepare-premium90-binding.mjs';
-const admin=readFileSync(ADMIN_V1869_PATH);
+const admin=readFileSync(ADMIN_V1872_PATH);
 verifyAdminBinding(manifest,admin);
 const pay=base('payments-worker',PREMIUM90_V461_PATH,461,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2');
 const after=Buffer.concat([pay,Buffer.from(`
@@ -113,20 +113,39 @@ console.log(out,receipt.sha256);
 export function checkConnector(modules,fixture){
   const entry='payments-worker/index.session-paid-projection-wrapper.js';
   assert.ok(modules[entry].subarray(0,pay.length).equals(pay));
-  const probe=`import {Premium90Ledger as Ledger,Premium90Renewals} from './${entry}';
+  const probe=reattach=>`import {Premium90Ledger as Ledger,Premium90Renewals as Renewals} from './${entry}';
 import {createPremium90Authority} from './payments-worker/care-back-premium90-authority.mjs';
-export {Premium90Renewals};
 const f=${JSON.stringify(fixture)};
+// Exercise the named RPC with a synthetic Airtable transport. Outbound networking is disabled.
+export class Premium90Renewals extends Renewals {
+  constructor(ctx,env){
+    super(ctx,{...env,...f.env,AIRTABLE_BASE_ID:'appsV1ILPRfIjkaYg',AIRTABLE_API_KEY:'offline',
+      AIRTABLE_HTTP:{async fetch(req){
+        const {fields}=await req.json();
+        const tables={members:'Membership Tier',payments:'Payment Status',entitlements:'entitlement_id',
+          renewals:'renewal_session_id',proofs:'amount_thb',audits:'Event ID'};
+        const name=Object.keys(tables).find(k=>fields.includes(tables[k]));
+        if(!name)throw Error('unexpected projection');
+        return Response.json({records:f.snapshot[name]});
+      }}});
+  }
+}
 export class Premium90Ledger extends Ledger {
   constructor(ctx,env){super(ctx,{...env,...f.env});}
-  async exercise(){
+  async prepare(){
     const a=createPremium90Authority(this.ctx.storage);
-    if(a.read(f.member).status==='review'){
+    if(${reattach}){
+      // An empty namespace must fail before a retry can recreate the original row.
+      return this.check();
+    }else{
+      if(a.read(f.member).status!=='review')throw Error('expected clean ledger');
       const result=a.initializeReconciledPremium({member:f.member,entitlementId:f.old.entitlementId,
         expiry:f.old.expiry,sourceFingerprint:f.old.fingerprint,grantHistory:{state:'absent'}});
       if(result.status!=='initialized')throw Error('init');
     }
-    for(let i=0;i<2;i++)if((await this.settleVerified(f.input,f.snapshot)).status!=='review')throw Error('status');
+  }
+  async check(){
+    const a=createPremium90Authority(this.ctx.storage);
     const rows=this.ctx.storage.sql.exec('SELECT * FROM premium90_manual_review').toArray();
     if(rows.length!==1||rows[0].payment_hash!==f.paymentHash||rows[0].event_hash!==f.eventHash||
       rows[0].state!=='pending_review'||a.read(f.member).status!=='absent'||
@@ -135,12 +154,19 @@ export class Premium90Ledger extends Ledger {
   }
 }
 export default {async test(c,e){
-  if(await e.LEDGER.getByName(f.member).exercise()!==f.old.revision)throw Error('revision');
+  const ledger=e.PREMIUM90_LEDGER.getByName(f.member);
+  await ledger.prepare();
+  const call=()=>e.PREMIUM90_RENEWALS.settleRenewal(f.input);
+  const results=await Promise.all([call(),call()]);
+  if(results.some(r=>r.status!=='review'))throw Error('unexpected RPC result');
+  if(await ledger.check()!==f.old.revision)throw Error('revision');
 }}`;
-  run('connector',dates.payments,{'test.mjs':probe,...modules},bindings);
+  const candidateBindings=bindings.replace('name="LEDGER"','name="PREMIUM90_LEDGER"')
+    .replace('name="RPC"','name="PREMIUM90_RENEWALS"');
+  run('connector',dates.payments,{'test.mjs':probe(false),...modules},candidateBindings);
   run('rollback',dates.payments,{'test.mjs':`export {Premium90Ledger,Premium90Renewals} from './pay.mjs';
   export default {async test(c,e){
     if((await e.LEDGER.getByName(${JSON.stringify(fixture.member)}).settleVerified({})).status!=='review')throw Error('rollback');
   }}`,'pay.mjs':after},bindings);
-  run('reattach',dates.payments,{'test.mjs':probe,...modules},bindings);
+  run('reattach',dates.payments,{'test.mjs':probe(true),...modules},candidateBindings);
 }

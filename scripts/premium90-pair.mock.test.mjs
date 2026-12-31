@@ -1,4 +1,4 @@
-// Offline only. Supply ADMIN_V1869_PATH and PREMIUM90_V461_PATH from the verified exports.
+// Offline only. Supply ADMIN_V1872_PATH and PREMIUM90_V461_PATH from the verified exports.
 import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -9,10 +9,10 @@ import {pathToFileURL} from 'node:url';
 import {registerHooks} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 
-if(!process.env.PREMIUM90_V461_PATH && !process.env.ADMIN_V1869_PATH){
+if(!process.env.PREMIUM90_V461_PATH && !process.env.ADMIN_V1872_PATH){
   test.skip('local pair mock requires both private baseline exports',()=>{});
 }else{
-assert.ok(process.env.PREMIUM90_V461_PATH && process.env.ADMIN_V1869_PATH);
+assert.ok(process.env.PREMIUM90_V461_PATH && process.env.ADMIN_V1872_PATH);
 globalThis.fetch = async () => { throw Error('offline'); };
 const file = name => pathToFileURL(resolve(name)).href;
 const baseManifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
@@ -41,7 +41,7 @@ const plan=prepareBinding(dir);
 const rpc=plan.admin.services[0];
 // Reuse the isolated payment rig; expose test helpers in memory without editing either Worker.
 const suite=file('scripts/premium90-v459.test.mjs');
-const adminUrl=file(process.env.ADMIN_V1869_PATH);
+const adminUrl=file(process.env.ADMIN_V1872_PATH);
 const bundle=readFileSync(new URL(adminUrl));
 verifyAdminBinding(baseManifest,bundle);
 assert.deepEqual(plan.admin,baseManifest.proposed_delta.admin);
@@ -62,17 +62,19 @@ const liveAdmin=await import(adminUrl);
 const suiteExports=await import(suite);
 const {rig,memberId}=suiteExports;
 hook.deregister();
-test('Admin v1869 rejects wrong bytes, version and RPC; preserves commitReview',()=>{
+test('Admin v1872 rejects wrong bytes, version and RPC; preserves commitReview',()=>{
   const changed=Buffer.from(bundle);
   changed[0]^=1;
   assert.throws(()=>verifyAdminBinding(baseManifest,changed),/admin_baseline_mismatch/);
   const wrong=structuredClone(baseManifest);
-  wrong.baselines['admin-worker'].version=1868;
+  wrong.baselines['admin-worker'].version=1869;
   assert.throws(()=>verifyAdminBinding(wrong,bundle),/admin_baseline_mismatch/);
   const rpcDrift=structuredClone(baseManifest);
   rpcDrift.proposed_delta.admin.services[0].entrypoint='other';
   assert.throws(()=>verifyAdminBinding(rpcDrift,bundle),/admin_rpc_mismatch/);
   const review=bundle.toString().match(/^async function commitReview\([\s\S]*?^\}/m)[0];
+  assert.equal(sha(review),baseManifest.production_evidence.commit_review_sha256);
+  assert.equal(sha(bundle),baseManifest.candidate.admin_module_sha256);
   assert.equal(sha(review),'fda21a6063385f20d03e1bf3259457a0512b3081c9f624d483029e20fa0b7df6');
   assert.ok(review.includes('await web3969Close(') && review.includes('await web3969('));
   assert.equal(review.split('await dispatchCareBackRenewal(').length,2);
@@ -107,7 +109,7 @@ test('digest failure cannot create a review slot or grant',async t=>{
   assert.equal(pending(),0);
   assert.equal(count(),0);
 });
-test('Admin v1869 full module supplies the actual receipt and dispatch functions',()=>{
+test('Admin v1872 full module supplies the actual receipt and dispatch functions',()=>{
   assert.equal(typeof liveAdmin.default.fetch,'function');
   for(const key of ['dispatchCareBackRenewal','safeMembershipWriteThrough']){
     assert.equal(typeof liveAdmin[key],'function');
