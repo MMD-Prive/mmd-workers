@@ -1,0 +1,21 @@
+name: V Final premium lines checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/vfinal-premium-lines/**'
+      - '.github/workflows/vfinal-premium-lines.yml'
+permissions:
+  contents: read
+jobs:
+  skin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check scripts/vfinal-premium-lines/compose.mjs
+      - run: node --test scripts/vfinal-premium-lines/compose.test.mjs

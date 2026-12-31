@@ -1,0 +1,30 @@
+/* Visual-only detailing on the existing V Final skin. */
+body[data-world="curated"] #app.next-lv { --mmd-detail: rgba(177,165,150,.7); --mmd-detail-soft: rgba(177,165,150,.28); }
+body[data-world="sigil"] #app.next-lv { --mmd-detail: rgba(215,184,119,.78); --mmd-detail-soft: rgba(215,184,119,.28); }
+
+body:is([data-world="curated"],[data-world="sigil"]) #app.next-lv > .next-mast {
+  box-shadow: inset 0 -1px 0 var(--mmd-detail), inset 0 -4px 0 var(--mmd-detail-soft);
+}
+body:is([data-world="curated"],[data-world="sigil"]) #app.next-lv .next-member-strip {
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--mmd-detail-soft);
+  box-shadow: inset 0 -3px 0 var(--mmd-detail-soft);
+}
+body:is([data-world="curated"],[data-world="sigil"]) #app.next-lv .next-ticker {
+  border-block: 1px solid var(--mmd-detail-soft);
+}
+body:is([data-world="curated"],[data-world="sigil"]) #app.next-lv .next-heading::after {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 2px;
+  margin-top: 10px;
+  background: linear-gradient(90deg,var(--mmd-detail) 0 64%,var(--mmd-detail-soft) 64% 100%);
+}
+body:is([data-world="curated"],[data-world="sigil"]) #app.next-lv :is(.next-actions > button,.next-folds,.next-story,.next-world-door,.next-ending,.review-page-hero,.member-card-art) {
+  outline: 1px solid var(--mmd-detail-soft);
+  outline-offset: -1px;
+}
+body:is([data-world="curated"],[data-world="sigil"]) #app.next-lv .bottom-nav {
+  box-shadow: inset 0 1px 0 var(--mmd-detail), inset 0 4px 0 var(--mmd-detail-soft);
+}
