@@ -6,11 +6,14 @@
 <style>
 body{font:16px/1.6 system-ui;max-width:36rem;margin:1.5rem auto;padding:0 1rem;color:#261e1b;background:#f8f3ec}
 label,input,button{display:block;margin:.65rem 0}input,button{box-sizing:border-box;width:100%;min-height:44px;font:inherit}
-button{background:#731b2a;color:white;border:0;border-radius:.4rem}
+button[hidden]{display:none}button{background:#731b2a;color:white;border:0;border-radius:.4rem}
 </style>
 <h1>คิว Verify Fold · Developing</h1>
+<button type="button" id="refresh">ดูคำขอที่รออนุมัติ</button>
+<div id="pending"></div>
+<p id="queue-status" role="status"></p>
 <form id="lookup">
- <label>รหัสจาก Verify Fold<input name="reference" required maxlength="32" autocomplete="off"></label>
+ <label>เลขอ้างอิงภายใน<input name="reference" required maxlength="32" autocomplete="off"></label>
  <button>ค้นรายการ QA</button>
  <button type="button" id="approve" hidden>อนุมัติบัญชีทดสอบ</button>
 </form>
@@ -61,5 +64,38 @@ approve.onclick = async () => {
  status.textContent = result.ok ? 'อนุมัติแล้ว' : 'อนุมัติไม่ได้ กรุณาค้นใหม่';
  approve.hidden = true;
 };
+const refresh = document.querySelector('#refresh');
+const pending = document.querySelector('#pending');
+const queueStatus = document.querySelector('#queue-status');
+async function listPending(offset = 0) {
+ refresh.disabled = true;
+ pending.replaceChildren();
+ queueStatus.textContent = 'กำลังตรวจคิว…';
+ try {
+  const response = await post('pending',{offset});
+  if (!response.ok) throw Error();
+  const {items,next} = await response.json();
+  for (const reference of items) {
+   const button = document.createElement('button');
+   button.textContent = 'ตรวจคำขอ · ' + reference.slice(-8);
+   button.onclick = () => {
+    lookup.elements.reference.value = reference;
+    lookup.requestSubmit();
+   };
+   pending.append(button);
+  }
+  if (next !== null) {
+   const more = document.createElement('button');
+   more.textContent = 'ดูหน้าถัดไป';
+   more.onclick = () => listPending(next);
+   pending.append(more);
+  }
+  queueStatus.textContent = items.length ? 'เลือกคำขอเพื่อตรวจชื่อก่อนอนุมัติ' : 'ไม่มีคำขอในหน้านี้';
+ } catch {
+  queueStatus.textContent = 'ตรวจคิวไม่ได้ กรุณาลองใหม่';
+ } finally { refresh.disabled = false; }
+}
+refresh.onclick = () => listPending();
+listPending();
 </script>
 </html>
