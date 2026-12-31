@@ -23,6 +23,8 @@ MODEL_RECONFIRM_ENABLED = "true"
 # Guard v2: next-ICT-day only, no model guessing, owner-only fallback, bounded retries. Off = legacy behavior unchanged.
 # MODEL_RECONFIRM_OWNER_CHAT_ID is a Cloudflare secret/var (fallback HYPE_JOB_DAILY_CHAT_ID); never hardcoded here.
 MODEL_RECONFIRM_GUARD_V2 = "true"
+# Owner alert when a working model has not pressed "arrived" or "separated" in time. Off until the owner approves.
+MODEL_SAFETY_WATCH_ENABLED = "false"
 MODEL_LIFF_PUBLISHED_ID = "2010864854-N34SgCqq"
 
 # Owner-approved New Card 2026 source. One model rotates daily; campaign copy

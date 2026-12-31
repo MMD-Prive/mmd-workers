@@ -23,6 +23,11 @@ test("shared cron never runs the retired compcard publisher, even with old flags
       calls.push(["short"]);
       return { ok: true };
     },
+    runModelSafetyWatch: async (actual, { now }) => {
+      assert.equal(actual, env);
+      calls.push(["safety", now]);
+      return { ok: true, reviews: [] };
+    },
     runModelReconfirmSweep: async (actual, { now }) => {
       assert.equal(actual, env);
       calls.push(["reconfirm", now]);
@@ -40,11 +45,16 @@ test("shared cron never runs the retired compcard publisher, even with old flags
   let queued;
   await scheduled(controller, env, { waitUntil(value) { queued = value; } });
   assert.ok(queued);
-  assert.deepEqual(Array.from(await queued, (result) => result.status), ["fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
-  assert.deepEqual(calls, [["short"], ...["reconfirm", "legacy", "aftercare"].map(name => [name, controller.scheduledTime])]);
+  assert.deepEqual(Array.from(await queued, (result) => result.status), ["fulfilled", "fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
+  assert.deepEqual(calls, [["short"], ...["safety", "reconfirm", "legacy", "aftercare"].map(name => [name, controller.scheduledTime])]);
 
   calls.length = 0;
   await scheduled({ scheduledTime: controller.scheduledTime + 60_000 }, env, { waitUntil(value) { queued = value; } });
   await queued;
   assert.deepEqual(calls, [["short"]]);
+
+  calls.length = 0;
+  await scheduled({ scheduledTime: controller.scheduledTime + 5 * 60_000 }, env, { waitUntil(value) { queued = value; } });
+  await queued;
+  assert.deepEqual(calls, [["short"], ["safety", controller.scheduledTime + 5 * 60_000]]);
 });

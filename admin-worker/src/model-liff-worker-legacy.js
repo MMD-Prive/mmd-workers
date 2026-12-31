@@ -11,6 +11,7 @@ import { maybeSendModelTelegramBindLink } from "./model-telegram-bind-link-push.
 import { writeSigilAvailabilitySnapshot } from "./sigil-availability-snapshot.js";
 import { enqueuePrimaryCard, readModelCardStatus } from "./model-card-automation.js";
 import { handleModelTravelApi, isModelTravelPath } from "./model-travel-api.js";
+import { handleModelHelpApi, isModelHelpPath } from "./model-help-api.js";
 import { readTravelSession, ETA_AUTHORITY_HEADER, declaredEtaAuthority } from "../../shared/model-travel-store.mjs";
 import { notifyTravelEvent } from "./model-travel-notification.js";
 
@@ -65,6 +66,7 @@ export default {
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
 
+    if (isModelHelpPath(path)) return handleModelHelpApi(request, env, ctx, requireModelSession, isAllowedOrigin);
     if (isModelTravelPath(path)) return handleModelTravelApi(request, env, requireModelSession, isAllowedOrigin);
 
     if (["/v1/model/media/private-upload-plan", "/v1/model/media/private-upload"].includes(path)) {

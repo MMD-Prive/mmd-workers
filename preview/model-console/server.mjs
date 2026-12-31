@@ -23,6 +23,7 @@ import coreWorker from '../../admin-worker/src/index.js';
 import eventsWorker from '../../events-worker/src/model-eta-wrapper.js';
 import {createHmac} from 'node:crypto';
 import {meetingBinding} from '../../shared/model-travel-store.mjs';
+import {buildModelHelpEmbed} from '../../scripts/build-model-console-help.mjs';
 import {drainOwnerTravelAlerts} from '../../admin-worker/src/model-travel-owner.js';
 import {drainOwnerPayoutInstructions} from '../../admin-worker/src/model-payout-destination.js';
 import {listNotificationReviews,resolveNotificationReview} from '../../admin-worker/src/notification-manual-review.js';
@@ -185,7 +186,7 @@ globalThis.fetch=async(input,init={})=>{
 };
 setStep(0);
 const adapter=fs.readFileSync(path.join(here,'adapter.js'),'utf8');
-const consoleEmbed=buildConsoleDeclineEmbed()+buildConsoleEmbed();
+const consoleEmbed=buildConsoleDeclineEmbed()+buildConsoleEmbed()+buildModelHelpEmbed();
 const nightlineSkin=process.env.MMD_NIGHTLINE_SKIN==='1'?buildModelNightlineSkin():'';
 const heroConcept=process.env.MMD_CONSOLE_HERO_DESIGN==='1'?'<style>'+source('webflow/sigil/model/model-console-hero-nightline.css')+'</style>':'';
 function page(body,title='MMD Preview'){return '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>body{margin:0;font-family:system-ui}*,*:before,*:after{box-sizing:border-box}[hidden]{display:none!important}</style><script>'+adapter+'</script></head><body>'+body+'</body></html>';}
@@ -223,6 +224,10 @@ async function api(req,body,pathWithQuery,bytes){
       return result;
     }
     return Response.json({ok:false,error:'preview_action_not_supported'},{status:400});
+  }
+  if(pathname==='/v1/model/session/help'){
+    const signed=new URL(modelRequest(pathname).url).searchParams.get('t');
+    return modelTravelWorker.fetch(new Request('https://mmdbkk.com'+pathname,{method:req.method,headers:{origin:'https://mmdbkk.com','content-type':'application/json',cookie:'mmd_model_session_v1='+signed},body:JSON.stringify(body)}),env,{});
   }
   if(['/v1/model/session/travel','/api/member/app/session/travel'].includes(pathname)||pathname.endsWith('/session/travel/photo')){
     const travelEnv={...env,PRIVATE_MODEL_MEDIA:fixture.travelBucket},record=fixture.session,modelId=record.fields['Canonical Model'][0];
