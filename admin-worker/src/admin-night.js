@@ -1,3 +1,4 @@
+import { adminSurfaceCss } from "../../webflow/global/admin-night-surfaces.mjs";
 import { usesMmsWorkspace } from "../../webflow/global/mms-workspace-theme-v1.mjs";
 
 const night = `
@@ -62,6 +63,13 @@ const night = `
   #admin-console .ac-icon {color:inherit!important}
   #admin-console .ac-choice[aria-pressed=true] {border-color:#ebcc91!important;box-shadow:inset 0 0 0 1px #ebcc91!important}
   #admin-console .ac-breadcrumb [aria-current] {background:transparent!important;color:#f6f1e8!important}
+  /* Keep standalone admin views on the same palette as the Console. */
+  body .internal-admin-theme :is(div,li,dl,form,fieldset):is(.bg-white,.bg-card,.bg-surface,.bg-background):not([role=alert],.error,.is-error) {
+    background-color:#1c1c1f!important;color:#f6f1e8!important;border-color:#514b40!important;
+  }
+  body .internal-admin-theme :is(div,li,dl,form,fieldset):is(.bg-surface-2,.bg-muted):not([role=alert],.error,.is-error) {background-color:#242426!important;color:#f6f1e8!important}
+  body .internal-admin-theme :is(dt,.text-muted-foreground) {color:#d8d3c9!important}
+  body .internal-admin-theme :is(button,[aria-current=page]) .text-muted-foreground {color:inherit!important}
   /* Standalone job boards use their own component tokens. */
   body .internal-admin-theme.control-room-theme {
     --background:#0e0e0f!important;--foreground:#f6f1e8!important;
@@ -100,13 +108,24 @@ const night = `
   #mmd-payment-review :is(.pf-step.is-current b,.pf-primary,.pf-filter[aria-pressed=true],.pf-btn[aria-pressed=true]) {
     background:var(--gold)!important;color:#17130d!important;border-color:var(--gold)!important;
   }
-  #mmd-payment-review button:disabled {background:#242426!important;color:#bbb7af!important;border-color:#65615b!important}
+  #mmd-payment-review button:disabled {opacity:1!important;background:#242426!important;color:#bbb7af!important;border-color:#65615b!important}
   #mmd-payment-review :is(.pf-pickerhead,.pf-footer,.pf-guide>div,.pf-jobhead,.pf-step b,.pf-fact,.pf-check) {border-color:var(--line)!important}
   #mmd-payment-review :is(.pf-tag,.pf-notice) {background:#352d22!important;color:var(--amber)!important}
   #mmd-payment-review .pf-tag.waiting_proof {background:#242426!important;color:var(--muted)!important}
   #mmd-payment-review :is(.pf-tag.paid,.pf-receipt,.pf-step.is-done b) {background:#193328!important;color:var(--green)!important}
   #mmd-payment-review .pf-prechecks strong {color:var(--green)!important}
   #mmd-payment-review :is(.pf-tag.needs_review,.pf-tag.cancelled,[role=alert],.is-error) {background:#382226!important;color:var(--red)!important}
+  /* Webflow uses anchors as well as buttons. Keep dark ink on selected gold controls. */
+  #mmd-payment-review :is(.pf-btn:not(.pf-primary):not([aria-pressed=true]):not(:disabled),.pf-filter:not([aria-pressed=true]):not(:disabled)) {
+    background:#292620!important;color:var(--amber)!important;border-color:#8a7754!important;
+  }
+  #mmd-payment-review .pf-nav {background:var(--paper)!important;border-color:var(--line)!important}
+  #mmd-payment-review :is(.pf-step,.pf-current,.pf-delivery>div,.pf-amount.pf-due,.pf-prejob,.pf-change-review) {border-color:var(--line)!important}
+  #mmd-payment-review :is(.pf-current>small,.pf-changevalues small,.pf-step small) {color:var(--muted)!important}
+  #mmd-payment-review .pf-delivery>div {color:var(--ink)!important}
+  #mmd-payment-review .pf-delivery .pf-pending {color:var(--amber)!important}
+  #mmd-payment-review :is(.pf-primary,.pf-filter[aria-pressed=true],.pf-btn[aria-pressed=true]) :is(span,strong,small,.pf-icon) {color:inherit!important}
+  #mmd-payment-review .pf-check input[type=checkbox] {accent-color:var(--gold)}
   #admin-console .ac-metric dd {color:#f3d6a2!important}
 }`;
 // The payment app renders its review sheet in a portal outside the workspace.
@@ -179,7 +198,7 @@ export async function applyAdminNight(request, response) {
   html = html.replace(/<html\b[^>]*>/i, tag => tag
     .replace(/ data-(?:sigil-internal|sigil-ceo)-theme="[^"]*"/gi, "")
     .replace(/>$/, ' data-sigil-internal-theme="night-2027">'))
-    .replace(/<\/head>/i, () => `<style id="night-2027"${nonce ? ` nonce="${nonce}"` : ""}>${login ? loginCss : night}${payments ? paymentNight : ""}</style></head>`);
+    .replace(/<\/head>/i, () => `<style id="night-2027"${nonce ? ` nonce="${nonce}"` : ""}>${login ? loginCss : night + adminSurfaceCss(path)}${payments ? paymentNight : ""}</style></head>`);
 
   const headers = new Headers(response.headers);
   for (const key of ["content-length", "content-encoding", "etag"]) headers.delete(key);
