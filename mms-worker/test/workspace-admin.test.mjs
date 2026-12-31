@@ -45,3 +45,35 @@ test('coordinator failure never claims offered success, and retry recovers the s
 test('expired test offers are not extended by retries',async()=>{
  const f=fixture();await withFixture(f,async()=>{const body={therapist_id:tid,request_key:'owner-test-expired'};assert.equal((await maybeHandleWorkspaceAdmin(request(body),f.env)).status,200);f.tables.tblrSS5OegYNnGiEU[0].fields['Expires At']='2020-01-01T00:00:00Z';const result=await maybeHandleWorkspaceAdmin(request(body),f.env);assert.equal(result.status,409);assert.equal((await result.json()).error.code,'TEST_OFFER_EXPIRED');assert.equal(f.tables.tblrSS5OegYNnGiEU[0].fields['Expires At'],'2020-01-01T00:00:00Z')});
 });
+
+const zones={'Base Service Zone':['recZ'],'Coverage Service Zones':['recZ'],'Verified Skills':['Thai Massage']};
+const approve=(body,id=tid,host='mms.internal')=>new Request('https://'+host+'/internal/mms/admin/therapists/'+id+'/work-approval',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+test('one approval turns every owner switch on together and leaves online to the Therapist',async()=>{
+ const f=fixture({id:active.id,fields:{...active.fields,...zones,Status:'Review','MY MMS Access':'Locked','Manual Review Only':true,'Availability Status':'Paused'}});
+ await withFixture(f,async()=>{
+  const r=await maybeHandleWorkspaceAdmin(approve({approved:true}),f.env),d=await r.json();assert.equal(r.status,200);
+  assert.equal(d.therapist.steps[0].done,true);assert.equal(d.therapist.ready,false);assert.equal(d.therapist.next_step,'online');
+  const now=f.tables.tblTC9ZHQa4hAUwLu[0].fields;assert.deepEqual([now.Status,now['Matching Enabled'],now['Manual Review Only'],now['MY MMS Access'],now['Availability Status']],['Active',true,false,'Approved','Paused']);
+  assert.equal(f.calls.filter(c=>c==='PATCH').length,1);
+  await maybeHandleWorkspaceAdmin(approve({approved:false}),f.env);assert.equal(now['Matching Enabled'],false);assert.equal(now['MY MMS Access'],'Approved');assert.equal(now.Status,'Active');
+ });
+});
+test('approval refuses suspended people, missing services, bad input and outside hosts without writing',async()=>{
+ for(const [extra,code] of [[{'MY MMS Access':'Revoked'},'THERAPIST_SUSPENDED'],[{Status:'Rejected'},'THERAPIST_SUSPENDED'],[{Status:'Inactive'},'THERAPIST_SUSPENDED'],[{'Verified Skills':[]},'THERAPIST_SERVICES_REQUIRED']]){
+  const f=fixture({id:active.id,fields:{...active.fields,...zones,...extra}});
+  await withFixture(f,async()=>{const r=await maybeHandleWorkspaceAdmin(approve({approved:true}),f.env);assert.equal(r.status,409);assert.equal((await r.json()).error.code,code);});assert.ok(!f.calls.includes('PATCH'));
+ }
+ const f=fixture();await withFixture(f,async()=>{
+  for(const bad of [{},{approved:'yes'},{approved:true,Status:'Active'}])assert.equal((await maybeHandleWorkspaceAdmin(approve(bad),f.env)).status,400);
+  assert.equal((await maybeHandleWorkspaceAdmin(approve({approved:true},tid,'www.mmdbkk.com'),f.env)).status,404);
+  assert.equal((await maybeHandleWorkspaceAdmin(approve({approved:true},'mmst_'+'f'.repeat(24)),f.env)).status,404);
+ });assert.ok(!f.calls.includes('PATCH'));
+});
+test('the checklist agrees with the booking rule: ready means bookable',async()=>{
+ const {isBookingTherapistEligible}=await import('../src/booking-therapist-eligibility.mjs');
+ const full={...active.fields,...zones,'Matching Enabled':true};
+ assert.equal(therapistWorkspaceReadiness({fields:full}).ready,true);assert.equal(isBookingTherapistEligible({fields:full}),true);
+ for(const extra of [{Status:'Review'},{'Matching Enabled':false},{'Manual Review Only':true},{'MY MMS Access':'Locked'},{'LINE Subject Hash':''},{'Availability Status':'Paused'}]){
+  const record={fields:{...full,...extra}};assert.equal(therapistWorkspaceReadiness(record).ready,false);assert.equal(isBookingTherapistEligible(record),false);
+ }
+});
