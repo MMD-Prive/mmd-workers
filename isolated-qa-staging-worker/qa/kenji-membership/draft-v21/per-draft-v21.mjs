@@ -38,7 +38,8 @@ export function answer(c, state, raw, mode) {
   const termsQuestion = /ไม่(?:ต้อง)?สมัคร.*(?:ใช่ไหม|ได้ไหม|ได้มั้ย|ได้มั๊ย|ได้ปะ|ได้รึเปล่า|ได้หรือเปล่า)/.test(compact);
   const decline = /ขอคิด|คิดดูก่อน|ไว้ก่อน|ไว้วันหลัง|ขอผ่าน|ขอเวลาตัดสินใจ|ขอตัดสินใจ|ดูเฉย|แค่ดู|หยุดขาย|หยุดส่ง|อย่าขาย|อย่าส่ง|ไม่ต้องเสนอ|ยังไม่พร้อม|ไม่พร้อม|ไม่ต้องส่ง|ห้ามส่ง|ไม่ขอรับ|ไม่ต้องการ|ไม่(?:อยาก|ขอ|สะดวก|คิดจะ|สนใจ|พร้อมจะ|ต้อง|ได้)?(?:สมัคร|จ่าย|ซื้อ|ต่ออายุ|เป็นสมาชิก|รับลิงก์)|ยังไม่สมัคร|สมัครทีหลัง/.test(compact)
     || (!dropPerson && /ไม่สนใจ|ไม่เอา|ไม่สะดวก|ไม่ตอนนี้/.test(compact));
-  const samples = /ตัวอย่าง|มีรูป|ขอดูรูป|ขอดูก่อน|อยากดูก่อน|ดูโปรไฟล์|ดูหนุ่ม|ดูน้อง|^ขอดู(ครับ)?$/.test(m);
+  const resend = /ส่ง.*(?:อีกที|อีกครั้ง|ใหม่|ซ้ำ)|ขอ.*(?:อีกที|อีกครั้ง|ใหม่)|หา.*ไม่เจอ/.test(compact);
+  const samples = /ลิงก์ตัวอย่าง|ตัวอย่าง|มีรูป|ขอดูรูป|ขอดูก่อน|อยากดูก่อน|ดูโปรไฟล์|ดูหนุ่ม|ดูน้อง|^ขอดู(ครับ)?$/.test(m);
   const browsing = /(?:แค่|แวะ|ขอ)(?:สอบ)?ถาม(?:เฉย|ก่อน|ไว้|ดู|ราคา)|(?:สอบ)?ถามเฉย|ขอแค่ข้อมูล|ขอดูก่อน|อยากดูก่อน|ดูก่อนนะ|ไม่(?:ได้จะ|อยาก|พร้อม|สะดวก|ขอ|ต้อง|ต้องการ)?(?:นัด|จอง|เช็กคิว|เช็คคิว)|ยังไม่เอาคิว/.test(compact);
   const closing = /(?:เดี๋ยว|ไว้|แล้ว|ขอ)(?:ผม|เรา|จะ|ผมจะ|ค่อย|ผมค่อย)?(?:ทัก|ติดต่อ|คุยกัน|คุยใหม่)(?:ไป|มา|กลับ|เอง|ใหม่|อีกที|ทีหลัง|นะ|ครับ|ค่ะ|คับ|$)/.test(compact)
     && !/ทัก.*(?:ได้ไหม|ได้มั้ย|ยังไง|ที่ไหน|เมื่อไหร่)/.test(compact);
@@ -47,7 +48,8 @@ export function answer(c, state, raw, mode) {
   const included = /690.*รวม|รวม.*(?:ค่าตัว|ค่าบริการ)|ค่าตัว.*รวม/.test(m);
   const dues = included || /ค่าสมาชิก|ค่าสมัคร|สมัคร(?:สมาชิก)?.{0,5}(?:เท่าไหร่|เท่าไร|กี่บาท)/.test(compact);
   const availability = /ว่าง(?:ไหม|มั้ย|มั๊ย|หรือเปล่า|รึเปล่า|หรือยัง)|มีคิวว่าง|คิวว่าง/.test(compact);
-  const paused = decline || browsing || closing || noLink;
+  const thinking = /ยังลังเล|ยังไม่แน่ใจ|ขอเทียบก่อน|ขอปรึกษา|ขอตัดสินใจก่อน/.test(compact);
+  const paused = thinking || decline || browsing || closing || noLink;
   const person = state.name ? ' คุณ' + state.name : '';
   const ok = svip ? 'ได้คร้าบบบ' + person + ' 😊 ' : 'ได้เลยครับ ' + (person ? person.trim() + ' ' : '');
   const feeQuestion = /ค่าตัว|ค่าบริการ|เรท|เรต|ราคาน้อง|กี่บาท|คนนี้เท่าไหร่|น้อง.*เท่าไหร่|ราคาเท่าไหร่|ถามราคา/.test(m) && !/สมาชิก/.test(m);
@@ -58,12 +60,26 @@ export function answer(c, state, raw, mode) {
   if (/สลิป|โอนแล้ว|จ่ายแล้ว|ชำระแล้ว|คืนเงิน/.test(m))
     return mode === 'pending' ? c.pending : 'เปอร์ขอเช็กยอดก่อนนะครับ ยังไม่ต้องจ่ายซ้ำครับ';
   if (/รูปน้อง|รูปของ|รูปส่วนตัว|เบอร์|ไลน์ส่วนตัว|ขอ.*ไอจี/.test(m)) return 'ขอเช็กสิทธิ์ก่อนเปิดรายละเอียดรายคนนะครับ';
-  const sampleReply = samples && !noLink ? (state.stop ? 'ดูตัวอย่างได้เลยครับ 😊' : c.sample) + '\n' + c.profiles : '';
+  // Only the current simulated customer's history is retained.
+  const doneLooking = /^(?:โอเค|ได้|ขอบคุณ|งั้น|ครับ|ค่ะ|คับ|ผม|เดี๋ยว|ขอ|ลอง|นะ|ๆ|😊)*(?:ดูก่อน|ดูเองก่อน|ดูไปก่อน|ดูก่อนนะ)(?:ครับ|ค่ะ|คับ|นะ|ผม|😊|🙏)*$/.test(compact);
+  if (doneLooking && (state.samplesSent || /เดี๋ยว|โอเค|ขอบคุณ/.test(compact))) {
+    state.stop=true;
+    state.bookingRequested=false;
+    if (state.closed) return '';
+    state.closed=true;
+    return svip ? 'ได้คร้าบบบ'+person+' 😊' : 'ได้เลยคร้าบบ 😊';
+  }
+  const repeat = samples && state.samplesSent && !resend;
+  const sampleReply = samples && !repeat && !noLink ? (state.stop ? 'ดูตัวอย่างได้เลยครับ 😊' : c.sample) + '\n' + c.profiles : '';
   const sampleOnly = sampleReply && !dues && !availability && !services && !feeQuestion && !/งบ|ไม่เกิน/.test(m);
-  if (sampleOnly && !closing && !/เพิ่มเป็น|ลดเหลือ|ขอเป็น|เปลี่ยนเป็น|ปรับเป็น/.test(m)) { state.closed=false; return sampleReply; }
+  if (sampleOnly && !closing && !/เพิ่มเป็น|ลดเหลือ|ขอเป็น|เปลี่ยนเป็น|ปรับเป็น/.test(m)) { state.samplesSent=true; state.closed=false; return sampleReply; }
   if (mode === 'pending') return c.pending;
   if (mode === 'unknown') return 'ตอนนี้ยังยืนยันบัญชีไม่ได้ครับ เปอร์ขอให้ข้อมูลทั่วไปก่อนนะครับ';
 
+  if (repeat && !dues && !availability && !services && !feeQuestion && !/งบ|ไม่เกิน/.test(m))
+    return paused ? ok.trim() : 'ดูจากลิงก์ด้านบนได้เลยครับ 😊';
+  if (thinking && !dues && !availability && !services && !feeQuestion && !sampleReply && !/งบ/.test(m))
+    return svip ? 'ค่อย ๆ ดูได้เลยคร้าบบบ'+person+' 😊' : 'ค่อย ๆ ดูก่อนได้เลยครับ 😊';
   const farewell = compact.replace(/[😊🙏👍!.,]+/gu,'').replace(/ครับ+|คร้าบ+|ค่ะ|คับ|ค้าบ+|มาก|นะ|ๆ|ผม/g,'');
   if (/^(?:โอเค|เค|รับทราบ|พอแล้ว|พอแค่นี้ก่อน|แค่นี้ก่อน|ขอบคุณ){1,4}$/.test(farewell)) {
     if (state.closed) return '';
@@ -120,6 +136,20 @@ export function answer(c, state, raw, mode) {
       if (suffix && suffix !== ({หมื่น:'พัน',พัน:'ร้อย'})[unit]) return word;
       return String(digits[n]*scale + (half ? 5 : digits[rest] || 0)*scale/10);
     });
+  // Only a complete, affirmative adjustment can change a remembered budget.
+  const delta = spoken.trim().replace(/(พัน|ร้อย)(?:นึง|หนึ่ง)/g, (_,unit) => unit === 'พัน' ? '1000' : '100')
+    .match(/^(?:งั้น|ขอ|เอาเป็น|ช่วย|ผม|\s)*(?:งบ)?\s*(เพิ่ม|บวก|ลด|หัก)(?:งบ)?\s*(?:อีก|ลง|ขึ้น|ออก)?\s*(\d{1,3}(?:,\d{3})+|\d{1,7})\s*(?:บาท)?(?:นะ|ครับ|ค่ะ|คับ|ผม|หน่อย|\s)*$/);
+  if (delta) {
+    if (!state.budget) return 'อยากตั้งงบไว้ทั้งหมดเท่าไหร่ครับ';
+    const step = Number(delta[2].replaceAll(',',''));
+    const total = Number(state.budget.replaceAll(',','')) + (/เพิ่ม|บวก/.test(delta[1]) ? step : -step);
+    if (!step || total <= 0 || total > 9999999) return 'ขอเช็กอีกทีครับ งบใหม่ทั้งหมดเท่าไหร่ครับ';
+    state.budget = total.toLocaleString('en-US');
+    return 'งั้น' + (state.cap ? 'ไม่เกิน ' : 'ประมาณ ') + state.budget +
+      (svip ? ' นะคร้าบบบ'+person+' 😊' : ' บาทนะครับ 😊');
+  }
+  if (/^(?:ขอ)?(?:เพิ่ม|ลด|บวก|หัก)(?:งบ)?(?:อีก|ลง|ขึ้น)/.test(compact) && !/เป็น|เหลือ/.test(compact))
+    return 'อยากปรับงบเป็นเท่าไหร่ดีครับ';
   const budgetClause = spoken.trim().replace(/ครับ|ค่ะ|คับ/g, word => word + '\n').split(/[;\n]|\s+แล้ว(?=มี|ขอ|ราคา|ค่า|ตัวอย่าง)|\s+(?=มีตัวอย่าง|ขอดู|ค่าสมาชิก|690.*รวม)/).filter(part =>
     /งบ|ไม่เกิน|เพิ่มเป็น|ขยับเป็น|ปรับเป็น|ขอเป็น|เปลี่ยนเป็น|ลดเหลือ|ลดเป็น|เอาเป็น/.test(part)).at(-1) || raw;
   const initial = [...budgetClause.matchAll(new RegExp(direct,'g'))].at(-1)?.[1];
@@ -140,6 +170,7 @@ export function answer(c, state, raw, mode) {
   if (day && day !== state.day) {state.day=day; delete state.time;}
   if (time) state.time=time;
   if (style) state.style=style;
+  const priorBudget = state.budget;
   if (budget) { state.budget=budget; state.cap=cap; }
   const activity = /ทานข้าว|กินข้าว|ดินเนอร์/.test(m) ? 'ทานข้าว' :
     m.match(/เดินเล่น|ดูหนัง|เดินควง|เที่ยว|ช้อปปิ้ง/)?.[0];
@@ -167,7 +198,10 @@ export function answer(c, state, raw, mode) {
     if (dues) facts.push(included ? '690 บาทเป็นค่าสมาชิก 1 ปีครับ ค่าตัวน้องคิดแยกตามงานนะครับ' : duesReply);
     if (availability) facts.push('คิวของ' + who + ' ยังต้องเช็กก่อนครับ');
     if (askRate) facts.push('ค่าบริการขึ้นอยู่กับงานครับ ตอนนี้เปอร์ยังบอกราคาแน่นอนไม่ได้ครับ');
-    if (sampleReply) facts.push('ดูน้อง ๆ ก่อนได้เลยคร้าบบ 😊\n' + c.profiles);
+    if (sampleReply) {
+      state.samplesSent=true;
+      facts.push('ดูน้อง ๆ ก่อนได้เลยคร้าบบ 😊\n' + c.profiles);
+    }
     return facts.join('\n');
   }
   if (closing && !feeQuestion && !budget && !/จำงบ|งบ.*เท่า/.test(m)) return wasClosed ? '' : ok.trim();
@@ -179,7 +213,7 @@ export function answer(c, state, raw, mode) {
   if (!paused && /ขอนัด|ขอจอง|อยากนัด|อยากจอง|พร้อมนัด|พร้อมจอง/.test(compact))
     state.bookingRequested = true;
   if (/สมัครแล้ว.*ใช้/.test(m)) return c.start;
-  if (/สมัครแล้ว|เป็นสมาชิกแล้ว/.test(m)) {
+  if (/สมัครแล้ว|เป็นสมาชิกแล้ว/.test(m) && !/^(?:ผม)?(?:พร้อม|จะ)สมัครแล้ว(?:ครับ|ค่ะ|คับ)?$/.test(compact)) {
     if (!member) return 'เปอร์ขอเช็กสถานะก่อนครับ ยังไม่ต้องสมัครซ้ำนะครับ';
     return !state.stop && (state.model || state.day) ? booking() : 'ได้คร้าบบ 😊 วันนี้ให้เปอร์ช่วยดูอะไรดีครับ';
   }
@@ -196,7 +230,10 @@ export function answer(c, state, raw, mode) {
   if (budget) {
     if (closing) return ok.trim();
     if (sameBudget && !day && !time && !activity && !style && !model) return '';
-    return ok + (sameBudget ? 'รับทราบตามนี้ครับ' : (cap ? 'งบไม่เกิน ' : 'งบ ') + budget + ' บาทนะครับ');
+    if (sameBudget) return ok.trim();
+    if (svip) return 'ได้คร้าบบบ'+person+' 😊 '+(cap ? 'ไม่เกิน ' : 'ประมาณ ')+budget+' นะครับ';
+    if (priorBudget) return 'งั้น'+(cap ? 'ไม่เกิน ' : 'ปรับเป็น ')+budget+' บาทนะครับ 😊';
+    return (cap ? 'ไม่เกิน ' : 'งบ ')+budget+' บาท เดี๋ยวเปอร์ช่วยดูให้ในงบนี้ครับ';
   }
   if (/งบ.*(?:เท่าไหร่|เท่าไร|จำได้ไหม)|จำงบ/.test(m))
     return state.budget ? 'ที่บอกเปอร์ไว้' + (state.cap ? 'ไม่เกิน ' : ' ') + state.budget + ' บาทครับ' : 'ยังไม่ได้ระบุงบไว้ครับ';
@@ -209,6 +246,8 @@ export function answer(c, state, raw, mode) {
   const offer = text => {
     if (member) return state.stop ? ok.trim() : state.model || state.day ? booking() : c.who;
     if (state.stop && !resume) return 'ได้ครับ ถ้าอยากดูเพิ่มค่อยทักเปอร์ได้เลย 😊';
+    if (state.offered && explicit && !resend && !/กดตรงไหน|ขอลิงก์|ส่งลิงก์|สมัครยังไง/.test(m) && !state.stop)
+      return 'สมัครจากลิงก์ด้านบนได้เลยครับ 😊';
     if (state.offered && !explicit) return 'ถ้าติดขั้นตอนไหนบอกเปอร์ได้เลยครับ 😊';
     state.offered = true;
     if (resume) state.stop=false;
@@ -243,7 +282,7 @@ function chat(c, respond) {
   let state = {}, busy = false, generation = 0;
   async function verifyRoom() {
     const r = await fetch(location.pathname,{method:'HEAD',cache:'no-store',redirect:'error'});
-    if (r.status !== 200 || r.headers.get('X-Kenji-Draft') !== '2.6') throw Error();
+    if (r.status !== 200 || r.headers.get('X-Kenji-Draft') !== '2.7') throw Error();
   }
   function lock() {
     reset();
@@ -256,7 +295,7 @@ function chat(c, respond) {
     try {
       await verifyRoom();
       if (id !== generation) return;
-      $('status').textContent = 'ยืนยัน V2.6 แล้ว · จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE';
+      $('status').textContent = 'ยืนยัน V2.7 แล้ว · จำลองตามกฎ · ไม่ใช้โมเดล · ไม่ส่ง LINE';
       $('controls').disabled = false;
     } catch { if (id === generation) lock(); }
   });
@@ -320,8 +359,8 @@ function chat(c, respond) {
 
 const legacy = '/member/kenji/draft-v21';
 const previousRoom = '/member/kenji/draft-v25';
-const room = '/member/kenji/draft-v26';
-const isRoom = path => path === room || path === previousRoom || path === legacy;
+const room = '/member/kenji/draft-v27';
+const isRoom = path => path === room || path === '/member/kenji/draft-v26' || path === previousRoom || path === legacy;
 const loginPath = 'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=' + encodeURIComponent(room);
 
 export function draftLogin(request, env, render) {
@@ -372,18 +411,18 @@ export async function draft(request, env, verify, owner) {
   } catch { return deny(503); }
   if (url.pathname !== room) return new Response(null,{status:302,headers:{...headers,Location:room}});
   const nonce = crypto.randomUUID().replaceAll('-','');
-  headers['X-Kenji-Draft']='2.6';
+  headers['X-Kenji-Draft']='2.7';
   headers['Content-Type']='text/html;charset=utf-8';
   headers['Content-Security-Policy']="default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
   return new Response(request.method==='HEAD' ? null : `<!doctype html><html lang="th"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kenji QA · Draft V2.6</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kenji QA · Draft V2.7</title>
 <style nonce="${nonce}">
 *{box-sizing:border-box}body{background:#121211;color:#faf5e7;font:16px/1.55 system-ui;margin:auto;max-width:620px;padding:16px;height:100dvh;display:flex;flex-direction:column}
 b{color:#eed393;font-size:19px}small,.note{color:#c7bda9;font-size:13px}fieldset{padding:0;border:none;margin:0;min-width:0}
 #log{flex:1;overflow:auto;padding:8px 0}p{width:fit-content;max-width:95%;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:16px;background:#302f2b;margin:9px 0}
 .user,button[type=submit]{margin-left:auto;background:#f2d692;color:#211a0d}.note{background:none;margin:auto}
 form,nav{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}input,button,select{border:1px solid #554e40;border-radius:12px;background:#252421;color:inherit;padding:9px;font:inherit}input{flex:1;min-width:0}nav button,select{font-size:14px}
-</style><b>Kenji QA · Draft V2.6</b><small><span id="status" role="status">กำลังตรวจสิทธิ์และรุ่น…</span><br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
+</style><b>Kenji QA · Draft V2.7</b><small><span id="status" role="status">กำลังตรวจสิทธิ์และรุ่น…</span><br>เปลี่ยนสถานะแล้วคุยต่อได้ · เริ่มใหม่เมื่อลองคนอื่น</small>
 <div id="log" role="log"></div><fieldset id="controls" disabled><nav><select id="mode" aria-label="สถานการณ์">
 <option value="new">ลูกค้าใหม่</option><option value="member">สมาชิก</option><option value="svip">SVIP</option><option value="pending">รอตรวจ</option><option value="unknown">ยืนยันไม่ได้</option><option value="owner">เปอร์รับช่วง</option></select>
 <button id="reset">เริ่มใหม่</button></nav><nav><button id="days">วันถัดไป</button><button id="advance">ยืนยันสมาชิกจำลอง</button></nav>
