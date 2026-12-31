@@ -40,7 +40,26 @@ try {
       return "import { "+list+" } from './instrumented.mjs';";
     });
     tests.push(test);
-    out(test,body+(test.startsWith('post-')?'\nconst report=await runSignup22PostPaymentCheck(); if(!report.ok)throw Error(JSON.stringify(report.results)); console.log("Signup22",report.approved_packages,"of",report.total_packages);':''));
+    const pendingCases = !baseline && test==='model-link-replaced.test.mjs' ? `
+for (const [label,field,value] of [
+  ['cancelled','fldEJ1hmm7KwWuI6q','Cancelled'],['different session','fld2wdhBvc8xrV6y5','sess2'],
+  ['final','fldrr9g8ZZjqAbdKQ','final'],['rejected','fldJ7a0Ube9F0bmRy','rejected']
+]) test('no held replacement on '+label,async t=>{
+  const w=world({paid:false});
+  const http=async(input,init)=>{
+    const response=await w.http(input,init);
+    const url=input instanceof Request?input.url:String(input);
+    if(!url.includes('tblWGGJJOx5eBvBZJ'))return response;
+    const data=await response.json();
+    data.records[0].fields[field]=value;
+    return Response.json(data);
+  };
+  w.env.AIRTABLE_HTTP.fetch=http;
+  t.mock.method(globalThis,'fetch',http);
+  assert.equal((await w.reissue()).status,409);
+  assert.equal(w.writes.length,0);
+});` : '';
+    out(test,body+pendingCases+(test.startsWith('post-')?'\nconst report=await runSignup22PostPaymentCheck(); if(!report.ok)throw Error(JSON.stringify(report.results)); console.log("Signup22",report.approved_packages,"of",report.total_packages);':''));
   }
   for(const f of ['wrangler.merged.toml','index.session-paid-projection-wrapper.js','index.review-wrapper.js'])
     copyFileSync(at('payments-worker/'+f),join(tmp,f));
