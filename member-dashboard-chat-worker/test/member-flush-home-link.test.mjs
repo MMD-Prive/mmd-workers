@@ -268,11 +268,11 @@ test('leaving verified Curated Home removes public navigation on the same render
   } finally { f.close(); }
 });
 
-test('CURATED lists and pending gallery pages share navigation without opening restricted content', async () => {
+test('CURATED lists and errors share navigation without opening restricted content', async () => {
   const root = '/my-mmd/profiles';
   const options = { enabled: true, assetBase: '/my-mmd/_vfinal/' + release };
   for (const [scope, status, enabled] of [['public', 200, true], ['private', 200, false],
-    ['public', 403, false], ['public', 409, true], ['private', 409, false], ['public', 503, false]]) {
+    ['public', 403, true], ['public', 404, true], ['private', 403, false], ['private', 503, false], ['public', 409, true], ['private', 409, false], ['public', 503, true]]) {
     for (const lang of ['th','en','zh']) {
       const url = 'https://mmdbkk.com' + root + '?scope=' + scope + '&lang=' + lang;
       const env = { MEMBER_PAGES_WORKER: { fetch: () => Response.json({ ok: true, scope, items: [] }, { status }) } };
@@ -292,13 +292,23 @@ test('CURATED lists and pending gallery pages share navigation without opening r
             headers: { cookie: '__Host-mmd_liff_session=synthetic-member' },
           }), env, options);
           assert.equal(detail.status, 409);
-          assert.doesNotMatch(await detail.text(), /data-curated-gallery|profiles\/entry\.js/);
+          const detailBody = await detail.text();
+          assert.equal(detailBody.includes('data-curated-gallery'), enabled);
+          assert.equal(detailBody.includes('data-curated-recheck'), enabled);
+          assert.doesNotMatch(detailBody, /<dialog|data-curated-flush-photo=/);
         }
         const before = doc.querySelector('main').innerHTML;
         vm.runInContext(script + script, dom.getInternalVMContext());
         const bars = doc.querySelectorAll('[data-curated-site-header]');
         assert.equal(bars.length, enabled ? 1 : 0);
-        assert.equal(doc.querySelector('main').innerHTML, before);
+        if (enabled && status === 409) {
+          const retry = doc.querySelector('[data-curated-recheck]');
+          assert.equal(retry.hidden, false);
+          assert.ok(doc.querySelector('a[href*="view=status22"]'));
+          assert.equal(doc.querySelector('main').innerHTML, before.replace(' hidden="" data-curated-recheck', ' data-curated-recheck'));
+        } else {
+          assert.equal(doc.querySelector('main').innerHTML, before);
+        }
         assert.equal(doc.querySelectorAll('footer nav a').length, 3);
         if (!enabled) continue;
         assert.equal(bars[0].hidden, true);
@@ -317,4 +327,68 @@ test('CURATED lists and pending gallery pages share navigation without opening r
       } finally { dom.window.close(); }
     }
   }
+});
+
+test('only the public live detail mounts the header, with gallery back link and language preserved', async () => {
+  const id = 'recModelFlush000001';
+  for (const scope of ['public','private']) for (const lang of ['th','en','zh']) {
+    const base = '/my-mmd/profiles';
+    const profile_url = base + '/' + id + '?scope=' + scope;
+    const url = 'https://mmdbkk.com' + profile_url + '&lang=' + lang;
+    const item = { id, name: 'Fixture', profile_url, image_url: '/member/api/liff/flush-profiles/' + id + '/photo?scope=' + scope };
+    const env = { MEMBER_PAGES_WORKER: { fetch: () => Response.json({ ok: true, scope, item }) } };
+    const response = await routeMemberFlushProfiles(new Request(url, {
+      headers: { cookie: '__Host-mmd_liff_session=synthetic-member' },
+    }), env, { enabled: true, assetBase: '/my-mmd/_vfinal/' + release });
+    assert.equal(response.status, 200);
+    const dom = new JSDOM(await response.text(), { url, runScripts: 'outside-only' });
+    try {
+      const doc = dom.window.document;
+      const original = doc.querySelector('main').innerHTML;
+      vm.runInContext(script + script, dom.getInternalVMContext());
+      assert.equal(doc.querySelectorAll('script[src="/my-mmd/profiles/entry.js"]').length, Number(scope === 'public'));
+      assert.equal(doc.querySelectorAll('[data-curated-site-header]').length, Number(scope === 'public'));
+      assert.equal(doc.querySelector('main').innerHTML, original);
+      assert.equal(doc.querySelector('.back-link').getAttribute('href'), base + '?scope=' + scope + '&lang=' + lang);
+      assert.ok(doc.querySelector('dialog'));
+      assert.equal(doc.querySelector('.bar nav a[aria-current]').lang, lang);
+    } finally { dom.window.close(); }
+  }
+});
+
+test('recheck uses the existing profile read only after a click and never displays profile data', async () => {
+  const url = 'https://mmdbkk.com/my-mmd/profiles?scope=public&lang=th';
+  const env = { MEMBER_PAGES_WORKER: { fetch: () => Response.json({ ok:false }, { status:409 }) } };
+  const response = await routeMemberFlushProfiles(new Request(url, {
+    headers: { cookie: '__Host-mmd_liff_session=synthetic-member' },
+  }), env, { enabled:true, assetBase:'/my-mmd/_vfinal/' + release });
+  const dom = new JSDOM(await response.text(), { url, runScripts:'outside-only' });
+  try {
+    const doc = dom.window.document;
+    const calls = [];
+    let status = 404, reloads = 0;
+    dom.window.fetch = async (path, options) => {
+      calls.push({ path, options });
+      return Response.json({ ok:status === 200, profile:'must-not-render' }, { status });
+    };
+    const context = dom.getInternalVMContext();
+    context.testLocation = { protocol:'https:', hostname:'mmdbkk.com', pathname:'/my-mmd/profiles', reload:()=>reloads++ };
+    vm.runInContext('(function(location){' + script + '})(testLocation)', context);
+    assert.equal(calls.length, 0);
+    const button = doc.querySelector('[data-curated-recheck]');
+    for (status of [404, 503, 200]) {
+      await Promise.all([button.onclick(),button.onclick()]);
+      assert.equal(button.disabled, false);
+      assert.equal(reloads, Number(status === 200));
+      assert.equal(doc.querySelector('dialog, .thumbnail'), null);
+      assert.doesNotMatch(doc.body.textContent, /must-not-render/);
+    }
+    assert.equal(calls.length, 3);
+    for (const call of calls) {
+      assert.equal(call.path, '/member/api/liff/profile');
+      assert.equal(call.options.method, 'GET');
+      assert.equal(call.options.credentials, 'same-origin');
+      assert.equal(call.options.redirect, 'error');
+    }
+  } finally { dom.window.close(); }
 });
