@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {build, checkBindings, checkImports} from './scripts/build-artifact.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('./artifact.json', import.meta.url), 'utf8'));
 
-test('git builds the recorded 84-module staging Worker with entry3250.mjs as main', () => {
+test('git builds the recorded 167-module staging Worker with entry3250.mjs as main', () => {
   const {modules, main} = build();
-  assert.equal(modules, 84);
+  assert.equal(modules, 167);
   assert.equal(main, 'entry3250.mjs');
-  assert.equal(new Set(manifest.modules.map(module => module.name)).size, 84);
+  assert.equal(new Set(manifest.modules.map(module => module.name)).size, 167);
   const entry = readFileSync(new URL('./dist/entry3250.mjs', import.meta.url), 'utf8');
-  assert.match(entry, /export default \{async fetch\(/);
+  assert.equal((entry.match(/^export default /mg) || []).length, 1, 'one default export');
+  assert.match(entry, /export \{ VFinalCuratedQaAuthority \} from "\.\/vfinal-qa-authority\.mjs";/);
   assert.match(entry, /export \{BookingQa, CreateJobQa, ModelJobQa\} from '\.\/entrypoints\.mjs'/);
   assert.match(entry, /export \{PrivateBookingOwnerQa, PrivateBookingModelQa\} from '\.\/private-handoff\/private-binding\.mjs'/);
 });
@@ -36,4 +38,11 @@ test('deploy guard: wrangler.toml must declare every service, R2 and KV binding 
   assert.deepEqual(Object.keys(manifest.bindings.optional).filter(key => !key.startsWith('$')), [
     'MY_MMD_VFINAL_STAGING_ORIGIN', 'MY_MMD_VFINAL_STAGING_RELEASE', 'PRIVATE_BOOKING_QA', 'LIFF_IDENTITY_KV',
   ]);
+});
+
+test('the module set is the byte-exact 0636379f live export pinned in #4015', () => {
+  const digest = x => createHash('sha256').update(x).digest('hex');
+  const lines = manifest.modules.map(m => m.name + ' ' + digest(readFileSync(new URL('./' + m.source, import.meta.url)))).sort();
+  assert.equal(manifest.recordedFrom.version, '0636379f-a53d-487d-a310-8215b95762a1');
+  assert.equal(digest(lines.join('\n')), '7c47b94aaf266418ff44d42813bbad9f1cbb6b5e7fef4a3f26c9c908fcd94ada');
 });

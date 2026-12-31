@@ -1,567 +1,1064 @@
 {
- "$comment": "The exact module set the staging Worker serves. scripts/build-artifact.mjs copies each source to dist/<name> and refuses to build if any hash differs, so a change to a module must update its hash here in the same PR.",
- "worker": "mmd-isolated-qa-staging",
- "recordedFrom": {
-  "version": "0a85b522",
-  "recordedAt": "2026-12-08T09:30Z",
-  "how": "Cloudflare workers_get_worker_code, 65 modules, byte-compared. The live upload used gateway.mjs as its entry point; this record keeps entry3250.mjs as main."
- },
- "main": "entry3250.mjs",
- "modules": [
-  {
-   "name": "account.mjs",
-   "source": "account.mjs",
-   "sha256": "93ef2e0ac8362a26271aea9d039ed9393445e5832f397635992b8bd1b0378bd9",
-   "bytes": 3820
-  },
-  {
-   "name": "agent-race-harness.mjs",
-   "source": "agent-race-harness.mjs",
-   "sha256": "0b53fc379020dfa616cce9ffce0eda8197f50f679e2644a2f814ad60f122cfc6",
-   "bytes": 2087
-  },
-  {
-   "name": "blackcard-page.mjs",
-   "source": "blackcard-page.mjs",
-   "sha256": "890c06af2a55f2ee1a8631d61f578885d1ae64c26d9087217a23b786c4124c3e",
-   "bytes": 4193
-  },
-  {
-   "name": "booking-flow.mjs",
-   "source": "booking-flow.mjs",
-   "sha256": "3d4dee1170b9d28b82a54b38aef0484f3f2bcba9b5d353d0f3de34f4908062f0",
-   "bytes": 7912
-  },
-  {
-   "name": "booking-keys.mjs",
-   "source": "booking-keys.mjs",
-   "sha256": "ebcc4d9a9eb2c4cc43054fb84ebb72b0bd68bc66495862c1e4b4c1aeb1a0b64a",
-   "bytes": 2066
-  },
-  {
-   "name": "booking-qa-gateway.mjs",
-   "source": "booking-qa-gateway.mjs",
-   "sha256": "d13d33fed5bf14244674bc7ed16b5e657a017440722acc317f8477866ff25f46",
-   "bytes": 18420
-  },
-  {
-   "name": "booking-test-api.mjs",
-   "source": "booking-test-api.mjs",
-   "sha256": "1af724f1183aa83c0c63e7d2098242585605d23fded52163a974027672c4c3a9",
-   "bytes": 4349
-  },
-  {
-   "name": "callback-home.mjs",
-   "source": "callback-home.mjs",
-   "sha256": "b78e7b474a960d9621863ecf46b2ddb82785bf1296b171d23c692ba4396a9a0c",
-   "bytes": 8008
-  },
-  {
-   "name": "care-back-poster.mjs",
-   "source": "care-back-poster.mjs",
-   "sha256": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
-   "bytes": 381404
-  },
-  {
-   "name": "cases.mjs",
-   "source": "cases.mjs",
-   "sha256": "f7fe2aa9328b63c0b85138521a24894a95cf25284254fc09863df2418fabdfbc",
-   "bytes": 761
-  },
-  {
-   "name": "companion-preview.mjs",
-   "source": "companion-preview.mjs",
-   "sha256": "f4a86c4f32aa8fe89a4ac107d060b558b53bce03a715067cc455500e869867a5",
-   "bytes": 2389
-  },
-  {
-   "name": "curated-03e3931b.mjs",
-   "source": "curated-03e3931b.mjs",
-   "sha256": "72bb51366facb4b5a3d4f24f107e382265663313f4453b41916f62f189308a98",
-   "bytes": 25524
-  },
-  {
-   "name": "curated-publication.mjs",
-   "source": "curated-publication.mjs",
-   "sha256": "45067145f8387cf5f205f22925c4f2e8acb671f8bdc85fea9d22a5c05ab6e5b5",
-   "bytes": 5444
-  },
-  {
-   "name": "discovery-home.mjs",
-   "source": "discovery-home.mjs",
-   "sha256": "e7c8d924c397e0e896b630cae94ed2c8680313ea4991545b51d557538bb9a48e",
-   "bytes": 1794588
-  },
-  {
-   "name": "discovery-next-ver.mjs",
-   "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "e90628ded5e463e3c06e6edbac38cbd74a2f153d2059783ce7aae99e9a245b84",
-   "bytes": 24318
-  },
-  {
-   "name": "entry-brand.mjs",
-   "source": "entry-brand.mjs",
-   "sha256": "b1f3a4a4c9beb2f1f485005623dfa0689896a689e2feff3d0a15346a7ea84e47",
-   "bytes": 2729
-  },
-  {
-   "name": "curated-payment-history.mjs",
-   "source": "curated-payment-history.mjs",
-   "bytes": 2117,
-   "sha256": "89b3ba05316faf10f3c1e5dc3e2df4f8f51aa3a47eb0c11a483f506c30164a0e"
-  },
-  {
-   "name": "entry3250.mjs",
-   "source": "entry3250.mjs",
-   "sha256": "fc7f1f4c6d9a1d42ecd863d06e62e67cbba8dd3d883ce91e7ea3bb2fc0ff979a",
-   "bytes": 5535
-  },
-  {
-   "name": "renewal-tracking-qa.mjs",
-   "source": "renewal-tracking-qa.mjs",
-   "sha256": "5ca890fe5922abeb30917b662fa3ea140256ed0d952893ab6b0eb82de4a49c70",
-   "bytes": 4974
-  },
-  {
-   "name": "entrypoints.mjs",
-   "source": "entrypoints.mjs",
-   "sha256": "6fe80b31c1360f2aef23d5079ff2af837cdc741eb606e4c016858f30fb40694f",
-   "bytes": 786
-  },
-  {
-   "name": "fixture3250.mjs",
-   "source": "fixture3250.mjs",
-   "sha256": "99f7ad247c0bcc7e936469c409aa11f4a82d99e2969d054c6c742b99ce557092",
-   "bytes": 1916
-  },
-  {
-   "name": "gateway.mjs",
-   "source": "gateway.mjs",
-   "sha256": "c56a7b0d9cc10ee8d94e6a66b6035e5fa7a4b6c7c50a204ce838ac184e9b5078",
-   "bytes": 19795
-  },
-  {
-   "name": "hardlock-art.mjs",
-   "source": "hardlock-art.mjs",
-   "sha256": "bb9529e959483e11165d39bd1f776ec9edac4f310eb0fa414405b1847a80fc19",
-   "bytes": 3263746
-  },
-  {
-   "name": "hardlock-home.mjs",
-   "source": "next-lv/hardlock-home.mjs",
-   "sha256": "9d0c47dfabe1b808817fb40a1132c45f788d5407e56b1dc7bcc579a38bed7a97",
-   "bytes": 39017
-  },
-  {
-   "name": "home-grants.mjs",
-   "source": "qa/kenji-membership/home-grants.mjs",
-   "sha256": "f28c796f44594465bd2b3dbcd311e6398ce9848b64c1bff24e0f0e60f0c3b696",
-   "bytes": 9034
-  },
-  {
-   "name": "home-session-audit.mjs",
-   "source": "home-session-audit.mjs",
-   "sha256": "62cb93a7b0319f163ca1003e15b9d8b14fed0987afc1d94b319297c8e1aabbab",
-   "bytes": 2002
-  },
-  {
-   "name": "identity-verification.mjs",
-   "source": "identity-verification.mjs",
-   "sha256": "f986bc78913fa28d56b8f04ad21dc1e4f15bb532e3ddeecb9787dba525855635",
-   "bytes": 2700
-  },
-  {
-   "name": "kenji-cta-qa.mjs",
-   "source": "kenji-cta-qa.mjs",
-   "sha256": "42191464b6a95e761f1c8c1dda9b1699af15cc62382249f79a465a948ec0adf4",
-   "bytes": 1619563
-  },
-  {
-   "name": "kenji-concierge-art.mjs",
-   "source": "kenji-concierge-art.mjs",
-   "sha256": "d3f633b9dfeb720c1128413e861681661abb904255f39b904bda2031596ebaa4",
-   "bytes": 140302
-  },
-  {
-   "name": "kenji-booking-art.mjs",
-   "source": "kenji-booking-art.mjs",
-   "sha256": "804b8aa33b2cb5c84e2deb627d9220bb48fc47103808a90cc22c55f19b3a24d6",
-   "bytes": 184124
-  },
-  {
-   "name": "kenji-skin.mjs",
-   "source": "kenji-skin.mjs",
-   "sha256": "b696f519f667b6ab4f1c94f0c61c58515135dc52dc7fbfe1dec6951ad7d7d7a1",
-   "bytes": 3877
-  },
-  {
-   "name": "kenji41-entry.mjs",
-   "source": "kenji41-entry.mjs",
-   "sha256": "b834d55aba107238aa0f1d8cd6c677bac3e88b7af982620d473b0c0b80235772",
-   "bytes": 20522
-  },
-  {
-   "name": "latest-qa-links.mjs",
-   "source": "latest-qa-links.mjs",
-   "sha256": "4bf55df5e01423509b5f26afcb16eb82f29eb976866cbeab16855bfbf9e2581b",
-   "bytes": 1318
-  },
-  {
-   "name": "liff-home-return-shell.mjs",
-   "source": "liff-home-return-shell.mjs",
-   "sha256": "6071e0e6290db68226662cb820594e3ff04dc53547d0341942aa00ae81adb7b6",
-   "bytes": 15541
-  },
-  {
-   "name": "liff-public-config.mjs",
-   "source": "liff-public-config.mjs",
-   "sha256": "be16fe7ffb3b8edb808abb11b7f3058701bd256dead363c1f58efd2d8392ba8e",
-   "bytes": 185
-  },
-  {
-   "name": "liff-verify-art.mjs",
-   "source": "liff-verify-art.mjs",
-   "sha256": "9efe21c3195718ac6c72f3ab1197fc3938d1f8f6d43c40fae76820e174d9dcb2",
-   "bytes": 96884
-  },
-  {
-   "name": "locale-art.mjs",
-   "source": "locale-art.mjs",
-   "sha256": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
-   "bytes": 397832
-  },
-  {
-   "name": "locale-fonts.mjs",
-   "source": "locale-fonts.mjs",
-   "sha256": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
-   "bytes": 649466
-  },
-  {
-   "name": "locale-home-qa.mjs",
-   "source": "locale-home-qa.mjs",
-   "sha256": "8087981ede5481b9ba28651291fd26364b00a2671371da55236e3479b326b82b",
-   "bytes": 4626
-  },
-  {
-   "name": "marker.mjs",
-   "source": "marker.mjs",
-   "sha256": "f3d849f300028b496135a1a74aa630cea0145c42eb4298d7fcd2bccddddacabd",
-   "bytes": 923
-  },
-  {
-   "name": "marker3250.mjs",
-   "source": "marker3250.mjs",
-   "sha256": "4408df7edada39d35201fabaa9f329d7d826923aa799073cfa1611a4415cabb2",
-   "bytes": 877
-  },
-  {
-   "name": "member-entitlement-resolver.js",
-   "source": "member-entitlement-resolver.js",
-   "sha256": "2e06992fcd9b40d8b375d6bae5aaeddef6e6b001f59c6e29dac254e051d0628d",
-   "bytes": 11398
-  },
-  {
-   "name": "member-locale.mjs",
-   "source": "member-locale.mjs",
-   "sha256": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
-   "bytes": 39338
-  },
-  {
-   "name": "my-mmd-home-return.mjs",
-   "source": "my-mmd-home-return.mjs",
-   "sha256": "47ee3b875f6aab62acc09fec26988fa13eaf369f457c8b941d930e6566e1b4a7",
-   "bytes": 6567
-  },
-  {
-   "name": "next-lv-assets.mjs",
-   "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "617dd1f01a08c75eb029d0f5adcb6262bd1c54687fdad1f782c5899b0950d301",
-   "bytes": 5818017
-  },
-  {
-   "name": "next-lv-bootstrap.mjs",
-   "source": "next-lv/next-lv-bootstrap.mjs",
-   "sha256": "47f4ead1325ae9c3b6e3711b2d1dc54680792d41f7957bb2a72f671c4a4eabd1",
-   "bytes": 705680
-  },
-  {
-   "name": "owner-access.mjs",
-   "source": "owner-access.mjs",
-   "sha256": "3b6062ee56e3283361a63038a00cd0521c7b1b84300b759227da27379e2eb686",
-   "bytes": 2827
-  },
-  {
-   "name": "personal-main-access-qa.mjs",
-   "source": "personal-main-access-qa.mjs",
-   "sha256": "3b8a2e6bb622d3fea2691e140943094dfa77b27cf4c472e84e6266317a213943",
-   "bytes": 21034,
-   "generatedFrom": "next-lv/personal-main-access-qa.mjs (esbuild --bundle --format=esm, run from the repo root)"
-  },
-  {
-   "name": "points.mjs",
-   "source": "points.mjs",
-   "sha256": "0e0e947fa92f8b1952c21ced87911062fc5d4c2aac47cd9140cd88b29cda51ec",
-   "bytes": 416
-  },
-  {
-   "name": "pr23-art.mjs",
-   "source": "pr23-art.mjs",
-   "sha256": "0adc6a024b184015cee376b3226abd1f49135c81fac1fae5002c699296881dff",
-   "bytes": 1609837
-  },
-  {
-   "name": "pr23-pages.mjs",
-   "source": "pr23-pages.mjs",
-   "sha256": "608c854bf7a9b6eb751db83e90cb87ce67e5ed74a1b79fd21a6a8846871a538c",
-   "bytes": 128935
-  },
-  {
-   "name": "private-entry-qa.mjs",
-   "source": "private-entry-qa.mjs",
-   "sha256": "9ce285013025788a1c5c83bff4429e7899b90e5b7522aea68a1b2cb75f3653fa",
-   "bytes": 22374
-  },
-  {
-   "name": "private-handoff/customer-identity.mjs",
-   "source": "private-handoff/customer-identity.mjs",
-   "sha256": "bf450d5bf67855813ad1d44fd589d148a0782edb88df2ab93332b6dcd11e1365",
-   "bytes": 3102
-  },
-  {
-   "name": "private-handoff/private-binding.mjs",
-   "source": "private-handoff/private-binding.mjs",
-   "sha256": "06e89beb1b9692b5f58970221c370de8df27ee3575c5022b96ef9c616327c3f1",
-   "bytes": 682
-  },
-  {
-   "name": "private-handoff/served-adapter.mjs",
-   "source": "private-handoff/served-adapter.mjs",
-   "sha256": "9dcb7b84e7b65069f3b97055a7118bb37570e8ae3440a64a308c9c9396bc836b",
-   "bytes": 5446
-  },
-  {
-   "name": "private-handoff/surface.mjs",
-   "source": "private-handoff/surface.mjs",
-   "sha256": "7f44e2593cf5d6bf9d8b5feb88109f594aee3aadeb409c2da0ed47de7dc5c79e",
-   "bytes": 11153
-  },
-  {
-   "name": "private-handoff/worker.mjs",
-   "source": "private-handoff/worker.mjs",
-   "sha256": "fdec953da77ab62bfb07d0c7803ec00e6f90bc87531926c1a9b42fc8b366f5d6",
-   "bytes": 7686
-  },
-  {
-   "name": "private-home-qa.mjs",
-   "source": "private-home-qa.mjs",
-   "sha256": "77c984d84c316a1e1beaa5036823ca0fff5475363b4558e8fb1f21690ffae20a",
-   "bytes": 825
-  },
-  {
-   "name": "private-verified-home.mjs",
-   "source": "private-verified-home.mjs",
-   "sha256": "5436753bcf56dbfc30a0851724385ccba20f00a10e66999709f9b9ef737e7f76",
-   "bytes": 169391
-  },
-  {
-   "name": "qa-home-wallet-readers.mjs",
-   "source": "qa-home-wallet-readers.mjs",
-   "sha256": "1cb7cd40979573c54b079332c23cac4cdad4091f41328ded34e2a26ddddf09ab",
-   "bytes": 17701
-  },
-  {
-   "name": "recent-qa.mjs",
-   "source": "recent-qa.mjs",
-   "sha256": "d77bab2c9c3acf5f18798b37076a03f513d34fee25594f07ea82e46b4e9a1d4d",
-   "bytes": 2626
-  },
-  {
-   "name": "screens.mjs",
-   "source": "screens.mjs",
-   "sha256": "386fd5ac477bd57b39341392a8b87877bfad76dd309b381b753e73ebef8ee2a1",
-   "bytes": 2492
-  },
-  {
-   "name": "server-home-audit.mjs",
-   "source": "server-home-audit.mjs",
-   "sha256": "0cbe73b8dfa06f6f1fae7e3fce09365101349aa8566b713e9c16f0fdbfba2e02",
-   "bytes": 5511
-  },
-  {
-   "name": "staging-access.mjs",
-   "source": "staging-access.mjs",
-   "sha256": "5ebcf7c369cf42f6a02bb5043922599ebace5327e5449ca377a2497c45774b17",
-   "bytes": 3542
-  },
-  {
-   "name": "store.mjs",
-   "source": "store.mjs",
-   "sha256": "064a8ef2cd388e8b8b900a030ef116da08c6705f125013e87445691f2003905d",
-   "bytes": 7086
-  },
-  {
-   "name": "ui.mjs",
-   "source": "ui.mjs",
-   "sha256": "120938ea2d461ca70e065f7611073281db960f4a89fae9cae52992d30e739090",
-   "bytes": 7222
-  },
-  {
-   "name": "isolated-qa-staging-worker/real-member-link-capture.mjs",
-   "source": "real-member-link-capture.mjs",
-   "bytes": 1340,
-   "sha256": "8fec0111eb84e231a6fc98a88ffd549736f6ecdec71c09dbb05025cf3d24c466"
-  },
-  {
-   "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
-   "source": "sigil-member-entry.mjs",
-   "bytes": 19222,
-   "sha256": "f42fa2c08c8b62023a0cd10449dd2fa5b1b34255b2e38150c3625a99ebecb0e8"
-  },
-  {
-   "name": "shared/member-worlds.mjs",
-   "source": "../shared/member-worlds.mjs",
-   "bytes": 3408,
-   "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425"
-  },
-  {
-   "name": "member-pages-worker/src/direct-renewal-skin.js",
-   "source": "../member-pages-worker/src/direct-renewal-skin.js",
-   "bytes": 46146,
-   "sha256": "bb65e90729e4a2c97cffe43fdfb7ff8deba57160ab92112fc32fe73e4d57e955"
-  },
-  {
-   "name": "shared/sigil-2027.mjs",
-   "source": "../shared/sigil-2027.mjs",
-   "bytes": 127318,
-   "sha256": "2ad8cec9474a0189bb318b5495f78b3dfa71a5e3b29a765f2b7765554e8766c6"
-  },
-  {
-   "name": "isolated-qa-staging-worker/renewal-auto.mjs",
-   "source": "renewal-auto.mjs",
-   "bytes": 14572,
-   "sha256": "31645786336cc6b75d2a5d7de0a9b26780e1c65ca99da9d01e9f54981784a93c"
-  },
-  {
-   "name": "member-pages-worker/src/renewal-offer.js",
-   "source": "../member-pages-worker/src/renewal-offer.js",
-   "bytes": 7158,
-   "sha256": "399c6bfceb8a9b3e5cb3f91c00904333334ae51898a5bb75c11e492357553c96"
-  },
-  {
-   "name": "member-pages-worker/src/membership-promotions-client.js",
-   "source": "../member-pages-worker/src/membership-promotions-client.js",
-   "bytes": 4283,
-   "sha256": "64c719ce83517cc6eabfdaabcc94f93eae0fc3ac1d030864c8322fd2d661539a"
-  },
-  {
-   "name": "member-pages-worker/src/member-history-preload.js",
-   "source": "../member-pages-worker/src/member-history-preload.js",
-   "bytes": 12935,
-   "sha256": "59cb3c2a40360aa8dd3e9ce166ffd1825f952e524cf324d435f33851f290b368"
-  },
-  {
-   "name": "shared/membership-promotion-policy.mjs",
-   "source": "../shared/membership-promotion-policy.mjs",
-   "bytes": 10207,
-   "sha256": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25"
-  },
-  {
-   "name": "shared/membership-promotions.mjs",
-   "source": "../shared/membership-promotions.mjs",
-   "bytes": 13324,
-   "sha256": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649"
-  },
-  {
-   "name": "shared/renewal-final-call.mjs",
-   "source": "../shared/renewal-final-call.mjs",
-   "bytes": 3453,
-   "sha256": "5545c4748b1c345ab4b4fabc973e87ca3d29b3242d43149ab1a1bcd5923fab4b"
-  },
-  {
-   "name": "scripts/care-back-phase2-premium-preview.mjs",
-   "source": "../scripts/care-back-phase2-premium-preview.mjs",
-   "bytes": 5482,
-   "sha256": "e550296b0afb4e2e2cb5623775732fd1d00fa6606381559a45e88486c433b72e"
-  },
-  {
-   "name": "payments-worker/care-back-premium90-authority.mjs",
-   "source": "../payments-worker/care-back-premium90-authority.mjs",
-   "bytes": 8365,
-   "sha256": "b5c3c3f3fd8f7c235fe467660d2c627d6428e81f74656642de7ce0a054f96cea"
-  },
-  {
-   "name": "vfinal-coupons.mjs",
-   "source": "qa/care-back/vfinal-coupons.mjs",
-   "sha256": "1ee8c86657ba1b3319df4d997a63b0991a8a8fbb27117d5629f998960dbb86b5",
-   "bytes": 4677
-  },
-  {
-   "name": "account-coupons.mjs",
-   "source": "qa/care-back/account-coupons.mjs",
-   "sha256": "6cd9229504e9451277a0c1afa65354befe5c6726b89a410ef816b304d3f1af54",
-   "bytes": 7944
-  },
-  {
-   "name": "care-qa-scenarios.mjs",
-   "source": "qa/care-back/care-qa-scenarios.mjs",
-   "sha256": "7516f03f5e7b9d50023993725a9c0454fa3865f2592bc3daaa058243006c12a3",
-   "bytes": 6789
-  },
-  {
-   "name": "private-picker-qa.mjs",
-   "source": "private-picker-qa.mjs",
-   "sha256": "2630285db53c2d21c200c48adfa2fe31f218680a8fac16778bc820a19cfb4309",
-   "bytes": 55261
+  "$comment": "The exact module set the staging Worker serves. scripts/build-artifact.mjs copies each source to dist/<name> and refuses to build if any hash differs, so a change to a module must update its hash here in the same PR. Since 2026-12-31 every source is the byte-exact live export under live/0636379f/, laid out by module name; the older per-feature sources elsewhere in this folder are kept for their unit tests but are not what staging serves.",
+  "worker": "mmd-isolated-qa-staging",
+  "recordedFrom": {
+    "version": "0636379f-a53d-487d-a310-8215b95762a1",
+    "recordedAt": "2026-12-31T13:41Z",
+    "how": "Module export of the active mmd-isolated-qa-staging version taken on 2026-12-31 (167 modules), copied byte-for-byte to live/0636379f/. Bundle digest 7c47b94aaf266418ff44d42813bbad9f1cbb6b5e7fef4a3f26c9c908fcd94ada (sorted \"name sha256\" lines) matches the pin in PR #4015. V Final release d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45 is served from the bound V Final origin and is not part of this module set."
+  },
+  "main": "entry3250.mjs",
+  "modules": [
+    {
+      "name": "account-coupons.mjs",
+      "source": "live/0636379f/account-coupons.mjs",
+      "sha256": "6cd9229504e9451277a0c1afa65354befe5c6726b89a410ef816b304d3f1af54",
+      "bytes": 7944
+    },
+    {
+      "name": "account.mjs",
+      "source": "live/0636379f/account.mjs",
+      "sha256": "0f023eb44a6ae25259f115c686f47a8e7c69a79a1e5d4d5b80cf7090738e6c67",
+      "bytes": 5330
+    },
+    {
+      "name": "agent-race-harness.mjs",
+      "source": "live/0636379f/agent-race-harness.mjs",
+      "sha256": "0b53fc379020dfa616cce9ffce0eda8197f50f679e2644a2f814ad60f122cfc6",
+      "bytes": 2087
+    },
+    {
+      "name": "assets22.mjs",
+      "source": "live/0636379f/assets22.mjs",
+      "sha256": "274811d7fc9ab9cbb6dfff6b82cc66b68355b907be2ede9559218e33d94a75a8",
+      "bytes": 2737607
+    },
+    {
+      "name": "auth-worker/src/paid-term-scope.mjs",
+      "source": "live/0636379f/auth-worker/src/paid-term-scope.mjs",
+      "sha256": "fcd4c38a3425870787d2a5eacbbb537dbd0f7741748674f28e95f6a4a94770fc",
+      "bytes": 1680
+    },
+    {
+      "name": "blackcard-page.mjs",
+      "source": "live/0636379f/blackcard-page.mjs",
+      "sha256": "19f60b132119bd6023c74246b65e3046d35ed361d1f556c10198ca47e3b5f23c",
+      "bytes": 133673
+    },
+    {
+      "name": "booking-flow.mjs",
+      "source": "live/0636379f/booking-flow.mjs",
+      "sha256": "d30ff8ebd0c2cfcaabdce6b8d5fe7b06cada697b8bbbd6e0a495a96141a5e657",
+      "bytes": 9691
+    },
+    {
+      "name": "booking-qa-gateway.mjs",
+      "source": "live/0636379f/booking-qa-gateway.mjs",
+      "sha256": "3b63151008b32df2fb8bbca3995fdfed49d28bf193422e7ce468395eca09764f",
+      "bytes": 18427
+    },
+    {
+      "name": "booking-test-api.mjs",
+      "source": "live/0636379f/booking-test-api.mjs",
+      "sha256": "1af724f1183aa83c0c63e7d2098242585605d23fded52163a974027672c4c3a9",
+      "bytes": 4349
+    },
+    {
+      "name": "callback-home.mjs",
+      "source": "live/0636379f/callback-home.mjs",
+      "sha256": "b78e7b474a960d9621863ecf46b2ddb82785bf1296b171d23c692ba4396a9a0c",
+      "bytes": 8008
+    },
+    {
+      "name": "care-back-poster.mjs",
+      "source": "live/0636379f/care-back-poster.mjs",
+      "sha256": "7a188c2877347ce682bdf0df7a7ba78021ec2ee1dad6ad10428509625c776bff",
+      "bytes": 162744
+    },
+    {
+      "name": "care-qa-scenarios.mjs",
+      "source": "live/0636379f/care-qa-scenarios.mjs",
+      "sha256": "d33cff77f96e541a756775f288da3a1073ca3f561edecdce52329a9d69c0523e",
+      "bytes": 5329
+    },
+    {
+      "name": "cases.mjs",
+      "source": "live/0636379f/cases.mjs",
+      "sha256": "62252138fd97901c34f66b7b6d80aaaa4bc7887034e3de842280c4d716e23f1b",
+      "bytes": 1917
+    },
+    {
+      "name": "companion-preview.mjs",
+      "source": "live/0636379f/companion-preview.mjs",
+      "sha256": "f4a86c4f32aa8fe89a4ac107d060b558b53bce03a715067cc455500e869867a5",
+      "bytes": 2389
+    },
+    {
+      "name": "curated-03e3931b.mjs",
+      "source": "live/0636379f/curated-03e3931b.mjs",
+      "sha256": "72bb51366facb4b5a3d4f24f107e382265663313f4453b41916f62f189308a98",
+      "bytes": 25524
+    },
+    {
+      "name": "curated-flush-gallery.mjs",
+      "source": "live/0636379f/curated-flush-gallery.mjs",
+      "sha256": "5533586a550d0aa143aefaf13be910713df09a33b7637fad19f424bd8e81fa92",
+      "bytes": 17610
+    },
+    {
+      "name": "curated-payment-history.mjs",
+      "source": "live/0636379f/curated-payment-history.mjs",
+      "sha256": "89b3ba05316faf10f3c1e5dc3e2df4f8f51aa3a47eb0c11a483f506c30164a0e",
+      "bytes": 2117
+    },
+    {
+      "name": "curated-publication.mjs",
+      "source": "live/0636379f/curated-publication.mjs",
+      "sha256": "45067145f8387cf5f205f22925c4f2e8acb671f8bdc85fea9d22a5c05ab6e5b5",
+      "bytes": 5444
+    },
+    {
+      "name": "discovery-home.mjs",
+      "source": "live/0636379f/discovery-home.mjs",
+      "sha256": "e7c8d924c397e0e896b630cae94ed2c8680313ea4991545b51d557538bb9a48e",
+      "bytes": 1794588
+    },
+    {
+      "name": "discovery-next-ver.mjs",
+      "source": "live/0636379f/discovery-next-ver.mjs",
+      "sha256": "651fd40bf86d4502601e178e782de648b603b0aae569b7fe302e62fba2e3b7d7",
+      "bytes": 28984
+    },
+    {
+      "name": "enrollment-access.mjs",
+      "source": "live/0636379f/enrollment-access.mjs",
+      "sha256": "a055aaaa30391a22f5a560c0aefb1e0f76e4b7cb5dd791c5e1e364761a31474f",
+      "bytes": 2890
+    },
+    {
+      "name": "entry-brand.mjs",
+      "source": "live/0636379f/entry-brand.mjs",
+      "sha256": "b1f3a4a4c9beb2f1f485005623dfa0689896a689e2feff3d0a15346a7ea84e47",
+      "bytes": 2729
+    },
+    {
+      "name": "entry3250.mjs",
+      "source": "live/0636379f/entry3250.mjs",
+      "sha256": "6bd0ba169d6cba0b85ce5b67616585133019af8aff0342d7ccec51edcac0ec96",
+      "bytes": 54033
+    },
+    {
+      "name": "entrypoints.mjs",
+      "source": "live/0636379f/entrypoints.mjs",
+      "sha256": "6fe80b31c1360f2aef23d5079ff2af837cdc741eb606e4c016858f30fb40694f",
+      "bytes": 786
+    },
+    {
+      "name": "fixture3250.mjs",
+      "source": "live/0636379f/fixture3250.mjs",
+      "sha256": "3a708b2c359401802ead2c267599b62278998600304bc583e08c13bc69c4b64e",
+      "bytes": 1882
+    },
+    {
+      "name": "flush-main-photo-approved.mjs",
+      "source": "live/0636379f/flush-main-photo-approved.mjs",
+      "sha256": "44b8b7da602fc1961a1f2b4263a7ee146d4b455669271c8ea7aec5e4fdac39fc",
+      "bytes": 3386
+    },
+    {
+      "name": "flush-main-photo-release.mjs",
+      "source": "live/0636379f/flush-main-photo-release.mjs",
+      "sha256": "d85e56875c83186a4e824ae9e3b267a146639d3f787b01c4581c33e977ca4120",
+      "bytes": 8155
+    },
+    {
+      "name": "gallery-policy.mjs",
+      "source": "live/0636379f/gallery-policy.mjs",
+      "sha256": "608529c461fd5bc05d0b3756de4dd659c0db7f2db891537183bd16007d25b1d0",
+      "bytes": 2763
+    },
+    {
+      "name": "gateway.mjs",
+      "source": "live/0636379f/gateway.mjs",
+      "sha256": "b87c5d9f8eff267100a1d4b38504e3e8aecc297b0abb834baccaa76e54920c65",
+      "bytes": 23321
+    },
+    {
+      "name": "hardlock-art.mjs",
+      "source": "live/0636379f/hardlock-art.mjs",
+      "sha256": "bb9529e959483e11165d39bd1f776ec9edac4f310eb0fa414405b1847a80fc19",
+      "bytes": 3263746
+    },
+    {
+      "name": "hardlock-home.mjs",
+      "source": "live/0636379f/hardlock-home.mjs",
+      "sha256": "f2f0634763b216d4926d6ad46985e0054b11d49f0cb0d96008b50fa3733651c3",
+      "bytes": 6037732
+    },
+    {
+      "name": "hima-account-check.mjs",
+      "source": "live/0636379f/hima-account-check.mjs",
+      "sha256": "f0775aea6b50333019d6aa8067c4bb851cf5dfcdeaa393b70d7a2774cfa14009",
+      "bytes": 2778
+    },
+    {
+      "name": "home-grants.mjs",
+      "source": "live/0636379f/home-grants.mjs",
+      "sha256": "b8018bd33b6b9b7610bacacd5a5bc673310ca15e21700837a33324b725d80606",
+      "bytes": 16808
+    },
+    {
+      "name": "home-session-audit.mjs",
+      "source": "live/0636379f/home-session-audit.mjs",
+      "sha256": "62cb93a7b0319f163ca1003e15b9d8b14fed0987afc1d94b319297c8e1aabbab",
+      "bytes": 2002
+    },
+    {
+      "name": "identity-verification.mjs",
+      "source": "live/0636379f/identity-verification.mjs",
+      "sha256": "f30235f82c94ac449e49eac38cf031b8e420939237491232416d4844c1ac23d6",
+      "bytes": 2748
+    },
+    {
+      "name": "isolated-qa-staging-worker/real-member-link-capture.mjs",
+      "source": "live/0636379f/isolated-qa-staging-worker/real-member-link-capture.mjs",
+      "sha256": "ebe5bb93a14c630d49d403292b515ba2f13db7832dc576484435cf6d4ddf2a7d",
+      "bytes": 1416
+    },
+    {
+      "name": "isolated-qa-staging-worker/renewal-auto.mjs",
+      "source": "live/0636379f/isolated-qa-staging-worker/renewal-auto.mjs",
+      "sha256": "187a2b897f21dcf81a965915086c96218e77b818cde394effb66ea7a4b410ba1",
+      "bytes": 24096
+    },
+    {
+      "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
+      "source": "live/0636379f/isolated-qa-staging-worker/sigil-member-entry.mjs",
+      "sha256": "cc2abcf6926e2cbcd8b0793e63ea6a13f25e5889d05b922f52fc6d08f2652163",
+      "bytes": 21177
+    },
+    {
+      "name": "kenji-answers.mjs",
+      "source": "live/0636379f/kenji-answers.mjs",
+      "sha256": "f3bd715c2956d1aa4b1fd155de3068de4ba87534c825505d14a4f4fd91c2ab32",
+      "bytes": 10050
+    },
+    {
+      "name": "kenji-booking-art.mjs",
+      "source": "live/0636379f/kenji-booking-art.mjs",
+      "sha256": "804b8aa33b2cb5c84e2deb627d9220bb48fc47103808a90cc22c55f19b3a24d6",
+      "bytes": 275138
+    },
+    {
+      "name": "kenji-check.mjs",
+      "source": "live/0636379f/kenji-check.mjs",
+      "sha256": "af038fbafb461d7f038205c58ad36365dbab26cd21802466b62e216f7aee69d8",
+      "bytes": 22048
+    },
+    {
+      "name": "kenji-concierge-art.mjs",
+      "source": "live/0636379f/kenji-concierge-art.mjs",
+      "sha256": "d3f633b9dfeb720c1128413e861681661abb904255f39b904bda2031596ebaa4",
+      "bytes": 140302
+    },
+    {
+      "name": "kenji-cta-qa.mjs",
+      "source": "live/0636379f/kenji-cta-qa.mjs",
+      "sha256": "2590ae8f849c6b1d391fc7721a101c4dfad2983c4d66b803e1a3344704271c23",
+      "bytes": 1628933
+    },
+    {
+      "name": "kenji-hima-qa.mjs",
+      "source": "live/0636379f/kenji-hima-qa.mjs",
+      "sha256": "9d3931acd7e3470bb8668256b5e509c554f8d1b81e844b334a0108cab507c675",
+      "bytes": 8743
+    },
+    {
+      "name": "kenji-lv15.mjs",
+      "source": "live/0636379f/kenji-lv15.mjs",
+      "sha256": "8efd59a8052f21c08a60e5e6a456f15b0bec0747e2e44efa17ac8d329e47c6ce",
+      "bytes": 25725
+    },
+    {
+      "name": "kenji-membership-signup.mjs",
+      "source": "live/0636379f/kenji-membership-signup.mjs",
+      "sha256": "751410459771e01a21f7727ffd78a773d1d462312cf8ba02ed8123909792e3d8",
+      "bytes": 30469
+    },
+    {
+      "name": "kenji-page.mjs",
+      "source": "live/0636379f/kenji-page.mjs",
+      "sha256": "5af68f876e2aba242c66f8a37f14372fa65e3f39f9add71880d0836e9073fa22",
+      "bytes": 61054
+    },
+    {
+      "name": "kenji-skin.mjs",
+      "source": "live/0636379f/kenji-skin.mjs",
+      "sha256": "5bcf913a60855abd615f85ba3a5a17547872212a5369a3f846121d37f5a1489b",
+      "bytes": 4702
+    },
+    {
+      "name": "kenji3919-page.mjs",
+      "source": "live/0636379f/kenji3919-page.mjs",
+      "sha256": "1267a6a45bed2d5a1afce083129fa326e816ab6dec11e95f72c4670c9fc80708",
+      "bytes": 6694
+    },
+    {
+      "name": "kenji3919-qa.mjs",
+      "source": "live/0636379f/kenji3919-qa.mjs",
+      "sha256": "a1415f9d36d5454cee4861e8ac407c25d05387a879526cfb9aa3313d4c143580",
+      "bytes": 1220
+    },
+    {
+      "name": "kenji3919-selector.mjs",
+      "source": "live/0636379f/kenji3919-selector.mjs",
+      "sha256": "b0a09c1d9a7b5accf4d852344ec839fe663e685b5eb41c39b27045d14ffdb3c0",
+      "bytes": 6332
+    },
+    {
+      "name": "kenji41-entry.mjs",
+      "source": "live/0636379f/kenji41-entry.mjs",
+      "sha256": "29fae885a64246610b06c64f44b8281c8f3b0343efb84f2492aec40b3b750a01",
+      "bytes": 27749
+    },
+    {
+      "name": "latest-qa-links.mjs",
+      "source": "live/0636379f/latest-qa-links.mjs",
+      "sha256": "1943411fea6df5b14b4536958494d16a7458a271f0b27e61bbe7c65a52849f1b",
+      "bytes": 1277
+    },
+    {
+      "name": "liff-home-return-shell.mjs",
+      "source": "live/0636379f/liff-home-return-shell.mjs",
+      "sha256": "b5ef70b8bb2768c33c83ba613859a9e314d62b1685b7739dd399e7316fec5ec2",
+      "bytes": 27028
+    },
+    {
+      "name": "liff-public-config.mjs",
+      "source": "live/0636379f/liff-public-config.mjs",
+      "sha256": "be16fe7ffb3b8edb808abb11b7f3058701bd256dead363c1f58efd2d8392ba8e",
+      "bytes": 185
+    },
+    {
+      "name": "liff-verify-art.mjs",
+      "source": "live/0636379f/liff-verify-art.mjs",
+      "sha256": "9efe21c3195718ac6c72f3ab1197fc3938d1f8f6d43c40fae76820e174d9dcb2",
+      "bytes": 96884
+    },
+    {
+      "name": "liff2027-rc22-qa.mjs",
+      "source": "live/0636379f/liff2027-rc22-qa.mjs",
+      "sha256": "72fff0b8f78f22a73ced81c5ed535ddd8db6f444c5549e613897d87a2268431a",
+      "bytes": 160434
+    },
+    {
+      "name": "locale-art.mjs",
+      "source": "live/0636379f/locale-art.mjs",
+      "sha256": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+      "bytes": 397832
+    },
+    {
+      "name": "locale-fonts.mjs",
+      "source": "live/0636379f/locale-fonts.mjs",
+      "sha256": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+      "bytes": 649466
+    },
+    {
+      "name": "locale-home-qa.mjs",
+      "source": "live/0636379f/locale-home-qa.mjs",
+      "sha256": "f6ff6b14458f6dc16154218eac188226ded3513789617626334299572976b4db",
+      "bytes": 4590
+    },
+    {
+      "name": "marker.mjs",
+      "source": "live/0636379f/marker.mjs",
+      "sha256": "f3d849f300028b496135a1a74aa630cea0145c42eb4298d7fcd2bccddddacabd",
+      "bytes": 923
+    },
+    {
+      "name": "marker3250.mjs",
+      "source": "live/0636379f/marker3250.mjs",
+      "sha256": "4408df7edada39d35201fabaa9f329d7d826923aa799073cfa1611a4415cabb2",
+      "bytes": 877
+    },
+    {
+      "name": "member-entitlement-resolver.js",
+      "source": "live/0636379f/member-entitlement-resolver.js",
+      "sha256": "2e06992fcd9b40d8b375d6bae5aaeddef6e6b001f59c6e29dac254e051d0628d",
+      "bytes": 11398
+    },
+    {
+      "name": "member-locale.mjs",
+      "source": "live/0636379f/member-locale.mjs",
+      "sha256": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+      "bytes": 39338
+    },
+    {
+      "name": "member-pages-worker/src/renewal-offer.js",
+      "source": "live/0636379f/member-pages-worker/src/renewal-offer.js",
+      "sha256": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35",
+      "bytes": 3891
+    },
+    {
+      "name": "model-media-slot-coordinator.mjs",
+      "source": "live/0636379f/model-media-slot-coordinator.mjs",
+      "sha256": "5ac5137e2af571dd6eb763385752eec5ae9f79088af55254bda727947d4392b7",
+      "bytes": 6493
+    },
+    {
+      "name": "my-mmd-home-return.mjs",
+      "source": "live/0636379f/my-mmd-home-return.mjs",
+      "sha256": "6fa05e25a2c98572409bdc7d497b321707d58e566ce8674362d31c56efe03d82",
+      "bytes": 7207
+    },
+    {
+      "name": "my-mmd-owned-job-assets.mjs",
+      "source": "live/0636379f/my-mmd-owned-job-assets.mjs",
+      "sha256": "a19d18781f1468b39581f57fdea7545d5bdcc28cea3f02704c032a5accabca94",
+      "bytes": 10478
+    },
+    {
+      "name": "my-mmd-owned-job-center.mjs",
+      "source": "live/0636379f/my-mmd-owned-job-center.mjs",
+      "sha256": "a9df131f48fe89ea65fa7715d4f2753464b7f171cc06c8dce7dd042edadeb9c0",
+      "bytes": 2673
+    },
+    {
+      "name": "next-lv-assets.mjs",
+      "source": "live/0636379f/next-lv-assets.mjs",
+      "sha256": "8b5f499aa7f267bcfdcc2b6e712801e413a4ca9ee05e8b2998f453a8cf7543ae",
+      "bytes": 5820217
+    },
+    {
+      "name": "next-lv-bootstrap.mjs",
+      "source": "live/0636379f/next-lv-bootstrap.mjs",
+      "sha256": "47f4ead1325ae9c3b6e3711b2d1dc54680792d41f7957bb2a72f671c4a4eabd1",
+      "bytes": 705680
+    },
+    {
+      "name": "owner-access.mjs",
+      "source": "live/0636379f/owner-access.mjs",
+      "sha256": "3b6062ee56e3283361a63038a00cd0521c7b1b84300b759227da27379e2eb686",
+      "bytes": 2827
+    },
+    {
+      "name": "owner-qa-3532.mjs",
+      "source": "live/0636379f/owner-qa-3532.mjs",
+      "sha256": "df2654ae861dc432906e8efab3864b40d733e637c699359ea65fc3b851233667",
+      "bytes": 15503
+    },
+    {
+      "name": "payment-center-link.mjs",
+      "source": "live/0636379f/payment-center-link.mjs",
+      "sha256": "de8d0b3f386f1bd2988f0fa8c03887dd4f81f0098520d046e904eadbfdbd81bc",
+      "bytes": 777
+    },
+    {
+      "name": "payment-center-panel.mjs",
+      "source": "live/0636379f/payment-center-panel.mjs",
+      "sha256": "5c677c12a073abb995e67f8b183afae307efc20d4a09ac364c838623707b532f",
+      "bytes": 5609
+    },
+    {
+      "name": "payment-evidence-reader.mjs",
+      "source": "live/0636379f/payment-evidence-reader.mjs",
+      "sha256": "23bac64065407f6e249da5b46257bb1d4b59608f550351d09116cb962952d2d6",
+      "bytes": 584
+    },
+    {
+      "name": "payment-evidence.mjs",
+      "source": "live/0636379f/payment-evidence.mjs",
+      "sha256": "1b03a2335462b91436a87c3789d01259d029dca23f7e38238443d3561c7fbaf4",
+      "bytes": 24827
+    },
+    {
+      "name": "payments-worker/care-back-premium90-authority.mjs",
+      "source": "live/0636379f/payments-worker/care-back-premium90-authority.mjs",
+      "sha256": "8fc33ff29a5904b69ce8f395625238513efbd4acb6e808f0a7c1e4aedd1f3dc1",
+      "bytes": 7487
+    },
+    {
+      "name": "per-draft-v21.mjs",
+      "source": "live/0636379f/per-draft-v21.mjs",
+      "sha256": "e74530fcd748620a140defcc15220bcd8b585594ae0321e8eb9fa513f2fc57b0",
+      "bytes": 87584
+    },
+    {
+      "name": "personal-main-access-qa.mjs",
+      "source": "live/0636379f/personal-main-access-qa.mjs",
+      "sha256": "3b8a2e6bb622d3fea2691e140943094dfa77b27cf4c472e84e6266317a213943",
+      "bytes": 21034
+    },
+    {
+      "name": "points.mjs",
+      "source": "live/0636379f/points.mjs",
+      "sha256": "65029faf540f539206b7942aa482c0d5a84e7f480d324970aef71915103b7cd2",
+      "bytes": 888
+    },
+    {
+      "name": "pr23-art.mjs",
+      "source": "live/0636379f/pr23-art.mjs",
+      "sha256": "0adc6a024b184015cee376b3226abd1f49135c81fac1fae5002c699296881dff",
+      "bytes": 1609837
+    },
+    {
+      "name": "pr23-pages.mjs",
+      "source": "live/0636379f/pr23-pages.mjs",
+      "sha256": "608c854bf7a9b6eb751db83e90cb87ce67e5ed74a1b79fd21a6a8846871a538c",
+      "bytes": 128935
+    },
+    {
+      "name": "pr3550/member-dashboard-chat-worker/src/owned-job-history.mjs",
+      "source": "live/0636379f/pr3550/member-dashboard-chat-worker/src/owned-job-history.mjs",
+      "sha256": "3b36d13664840513a41126649a5c111aadbaf67e30ab00b5ddcd1ef175d4b140",
+      "bytes": 4123
+    },
+    {
+      "name": "pr3550/member-pages-worker/src/owned-job-history.js",
+      "source": "live/0636379f/pr3550/member-pages-worker/src/owned-job-history.js",
+      "sha256": "52a1cd49b3e6f30aef89be72452ff2a6329f8791bb49be5000894760e32c38f6",
+      "bytes": 1910
+    },
+    {
+      "name": "pr3550/payments-worker/double-moment-balance.js",
+      "source": "live/0636379f/pr3550/payments-worker/double-moment-balance.js",
+      "sha256": "1f424ac36819eb24082bc6b14aaef1ce26508f2b0e274ed3ce6801cf3ebb34cc",
+      "bytes": 4134
+    },
+    {
+      "name": "pr3550/payments-worker/double-moment-purchase-v1.js",
+      "source": "live/0636379f/pr3550/payments-worker/double-moment-purchase-v1.js",
+      "sha256": "f624d7bff8ea5bd4abbb5422d70a7533bd37722f8e8c69a5a523080825f3e46e",
+      "bytes": 18008
+    },
+    {
+      "name": "pr3550/payments-worker/legacy-job-receipts.js",
+      "source": "live/0636379f/pr3550/payments-worker/legacy-job-receipts.js",
+      "sha256": "569edf4713e2db5c9fee7bd819da99ec4e518c42ff7488789bec9aa629fc5a19",
+      "bytes": 7755
+    },
+    {
+      "name": "pr3550/payments-worker/lib/payment-primitives.js",
+      "source": "live/0636379f/pr3550/payments-worker/lib/payment-primitives.js",
+      "sha256": "4e62b2e5fe945ea425fb8aa3961b42bdd427e3b99069e31ca566b6aed45a9d9d",
+      "bytes": 1176
+    },
+    {
+      "name": "pr3550/payments-worker/owned-job-history.js",
+      "source": "live/0636379f/pr3550/payments-worker/owned-job-history.js",
+      "sha256": "5ed342c522eb35de235547f828c510280ae2f99ce65a63ca9b1fd9dae2a54c48",
+      "bytes": 8000
+    },
+    {
+      "name": "pr3550/payments-worker/verified-session-balance.js",
+      "source": "live/0636379f/pr3550/payments-worker/verified-session-balance.js",
+      "sha256": "8c182e1bce97d9fb15a421f05711af0ec88fb5caa9d602f9e0fab1fa30f65462",
+      "bytes": 11302
+    },
+    {
+      "name": "pr3550/qa.mjs",
+      "source": "live/0636379f/pr3550/qa.mjs",
+      "sha256": "b46805820595d19a60b83b02231e949f6ded126617fa01d4bb98a5e905421843",
+      "bytes": 11746
+    },
+    {
+      "name": "pr3550/shared/create-job-payment-view.mjs",
+      "source": "live/0636379f/pr3550/shared/create-job-payment-view.mjs",
+      "sha256": "705f488eedef01c2056913caaa6bd6d04a10ee1256b6808792511d6e3874363d",
+      "bytes": 3445
+    },
+    {
+      "name": "pr3550/shared/session-balance-view.mjs",
+      "source": "live/0636379f/pr3550/shared/session-balance-view.mjs",
+      "sha256": "341d0dcc938a440b37ea894c550c37159ab42899e1fe40bc53963384d69022ef",
+      "bytes": 1226
+    },
+    {
+      "name": "pr3943/auth-worker/src/member-entitlement-resolver.js",
+      "source": "live/0636379f/pr3943/auth-worker/src/member-entitlement-resolver.js",
+      "sha256": "bc96e87a4b3fcda12233bd8d9de90d77e6619f28d078cec1491eb8583270f52b",
+      "bytes": 11774
+    },
+    {
+      "name": "pr3943/isolated-qa-staging-worker/qa/kenji-membership/post-payment-projection-3943.mjs",
+      "source": "live/0636379f/pr3943/isolated-qa-staging-worker/qa/kenji-membership/post-payment-projection-3943.mjs",
+      "sha256": "2c9af66dd0ef72216ee30306215d24d0fe866fe7c3ee8e636f105078a6af6159",
+      "bytes": 17051
+    },
+    {
+      "name": "pr3943/payments-worker/lib/membership-airtable.js",
+      "source": "live/0636379f/pr3943/payments-worker/lib/membership-airtable.js",
+      "sha256": "b2f54f42da152ccb36ceb446c5e4049f6abe0c6ea3af3f07cb6d7bfac4c853a6",
+      "bytes": 2808
+    },
+    {
+      "name": "pr3943/payments-worker/lib/payment-primitives.js",
+      "source": "live/0636379f/pr3943/payments-worker/lib/payment-primitives.js",
+      "sha256": "4e62b2e5fe945ea425fb8aa3961b42bdd427e3b99069e31ca566b6aed45a9d9d",
+      "bytes": 1176
+    },
+    {
+      "name": "pr3943/payments-worker/liff-proof-projection.mjs",
+      "source": "live/0636379f/pr3943/payments-worker/liff-proof-projection.mjs",
+      "sha256": "dc02cc12e8bb321e630f51d6ccceaa87c4d9cc666883fcda8c3116e3f2bd3d55",
+      "bytes": 13023
+    },
+    {
+      "name": "pr3943/payments-worker/membership-line-binding.js",
+      "source": "live/0636379f/pr3943/payments-worker/membership-line-binding.js",
+      "sha256": "55fc782fa82b08326fe8062d9e5e26c0be6ac8af322269fdf7f9ffc493194f74",
+      "bytes": 11318
+    },
+    {
+      "name": "pr3943/payments-worker/membership-promotions-read.js",
+      "source": "live/0636379f/pr3943/payments-worker/membership-promotions-read.js",
+      "sha256": "0e335e5cb0211c329771aed28099d1dcd8679a28f510687ba6893618c86d28db",
+      "bytes": 1833
+    },
+    {
+      "name": "pr3943/payments-worker/reviewed-membership-write-through.js",
+      "source": "live/0636379f/pr3943/payments-worker/reviewed-membership-write-through.js",
+      "sha256": "643a22cea29598ac6b2f0ff6a76f091c57398de928f35cd25864334ef8a59f19",
+      "bytes": 34623
+    },
+    {
+      "name": "pr3943/shared/care-back-one-plus-one.mjs",
+      "source": "live/0636379f/pr3943/shared/care-back-one-plus-one.mjs",
+      "sha256": "15b5d43c1630262cd06c06cf869e13a01147ab70a8f3995cc33b0585f47e3a6a",
+      "bytes": 2875
+    },
+    {
+      "name": "pr3943/shared/hype-protected-room-change.mjs",
+      "source": "live/0636379f/pr3943/shared/hype-protected-room-change.mjs",
+      "sha256": "441d43342ccfbb32c401bf74540a9de31a6311afc9774166d8c42d93d5e9a8ef",
+      "bytes": 1006
+    },
+    {
+      "name": "pr3943/shared/liff-signup-package.mjs",
+      "source": "live/0636379f/pr3943/shared/liff-signup-package.mjs",
+      "sha256": "2d6e2e81635cc6863ffcc74eff490eaafc8d20019da51db45648b8ddccf59799",
+      "bytes": 587
+    },
+    {
+      "name": "pr3943/shared/membership-promotion-policy.mjs",
+      "source": "live/0636379f/pr3943/shared/membership-promotion-policy.mjs",
+      "sha256": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25",
+      "bytes": 10207
+    },
+    {
+      "name": "pr3943/shared/membership-promotions.mjs",
+      "source": "live/0636379f/pr3943/shared/membership-promotions.mjs",
+      "sha256": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649",
+      "bytes": 13324
+    },
+    {
+      "name": "pr3943/shared/owner-renewal-approval.mjs",
+      "source": "live/0636379f/pr3943/shared/owner-renewal-approval.mjs",
+      "sha256": "94df38eccdbc90c0552c7030e99aa8e388be078533d64da48bb532d055d092e7",
+      "bytes": 3081
+    },
+    {
+      "name": "pr3943/shared/payment-intelligence.mjs",
+      "source": "live/0636379f/pr3943/shared/payment-intelligence.mjs",
+      "sha256": "ac2a5372b93aa3da02d50395e218d95c9f4184e405dedb3b677c7ed90f41f8da",
+      "bytes": 9810
+    },
+    {
+      "name": "pr3943/shared/public-renewal.mjs",
+      "source": "live/0636379f/pr3943/shared/public-renewal.mjs",
+      "sha256": "6bf128272d66ded06865629f11ff740ccee702b9d1929bc44b2eec9ccb1a0834",
+      "bytes": 1246
+    },
+    {
+      "name": "premium-d1-qa.mjs",
+      "source": "live/0636379f/premium-d1-qa.mjs",
+      "sha256": "1ca880eeb756bced0ec6554bbf45420a8a1c7d0f988a3fea15bc4167f25f1266",
+      "bytes": 4032
+    },
+    {
+      "name": "premium-official-verify-sandbox.mjs",
+      "source": "live/0636379f/premium-official-verify-sandbox.mjs",
+      "sha256": "16b49358e7dce07e3ee51299aec15dbf2e0bc24d767bed95866b7b9003bee28b",
+      "bytes": 5908
+    },
+    {
+      "name": "premium-signup-qa.mjs",
+      "source": "live/0636379f/premium-signup-qa.mjs",
+      "sha256": "ada84fe118c8e664a764bf87c9e50a4bdc98f4e721929736cb85035538ed45da",
+      "bytes": 4633
+    },
+    {
+      "name": "private-entry-qa.mjs",
+      "source": "live/0636379f/private-entry-qa.mjs",
+      "sha256": "9ce285013025788a1c5c83bff4429e7899b90e5b7522aea68a1b2cb75f3653fa",
+      "bytes": 22374
+    },
+    {
+      "name": "private-handoff/customer-identity.mjs",
+      "source": "live/0636379f/private-handoff/customer-identity.mjs",
+      "sha256": "bf450d5bf67855813ad1d44fd589d148a0782edb88df2ab93332b6dcd11e1365",
+      "bytes": 3102
+    },
+    {
+      "name": "private-handoff/private-binding.mjs",
+      "source": "live/0636379f/private-handoff/private-binding.mjs",
+      "sha256": "06e89beb1b9692b5f58970221c370de8df27ee3575c5022b96ef9c616327c3f1",
+      "bytes": 682
+    },
+    {
+      "name": "private-handoff/served-adapter.mjs",
+      "source": "live/0636379f/private-handoff/served-adapter.mjs",
+      "sha256": "9dcb7b84e7b65069f3b97055a7118bb37570e8ae3440a64a308c9c9396bc836b",
+      "bytes": 5446
+    },
+    {
+      "name": "private-handoff/surface.mjs",
+      "source": "live/0636379f/private-handoff/surface.mjs",
+      "sha256": "7f44e2593cf5d6bf9d8b5feb88109f594aee3aadeb409c2da0ed47de7dc5c79e",
+      "bytes": 11153
+    },
+    {
+      "name": "private-handoff/worker.mjs",
+      "source": "live/0636379f/private-handoff/worker.mjs",
+      "sha256": "6d27f960bb7e440c8d502770aaaa0a361062a98c90c03097fe5a3862a1f08d45",
+      "bytes": 8250
+    },
+    {
+      "name": "private-home-qa.mjs",
+      "source": "live/0636379f/private-home-qa.mjs",
+      "sha256": "77c984d84c316a1e1beaa5036823ca0fff5475363b4558e8fb1f21690ffae20a",
+      "bytes": 825
+    },
+    {
+      "name": "private-media.mjs",
+      "source": "live/0636379f/private-media.mjs",
+      "sha256": "e96c8170910e3cd9afaa99ec9a8cdc53c4268166435ac9ee07c0f8c4a8a150d6",
+      "bytes": 18620
+    },
+    {
+      "name": "private-picker-qa.mjs",
+      "source": "live/0636379f/private-picker-qa.mjs",
+      "sha256": "85a959a46bdaf78653be50b92386b988f4e4fdb4bf5c8e62b39a8045b5b4da9a",
+      "bytes": 54522
+    },
+    {
+      "name": "private-verified-home.mjs",
+      "source": "live/0636379f/private-verified-home.mjs",
+      "sha256": "5436753bcf56dbfc30a0851724385ccba20f00a10e66999709f9b9ef737e7f76",
+      "bytes": 169391
+    },
+    {
+      "name": "qa-credit-read.mjs",
+      "source": "live/0636379f/qa-credit-read.mjs",
+      "sha256": "f30d5d2a455749a1e5f3a980a201b474fb46e7185808086bf9dc9166dc33ac74",
+      "bytes": 3681
+    },
+    {
+      "name": "qa-home-wallet-readers.mjs",
+      "source": "live/0636379f/qa-home-wallet-readers.mjs",
+      "sha256": "63ed9c41f251656310ee36800a630922db1e8131710ba8ae09307a8b3b6c104b",
+      "bytes": 19309
+    },
+    {
+      "name": "qa-job-ledger.mjs",
+      "source": "live/0636379f/qa-job-ledger.mjs",
+      "sha256": "dd18e12cfecae40b62b8bf549f0dd640aee68089eb7ccdedd74e7fc2dcf8fd62",
+      "bytes": 7979
+    },
+    {
+      "name": "qa-job-payments.mjs",
+      "source": "live/0636379f/qa-job-payments.mjs",
+      "sha256": "181953265e9e8e431384920c40155e35af3382f3f010eb7ee98ed50b97c3b3e3",
+      "bytes": 10892
+    },
+    {
+      "name": "qa-job-slip-trial.mjs",
+      "source": "live/0636379f/qa-job-slip-trial.mjs",
+      "sha256": "5e8baf735eade475c0a3f31602d08abe739217a1dd4ca927d32f627101d682d4",
+      "bytes": 13351
+    },
+    {
+      "name": "qa-kenji-job-reader.mjs",
+      "source": "live/0636379f/qa-kenji-job-reader.mjs",
+      "sha256": "9d4ff353df38e3bdf911bc97ea997553513f5c9a17e8d6256a4811c9fc6d3670",
+      "bytes": 3773
+    },
+    {
+      "name": "qa-linked-receipt.mjs",
+      "source": "live/0636379f/qa-linked-receipt.mjs",
+      "sha256": "8c8dc93d9ce8a50e29e1a57e01d5b00483b8b00cff8ba5e44a2392dff48ea744",
+      "bytes": 7365
+    },
+    {
+      "name": "qa-member-activity.mjs",
+      "source": "live/0636379f/qa-member-activity.mjs",
+      "sha256": "52effa491c7d4e0ab3b84ad7caaf168bcd5dc78e6d08ec58e6c84a69eb5b8125",
+      "bytes": 19111
+    },
+    {
+      "name": "qa-menu-links.mjs",
+      "source": "live/0636379f/qa-menu-links.mjs",
+      "sha256": "5acdeac82848d7319634fdacb91090cc2420a3142b70615cf70a3f3ea10a2c7a",
+      "bytes": 4597
+    },
+    {
+      "name": "qa-my-status-hero.mjs",
+      "source": "live/0636379f/qa-my-status-hero.mjs",
+      "sha256": "820a022ff9e1b8536534e14e44399335bec8c2304e2f91176bc6f95f2f852e9b",
+      "bytes": 416778
+    },
+    {
+      "name": "qa-payments-table.mjs",
+      "source": "live/0636379f/qa-payments-table.mjs",
+      "sha256": "89a5b150603ac5708bf9cb9d53f0051ea0fe6937ea3b0ba99e9ecd18cf9337a7",
+      "bytes": 6280
+    },
+    {
+      "name": "qa-points-journal.mjs",
+      "source": "live/0636379f/qa-points-journal.mjs",
+      "sha256": "efb745b5f963a1d3c8ee416dab63e6c91453df6efe1269a66cd6fd7d1d4fae9e",
+      "bytes": 12016
+    },
+    {
+      "name": "qa-points-view.mjs",
+      "source": "live/0636379f/qa-points-view.mjs",
+      "sha256": "688bb2b924ac7b6d21a025cc88053cbd902c1e4e6405f83400ac837f75133f10",
+      "bytes": 1801
+    },
+    {
+      "name": "qa-pr3534.mjs",
+      "source": "live/0636379f/qa-pr3534.mjs",
+      "sha256": "40d6e1a2a16bd2a3be3bdbb552d27e9aa2ab35086466d315a649c33082994ad4",
+      "bytes": 101925
+    },
+    {
+      "name": "qa-reader-3532.mjs",
+      "source": "live/0636379f/qa-reader-3532.mjs",
+      "sha256": "1fa90b20be99bd98a0117412a0186820a5de0158df7871040fefcb4fd786de02",
+      "bytes": 24866
+    },
+    {
+      "name": "qa-session-boundary.mjs",
+      "source": "live/0636379f/qa-session-boundary.mjs",
+      "sha256": "f96effdc262b8ea5ca64fcd5ce659d6ea05f704a73212423dd33a4945611b8fb",
+      "bytes": 8041
+    },
+    {
+      "name": "qa-session-view.mjs",
+      "source": "live/0636379f/qa-session-view.mjs",
+      "sha256": "341d0dcc938a440b37ea894c550c37159ab42899e1fe40bc53963384d69022ef",
+      "bytes": 1226
+    },
+    {
+      "name": "qa-sigil-receipt.mjs",
+      "source": "live/0636379f/qa-sigil-receipt.mjs",
+      "sha256": "cdd1164c401549af4cdd05a62cb9fda30c94c57fc6c2ac58010df6b1ff35685e",
+      "bytes": 2162
+    },
+    {
+      "name": "qa-standard-receipt.mjs",
+      "source": "live/0636379f/qa-standard-receipt.mjs",
+      "sha256": "a84e05e275abc7579a98f03040f5efef80682c9e8b2e48e9e31898077ff336dd",
+      "bytes": 2096
+    },
+    {
+      "name": "qa-story-source.mjs",
+      "source": "live/0636379f/qa-story-source.mjs",
+      "sha256": "d2faec1551403e1965031a002cc749b9ed277e7679600852d9a976be0c72292c",
+      "bytes": 1997
+    },
+    {
+      "name": "qa-tmib-proof-store.mjs",
+      "source": "live/0636379f/qa-tmib-proof-store.mjs",
+      "sha256": "92e7fb8d64de1734503bd7d30f3e0d612c5ddf1cbdff6b63ad8007add186c44a",
+      "bytes": 4604
+    },
+    {
+      "name": "qa-tmib-token-check.mjs",
+      "source": "live/0636379f/qa-tmib-token-check.mjs",
+      "sha256": "c0a3464f709be7f71b77fa7a9550bd01992e5e905341e4f53f8900a3955da8a9",
+      "bytes": 3078
+    },
+    {
+      "name": "qa-verified-read.mjs",
+      "source": "live/0636379f/qa-verified-read.mjs",
+      "sha256": "a79e2d8f2b2a85a97b5012c6110686ea4873e5c33bd01a75f7d620d5da2000d6",
+      "bytes": 8744
+    },
+    {
+      "name": "qa3931.mjs",
+      "source": "live/0636379f/qa3931.mjs",
+      "sha256": "86e40e689ab467fd6ccf2f09f4d865826c0f1e38b3744c08aa4478465b316699",
+      "bytes": 4892
+    },
+    {
+      "name": "qa3941.mjs",
+      "source": "live/0636379f/qa3941.mjs",
+      "sha256": "5b3d0f777c09bea932b5234bd9f38a590873d9c6c7146099df82bd25d5dfccb7",
+      "bytes": 4427
+    },
+    {
+      "name": "recent-qa.mjs",
+      "source": "live/0636379f/recent-qa.mjs",
+      "sha256": "d77bab2c9c3acf5f18798b37076a03f513d34fee25594f07ea82e46b4e9a1d4d",
+      "bytes": 2626
+    },
+    {
+      "name": "renewal-tracking-qa.mjs",
+      "source": "live/0636379f/renewal-tracking-qa.mjs",
+      "sha256": "5ca890fe5922abeb30917b662fa3ea140256ed0d952893ab6b0eb82de4a49c70",
+      "bytes": 4974
+    },
+    {
+      "name": "screens.mjs",
+      "source": "live/0636379f/screens.mjs",
+      "sha256": "386fd5ac477bd57b39341392a8b87877bfad76dd309b381b753e73ebef8ee2a1",
+      "bytes": 2492
+    },
+    {
+      "name": "scripts/care-back-phase2-premium-preview.mjs",
+      "source": "live/0636379f/scripts/care-back-phase2-premium-preview.mjs",
+      "sha256": "b20bbda0fb5179cc2075f32d9e46b77c24553fafe063087b8f8c17dcb6b63ad8",
+      "bytes": 5602
+    },
+    {
+      "name": "server-home-audit.mjs",
+      "source": "live/0636379f/server-home-audit.mjs",
+      "sha256": "0cbe73b8dfa06f6f1fae7e3fce09365101349aa8566b713e9c16f0fdbfba2e02",
+      "bytes": 5511
+    },
+    {
+      "name": "shared/member-worlds.mjs",
+      "source": "live/0636379f/shared/member-worlds.mjs",
+      "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425",
+      "bytes": 3408
+    },
+    {
+      "name": "shared/membership-promotion-policy.mjs",
+      "source": "live/0636379f/shared/membership-promotion-policy.mjs",
+      "sha256": "9faad45c9e5074dd8496bbe473f2972d197a43edaa2042325b1c728f23affb63",
+      "bytes": 9071
+    },
+    {
+      "name": "shared/renewal-final-call.mjs",
+      "source": "live/0636379f/shared/renewal-final-call.mjs",
+      "sha256": "5545c4748b1c345ab4b4fabc973e87ca3d29b3242d43149ab1a1bcd5923fab4b",
+      "bytes": 3453
+    },
+    {
+      "name": "signup-confirm.mjs",
+      "source": "live/0636379f/signup-confirm.mjs",
+      "sha256": "2ff71ef225d5cea338f398d9f7e900556b9be5a25d41de60c8500296a2b8c958",
+      "bytes": 4052
+    },
+    {
+      "name": "signup-screens22.mjs",
+      "source": "live/0636379f/signup-screens22.mjs",
+      "sha256": "4b6b35b43c6b4b2363b43be5533b978d03150f3427eb108bad812bbfa2a7ea93",
+      "bytes": 206185
+    },
+    {
+      "name": "staging-access.mjs",
+      "source": "live/0636379f/staging-access.mjs",
+      "sha256": "53533f0ea457bef58f01196ac68610766f701751487e3a3f5ade39468541470f",
+      "bytes": 8671
+    },
+    {
+      "name": "staging-bridge.mjs",
+      "source": "live/0636379f/staging-bridge.mjs",
+      "sha256": "77c7fa5f89f49c2c449e5bdf7ea128e625666cecf691ddda081a25dad44596bd",
+      "bytes": 3317
+    },
+    {
+      "name": "standard-name-check.mjs",
+      "source": "live/0636379f/standard-name-check.mjs",
+      "sha256": "8b204d693ff623b314e70b82e7fb23ec5fd4505c5b1525074fbcf1a4137903af",
+      "bytes": 3814
+    },
+    {
+      "name": "standard-qa-fixtures.mjs",
+      "source": "live/0636379f/standard-qa-fixtures.mjs",
+      "sha256": "cd5d4d91a36b6e98a207b51e9a3c46aa611ae7d9ec41dbeb0a5e2efbc030eb54",
+      "bytes": 19204
+    },
+    {
+      "name": "store.mjs",
+      "source": "live/0636379f/store.mjs",
+      "sha256": "03c899de1fb221159aa1a824c48886847295b085c25469a996216110fda32fee",
+      "bytes": 6673
+    },
+    {
+      "name": "ui.mjs",
+      "source": "live/0636379f/ui.mjs",
+      "sha256": "6590f15c8b942cd2c2eac86d539f018913ae15eed90ee41a2b43866db31d78a1",
+      "bytes": 11573
+    },
+    {
+      "name": "vfinal-coupons.mjs",
+      "source": "live/0636379f/vfinal-coupons.mjs",
+      "sha256": "7eb7c85b425322c73b3905ae3afd8b89b76bebd88535130d1a4f2aef1488cc14",
+      "bytes": 3287
+    },
+    {
+      "name": "vfinal-qa-authority.mjs",
+      "source": "live/0636379f/vfinal-qa-authority.mjs",
+      "sha256": "168b204f17915d21bbae4b08b4396c01c381901dbdb26c7d9143f931a098750a",
+      "bytes": 3111
+    },
+    {
+      "name": "your-request-qa.mjs",
+      "source": "live/0636379f/your-request-qa.mjs",
+      "sha256": "f924e0936f5ce141fb4b53bc96546585b51364561554694dd9e56c44ebe4cde1",
+      "bytes": 13760
+    }
+  ],
+  "bindings": {
+    "$comment": "Names the modules read from env, by how the code uses them. Targets, IDs and values are not recorded here: confirm them against the live Worker settings in Cloudflare before any wrangler deploy. Secrets stay in Cloudflare secrets; plain vars are kept by keep_vars = true.",
+    "confirmedAgainstLiveSettings": false,
+    "services": [
+      "QA_AUTH",
+      "NEXT_LV_SKIN_QA",
+      "QA_MEMBER_PAGES",
+      "KENJI_QA_BFF",
+      "BOOKING_SKIN",
+      "BLACKCARD_QA",
+      "QA_LINE_PROFILE",
+      "QA_STANDARD_READER"
+    ],
+    "r2": [
+      "QA_STORAGE",
+      "QA_CURATED_FLUSH_MEDIA"
+    ],
+    "kv": [],
+    "vars": [
+      "QA_ENABLED",
+      "PRIVATE_HANDOFF_QA",
+      "PRIVATE_QA_CUSTOMER_REGISTRATION_ENABLED",
+      "KENJI_QA_SYNTHETIC_CHAT_ENABLED",
+      "CARE_BACK_STAGING_MODE",
+      "LIFF_ID",
+      "LINE_LIFF_ID",
+      "QA_LIFF_ID",
+      "AIRTABLE_BASE_ID",
+      "QA_LINE_SUBJECT",
+      "PRIVATE_QA_CLIENT_BY_SUBJECT",
+      "PRIVATE_QA_MODEL_BY_VERIFIED_ID",
+      "PRIVATE_QA_VERIFIED_FIXTURE_CLIENT",
+      "MY_MMD_QA_MEMBER_SESSION",
+      "QA_LINE_CHANNEL_ID"
+    ],
+    "secrets": [
+      "AIRTABLE_API_KEY",
+      "QA_HOME_MEMBERSHIP_SECRET",
+      "QA_AUTH_RESOLVER_SECRET",
+      "LIFF_SESSION_SECRET",
+      "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES"
+    ],
+    "optional": {
+      "MY_MMD_VFINAL_STAGING_ORIGIN": "QA-only service binding to the release-specific V Final Origin.",
+      "MY_MMD_VFINAL_STAGING_RELEASE": "QA-only full Release ID verified against each Origin response.",
+      "$comment": "Read only after checking they exist; absent on c2e48dcd, so those features stay off. Not required for deploy.",
+      "PRIVATE_BOOKING_QA": "service (RPC) — private-handoff/served-adapter.mjs returns null / disabled when missing",
+      "LIFF_IDENTITY_KV": "kv — qa-home-wallet-readers.mjs returns null when missing"
+    }
   }
- ],
- "bindings": {
-  "$comment": "Names the modules read from env, by how the code uses them. Targets, IDs and values are not recorded here: confirm them against the live Worker settings in Cloudflare before any wrangler deploy. Secrets stay in Cloudflare secrets; plain vars are kept by keep_vars = true.",
-  "confirmedAgainstLiveSettings": false,
-  "services": [
-   "QA_AUTH",
-   "NEXT_LV_SKIN_QA",
-   "QA_MEMBER_PAGES",
-   "KENJI_QA_BFF",
-   "BOOKING_SKIN",
-   "BLACKCARD_QA",
-   "QA_LINE_PROFILE",
-   "QA_STANDARD_READER"
-  ],
-  "r2": [
-   "QA_STORAGE",
-   "QA_CURATED_FLUSH_MEDIA"
-  ],
-  "kv": [],
-  "vars": [
-   "QA_ENABLED",
-   "PRIVATE_HANDOFF_QA",
-   "PRIVATE_QA_CUSTOMER_REGISTRATION_ENABLED",
-   "KENJI_QA_SYNTHETIC_CHAT_ENABLED",
-   "CARE_BACK_STAGING_MODE",
-   "LIFF_ID",
-   "LINE_LIFF_ID",
-   "QA_LIFF_ID",
-   "AIRTABLE_BASE_ID",
-   "QA_LINE_SUBJECT",
-   "PRIVATE_QA_CLIENT_BY_SUBJECT",
-   "PRIVATE_QA_MODEL_BY_VERIFIED_ID",
-   "PRIVATE_QA_VERIFIED_FIXTURE_CLIENT",
-   "MY_MMD_QA_MEMBER_SESSION",
-   "QA_LINE_CHANNEL_ID"
-  ],
-  "secrets": [
-   "AIRTABLE_API_KEY",
-   "QA_HOME_MEMBERSHIP_SECRET",
-   "QA_AUTH_RESOLVER_SECRET",
-   "LIFF_SESSION_SECRET",
-   "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES"
-  ],
-  "optional": {
-   "MY_MMD_VFINAL_STAGING_ORIGIN": "QA-only service binding to the release-specific V Final Origin.",
-   "MY_MMD_VFINAL_STAGING_RELEASE": "QA-only full Release ID verified against each Origin response.",
-   "$comment": "Read only after checking they exist; absent on c2e48dcd, so those features stay off. Not required for deploy.",
-   "PRIVATE_BOOKING_QA": "service (RPC) — private-handoff/served-adapter.mjs returns null / disabled when missing",
-   "LIFF_IDENTITY_KV": "kv — qa-home-wallet-readers.mjs returns null when missing"
-  }
- }
 }
