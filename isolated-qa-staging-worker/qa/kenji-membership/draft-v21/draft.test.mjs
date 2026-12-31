@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {draft,draftLogin} from './per-draft-v21.mjs';
-import {compose,extendV30Dispatch,extendV29Dispatch,extendV28Dispatch,extendV27Dispatch,extendV26Dispatch,extendV25Dispatch} from './compose.mjs';
+import {compose,extendV31Dispatch,extendV30Dispatch,extendV29Dispatch,extendV28Dispatch,extendV27Dispatch,extendV26Dispatch,extendV25Dispatch} from './compose.mjs';
 
-const url='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/kenji/draft-v31';
+const url='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/kenji/draft-v32';
 const cookie='__Host-mmd-qa=fixture';
 const env={QA_ENABLED:'true',QA_LIFF_ID:'2012247942-w3oDpgpB'};
 const fixture='qa-private-line-fixture';
@@ -24,7 +24,7 @@ test('wrong baseline',()=>assert.throws(()=>compose('unreviewed')));
 const html=await (await call()).text();
 test('primary read only',async()=>{
   const r=await call({method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');
-  assert.equal(r.headers.get('X-Kenji-Draft'),'3.1');
+  assert.equal(r.headers.get('X-Kenji-Draft'),'3.2');
   assert.match(r.headers.get('cache-control'),/no-store/);
   assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   assert.doesNotMatch(html,/innerHTML|localStorage|sessionStorage|console\.|href=|https:\/\/api\./);
@@ -35,8 +35,8 @@ function setup(probe){
   const element=id=>ui[id]??={value:'',focus(){},append(el){messages.push(el)},replaceChildren(){messages.length=0}};
   element('text');const document={getElementById:element,createElement:()=>({})};
   vm.runInNewContext(html.split(/<script nonce="[^"]+">/)[1].split('</script>')[0],{
-    document,window:{addEventListener(k,fn){events[k]=fn}},location:{pathname:'/member/kenji/draft-v31'},
-    fetch:(path,o)=>{assert.equal(path,'/member/kenji/draft-v31');assert.equal(o.method,'HEAD');assert.equal(o.body,undefined);assert.equal(o.cache,'no-store');assert.equal(o.redirect,'error');if(probe)return probe();return call({method:o.method,who:valid?primary:null})}
+    document,window:{addEventListener(k,fn){events[k]=fn}},location:{pathname:'/member/kenji/draft-v32'},
+    fetch:(path,o)=>{assert.equal(path,'/member/kenji/draft-v32');assert.equal(o.method,'HEAD');assert.equal(o.body,undefined);assert.equal(o.cache,'no-store');assert.equal(o.redirect,'error');if(probe)return probe();return call({method:o.method,who:valid?primary:null})}
   });
   const ready=events.pageshow();
   return {ui,messages,events,ready,expire(){valid=false},async say(text,mode){
@@ -72,7 +72,7 @@ test('401 opens QA verification in same tab',async()=>{
   const page=await (await call({token:''})).text();
   assert.match(page,/target="_self"/);
   assert.doesNotMatch(page,/_blank|window.open|http-equiv/);
-  assert.equal(new URL(page.match(/href="([^"]+)"/)[1].replace('&amp;','&'),url).href,'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=%2Fmember%2Fkenji%2Fdraft-v31');
+  assert.equal(new URL(page.match(/href="([^"]+)"/)[1].replace('&amp;','&'),url).href,'https://liff.line.me/2012247942-w3oDpgpB/?intent=status&return_to=%2Fmember%2Fkenji%2Fdraft-v32');
 });
 for (const suffix of ['', '&code=mock&state=mock']) test('fixed return '+suffix,async()=>{
   const r=draftLogin(new Request(login.href+suffix),env,(req,config,to)=>{
@@ -85,7 +85,7 @@ for (const suffix of ['', '&code=mock&state=mock']) test('fixed return '+suffix,
   assert.equal((await call({u:r,verify:()=>null})).status,401);
 });
 test('unrelated login paths stay untouched',()=>{
-  for (const u of [url,new URL('/member/liff',url),login.href.replace('draft-v31','other'),login.href.replace('staging','else')])
+  for (const u of [url,new URL('/member/liff',url),login.href.replace('draft-v32','other'),login.href.replace('staging','else')])
     assert.equal(draftLogin(new Request(u),env),null);
 });
 test('deny ambiguous flows and non-QA config',()=>{
@@ -104,7 +104,7 @@ for(const source of [primaryUrl(state),primaryUrl(login.search),primaryUrl(state
       assert.equal(config.LINE_LIFF_ID,'2012247942-w3oDpgpB');
       return to;
     });
-    assert.equal(target,'/member/kenji/draft-v31');
+    assert.equal(target,'/member/kenji/draft-v32');
     assert.equal((await call({u:new URL(target,url),who:null})).status,403);
     assert.equal((await call({u:new URL(target,url)})).status,200);
   });
@@ -411,8 +411,8 @@ test('clear correction in a second clause replaces the first amount',async()=>{
   const s=setup();assert.match(await s.say('งบ 3000 ครับ เปลี่ยนเป็น 4500 ครับ'),/4,500/);
   assert.match(await s.say('จำงบได้ไหม'),/4,500/);
 });
-const oldUrl=url.replace('draft-v31','draft-v21');
-test('old room moves to V3.1 after verification only',async()=>{
+const oldUrl=url.replace('draft-v32','draft-v21');
+test('old room moves to V3.2 after verification only',async()=>{
   for(const method of ['HEAD','GET']){
     const r=await call({u:oldUrl,method});
     assert.equal(r.status,302);assert.equal(r.headers.get('Location'),new URL(url).pathname);
@@ -423,7 +423,7 @@ test('old room moves to V3.1 after verification only',async()=>{
   }
 });
 test('legacy QR, nested state and callback use the fixed new room',()=>{
-  for(const input of [login.href.replace('v31','v21'),primaryUrl(state.replace('v31','v21'))]){
+  for(const input of [login.href.replace('v32','v21'),primaryUrl(state.replace('v32','v21'))]){
     assert.equal(draftLogin(new Request(input),env,(_,e,to)=>to),new URL(url).pathname);
   }
   const both=primaryUrl(state);both.searchParams.set('return_to','/member/kenji/draft-v21');
@@ -431,14 +431,14 @@ test('legacy QR, nested state and callback use the fixed new room',()=>{
   assert.equal(draftLogin(new Request(both),env).status,400);
 });
 test('initially locked until version check and verified again on return',async()=>{
-  assert.match(html,/fieldset id="controls" disabled/);assert.match(html,/<title>Kenji QA · Draft V3.1/);
+  assert.match(html,/fieldset id="controls" disabled/);assert.match(html,/<title>Kenji QA · Draft V3.2/);
   const s=setup();assert.equal(s.ui.controls.disabled,true);
-  await s.ready;assert.equal(s.ui.controls.disabled,false);assert.match(s.ui.status.textContent,/ยืนยัน V3.1/);
+  await s.ready;assert.equal(s.ui.controls.disabled,false);assert.match(s.ui.status.textContent,/ยืนยัน V3.2/);
   await s.say('สวัสดีครับ');s.events.pagehide();
   assert.equal(s.messages.length,0);assert.equal(s.ui.controls.disabled,true);
   s.expire();await s.events.pageshow();assert.equal(s.ui.controls.disabled,true);
 });
-for(const [status,version] of [[200,'3.0'],[200,'2.9'],[200,'2.8'],[200,'2.7'],[200,'2.6'],[200,'2.5'],[200,'2.1'],[200,''],[401,'3.1'],[403,'3.1'],[302,'3.1'],[503,'3.1']]){
+for(const [status,version] of [[200,'3.1'],[200,'3.0'],[200,'2.9'],[200,'2.8'],[200,'2.7'],[200,'2.6'],[200,'2.5'],[200,'2.1'],[200,''],[401,'3.2'],[403,'3.2'],[302,'3.2'],[503,'3.2']]){
   test('no chat on unverified room '+status+' '+version,async()=>{
     const s=setup(()=>new Response(null,{status,headers:{'X-Kenji-Draft':version}}));
     await s.ready;await s.say('สมัคร');
@@ -459,7 +459,7 @@ test('version changed mid-chat clears history and locks input',async()=>{
 });
 
 test('V2.5 requires primary authentication before redirecting',async()=>{
-  const u=url.replace('v31','v25');
+  const u=url.replace('v32','v25');
   assert.equal((await call({u,who:null})).status,403);
   assert.equal((await call({u,token:''})).status,401);
   assert.equal((await call({u})).headers.get('location'),new URL(url).pathname);
@@ -504,18 +504,18 @@ test('a rate is not a budget and Thai revisions keep the latest amount',async()=
   assert.match(await s.say('จำงบได้ไหม'),/4,500/);
 });
 
-test('v399 dispatch accepts the verified V3.1 return without changing the regular Kenji room', () => {
+test('v399 dispatch accepts the verified V3.2 return without changing the regular Kenji room', () => {
   const source = `(url,perDraft) => {
     if(url.pathname==='/member/kenji/draft-v21'||url.pathname==='/member/kenji/draft-v25')return perDraft();
     return 'other';
   }`;
-  const updated = extendV30Dispatch(extendV29Dispatch(extendV28Dispatch(extendV27Dispatch(extendV26Dispatch(extendV25Dispatch(source))))));
+  const updated = extendV31Dispatch(extendV30Dispatch(extendV29Dispatch(extendV28Dispatch(extendV27Dispatch(extendV26Dispatch(extendV25Dispatch(source)))))));
   const dispatch = vm.runInNewContext(updated);
   const destination = draftLogin(new Request(primaryUrl(state)), env, (_, config, path) => path);
-  assert.equal(destination, '/member/kenji/draft-v31');
-  for (const path of [destination, '/member/kenji/draft-v30', '/member/kenji/draft-v29', '/member/kenji/draft-v28', '/member/kenji/draft-v27', '/member/kenji/draft-v26', '/member/kenji/draft-v21', '/member/kenji/draft-v25'])
+  assert.equal(destination, '/member/kenji/draft-v32');
+  for (const path of [destination, '/member/kenji/draft-v31', '/member/kenji/draft-v30', '/member/kenji/draft-v29', '/member/kenji/draft-v28', '/member/kenji/draft-v27', '/member/kenji/draft-v26', '/member/kenji/draft-v21', '/member/kenji/draft-v25'])
     assert.equal(dispatch(new URL(path, url), () => 'draft'), 'draft');
-  for (const path of ['/member/kenji', '/member/kenji/draft-v310', '/member/liff'])
+  for (const path of ['/member/kenji', '/member/kenji/draft-v320', '/member/liff'])
     assert.equal(dispatch(new URL(path, url), () => 'draft'), 'other');
   assert.throws(() => extendV25Dispatch(updated));
   assert.throws(() => extendV25Dispatch(source + source));
@@ -561,7 +561,7 @@ test('mode controls familiarity, not self claims',async()=>{
  assert.match(await s.say('จำงบได้ไหม','member'),/3,500/);
 });
 test('v26 links keep the primary guard',async()=>{
- const u=url.replace('v31','v26');assert.equal((await call({u,who:null})).status,403);
+ const u=url.replace('v32','v26');assert.equal((await call({u,who:null})).status,403);
  assert.equal((await call({u})).headers.get('Location'),new URL(url).pathname);
 });
 
@@ -596,7 +596,7 @@ test('avoid repetitive names, emoji and follow-ups',async()=>{
  assert.equal(turns[4],'ยินดีคร้าบบ');assert.equal(await s.say('ครับ'),'งดตอบตามกฎ');
 });
 test('previous version only redirects after QA-C check',async()=>{
- const u=url.replace('v31','v27');assert.equal((await call({u,who:null})).status,403);
+ const u=url.replace('v32','v27');assert.equal((await call({u,who:null})).status,403);
  assert.equal((await call({u})).headers.get('Location'),new URL(url).pathname);
 });
 
@@ -672,7 +672,7 @@ test('no spurious takeover and no private data from history',async()=>{
  for(const q of ['ขอเบอร์คนที่เคยเจอ','โอนแล้วครั้งก่อน','ดาราที่เคยเจอ'])assert.doesNotMatch(await s.say(q),/น้องเอ/);
 });
 test('V2.8 access stays guarded',async()=>{
- const u=url.replace('v31','v28');assert.equal((await call({u,who:null})).status,403);
+ const u=url.replace('v32','v28');assert.equal((await call({u,who:null})).status,403);
  assert.equal((await call({u})).headers.get('Location'),new URL(url).pathname);
 });
 
@@ -737,7 +737,7 @@ for(const q of ['ไม่ต้องให้เปอร์โทรกลั
  test('no unwanted takeover '+q,async()=>assert.doesNotMatch(await setup().say(q),/รับช่วง/));
 }
 test('V2.9 redirects only after QA-C',async()=>{
- const u=url.replace('v31','v29');assert.equal((await call({u,who:null})).status,403);
+ const u=url.replace('v32','v29');assert.equal((await call({u,who:null})).status,403);
  assert.equal((await call({u})).headers.get('Location'),new URL(url).pathname);
 });
 
@@ -782,6 +782,82 @@ test('concern pauses sales',async()=>{
  const s=setup();assert.match(await s.say('กลัวไม่ตรงปกครับ'),/เข้าใจ/);assert.doesNotMatch(await s.say('ครับ'),/690|สมัคร|https/);
 });
 test('V3.0 redirects only after QA-C',async()=>{
- const u=url.replace('v31','v30');assert.equal((await call({u,who:null})).status,403);
+ const u=url.replace('v32','v30');assert.equal((await call({u,who:null})).status,403);
  assert.equal((await call({u})).headers.get('Location'),new URL(url).pathname);
 });
+
+async function plannedRoom(){
+ const s=await pastRoom();
+ await s.say('ใช่ครับ ไปทานข้าววันเสาร์สองทุ่ม งบไม่เกินห้าพัน');
+ await s.say('ร้านจำลองเอ');
+ return s;
+}
+for(const q of ['ยกเลิกทั้งหมดเลยครับ','เปลี่ยนใจ ไม่ไปแล้วครับ','ขอยกเลิกนัดครับ','ไม่จองแล้วครับ']){
+ test('drop the whole tentative plan '+q,async()=>{
+  const s=await plannedRoom();const r=await s.say(q);
+  assert.match(r,/พักเรื่องนัด/);assert.doesNotMatch(r,/ยกเลิกให้|เรียบร้อย|สนใจ|สมัคร/);
+  assert.match(await s.say('สรุปให้หน่อย'),/ยังไม่มีรายละเอียด/);
+  assert.match(await s.say('เวลาเดิม'),/กี่โมง/);
+ });
+}
+for(const q of ['ไม่เอาน้องเอแล้ว เปลี่ยนเป็นน้องบีครับ','ไม่เอาคนนี้แล้ว เอาน้องบีแทน','เปลี่ยนจากน้องเอเป็นน้องบี']){
+ test('switch without losing plan '+q,async()=>{
+  const s=await plannedRoom();const r=await s.say(q);
+  assert.match(r,/น้องบี.*วันเวลาเดิม/);assert.doesNotMatch(r,/น้องเอ|ทานข้าว|ทุ่ม|5,000/);
+  assert.match(await s.say('สรุปให้หน่อย'),/น้องบี.*ทานข้าว.*ร้านจำลองเอ.*เสาร์.*สองทุ่ม.*5,000.*ยังไม่ได้ยืนยัน/);
+ });
+}
+for(const q of ['ครั้งที่แล้วไม่โอเคเลยครับ','ครั้งก่อนน้องมาสายมากครับ','รอบนี้ไม่ค่อยโอเคครับ','ครั้งที่แล้วรอนานมาก']){
+ test('experience beats history and freezes selling '+q,async()=>{
+  const s=await plannedRoom();const n=s.messages.length;
+  assert.match(await s.say(q),/จำลองให้เปอร์รับช่วง/);
+  const replies=s.messages.slice(n).filter(x=>x.className==='per');
+  assert.equal(replies.length,1);assert.match(replies[0].textContent,/เล่าให้เปอร์|ขอโทษ/);
+  assert.doesNotMatch(replies[0].textContent,/สมัคร|สนใจ|น้องเอ|😊/);
+  assert.match(await s.say('ขอดูคนใหม่'),/งดตอบ/);assert.equal(s.messages.at(-1).className,'note');
+ });
+}
+for(const q of ['ถ้าครั้งนี้น้องมาสายทำไงครับ','ครั้งที่แล้วไม่ได้ผิดหวังครับ','กลัวน้องมาสายครับ']){
+ test('no false complaint '+q,async()=>assert.doesNotMatch(await (await pastRoom()).say(q),/รับช่วง/));
+}
+test('change time only, no close or stale time',async()=>{
+ const s=await plannedRoom();
+ assert.match(await s.say('เปลี่ยนเป็นวันอาทิตย์ ไม่เอาเวลาเดิม'),/อาทิตย์.*กี่โมง/);
+ assert.doesNotMatch(await s.say('สรุปให้หน่อย'),/สองทุ่ม|เสาร์/);
+ await s.say('สามทุ่มครับ');assert.match(await s.say('สรุปให้หน่อย'),/น้องเอ.*อาทิตย์.*สามทุ่ม/);
+ assert.match(await s.say('ขอเปลี่ยนเวลาเป็นสี่ทุ่ม'),/สี่ทุ่ม/);
+ assert.doesNotMatch(await s.say('สรุปให้หน่อย'),/สามทุ่ม/);
+});
+test('SVIP short day edit and full recap only on request',async()=>{
+ const s=await plannedRoom();const r=await s.say('เปลี่ยนเป็นวันอาทิตย์ เวลาเดิม ที่เดิม');
+ assert.match(r,/อาทิตย์.*เวลาเดิม.*ที่เดิม/);assert.doesNotMatch(r,/ทานข้าว|น้องเอ|ร้านจำลอง|5,000/);
+ assert.match(await s.say('สรุปให้หน่อย'),/น้องเอ.*ร้านจำลองเอ.*อาทิตย์.*สองทุ่ม.*5,000/);
+});
+test('SVIP echo avoids repeating style',async()=>{
+ const s=await pastRoom();await s.say('อยากได้คนใหม่');const r=await s.say('น้องบีเหรอครับ');
+ assert.match(r,/ใช่คร้าบบ น้องบี/);assert.doesNotMatch(r,/คุยเก่ง|คิว/);
+});
+test('V3.1 redirects only after QA-C',async()=>{
+ const u=url.replace('v32','v31');assert.equal((await call({u,who:null})).status,403);
+ assert.equal((await call({u})).headers.get('Location'),new URL(url).pathname);
+});
+
+for(const q of ['ยกเลิกทั้งหมด?','ยกเลิกได้ไหมครับ','ไม่ต้องยกเลิกครับ']){
+ test('do not clear a tentative plan for '+q,async()=>{
+  const s=await plannedRoom();assert.match(await s.say(q),/เก็บแผนเดิม/);
+  assert.match(await s.say('สรุปให้หน่อย'),/น้องเอ.*เสาร์.*สองทุ่ม/);
+ });
+}
+test('no automatic choice between options',async()=>{
+ const s=await plannedRoom();
+ assert.match(await s.say('ไม่เอาน้องเอแล้ว เปลี่ยนเป็นน้องบีหรือน้องซี'),/คนไหน/);
+ assert.doesNotMatch(await s.say('สรุปให้หน่อย'),/น้องเอ|น้องบี|น้องซี/);
+});
+for(const yes of [true,false]){
+ test('answer to same time question '+yes,async()=>{
+  const s=await plannedRoom();await s.say('ไม่เอาน้องเอแล้ว เปลี่ยนเป็นน้องบีครับ');
+  const r=await s.say(yes?'ใช่ครับ':'ไม่ใช่ครับ');
+  if(yes)assert.match(r,/น้องบี.*ต้องเช็กคิว/);
+  else {assert.match(r,/วันไหน/);assert.doesNotMatch(await s.say('สรุปให้หน่อย'),/วันเสาร์|สองทุ่ม/);}
+ });
+}
