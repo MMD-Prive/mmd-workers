@@ -25,7 +25,18 @@ export function extendV29Dispatch(entry) {
   return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v29'||url.pathname==='/member/kenji/draft-v30')return perDraft");
 }
 
+export function extendV30Dispatch(entry) {
+  const marker = "||url.pathname==='/member/kenji/draft-v30')return perDraft";
+  assert.equal(entry.split(marker).length, 2);
+  return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v30'||url.pathname==='/member/kenji/draft-v31')return perDraft");
+}
+
 export function compose(entry) {
+  const current = createHash('sha256').update(entry).digest('hex') ===
+    '5c5627f092e185762718d69cd0b9c81dd022305c540c4e79fd51ea8df47d794f';
+  return extendV30Dispatch(current ? entry : composeV30(entry));
+}
+function composeV30(entry) {
   const current = createHash('sha256').update(entry).digest('hex') ===
     'd4f8278e2300cf2b02aee6130baf2dc344f62a9412b04fba9aeaec6bb06ff05f';
   return extendV29Dispatch(current ? entry : composeV29(entry));
