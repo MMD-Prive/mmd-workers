@@ -1,3 +1,4 @@
+import { adminSurfaceCss } from "../../webflow/global/admin-night-surfaces.mjs";
 import { usesMmsWorkspace } from "../../webflow/global/mms-workspace-theme-v1.mjs";
 
 const night = `
@@ -197,7 +198,7 @@ export async function applyAdminNight(request, response) {
   html = html.replace(/<html\b[^>]*>/i, tag => tag
     .replace(/ data-(?:sigil-internal|sigil-ceo)-theme="[^"]*"/gi, "")
     .replace(/>$/, ' data-sigil-internal-theme="night-2027">'))
-    .replace(/<\/head>/i, () => `<style id="night-2027"${nonce ? ` nonce="${nonce}"` : ""}>${login ? loginCss : night}${payments ? paymentNight : ""}</style></head>`);
+    .replace(/<\/head>/i, () => `<style id="night-2027"${nonce ? ` nonce="${nonce}"` : ""}>${login ? loginCss : night + adminSurfaceCss(path)}${payments ? paymentNight : ""}</style></head>`);
 
   const headers = new Headers(response.headers);
   for (const key of ["content-length", "content-encoding", "etag"]) headers.delete(key);
