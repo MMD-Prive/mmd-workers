@@ -268,7 +268,59 @@ async function composeStatus(input,output){
   return manifest;
 }
 
+// Keep the pinned Home renderer intact. Run only in the QA adapter after
+// its runtime digest check, before it binds fetch to the live-session guard.
+export const HOME_BASE='40ef1acf-5521-4ea9-b5f1-06477a6c250d';
+const HOME_ENTRY='188216e59eb4572ea98a0286de1332cb0b6497d84d4b8841b1ce46b18d736cc7';
+export function preferPublicReceipts(source,once){
+  const start=source.indexOf("    if(world==='public'){\n      const profile=await fetch('/member/kenji/profile'");
+  const end=source.indexOf("    if(world==='private'){",start);
+  const valid="    if(!data.ok||data.world!==world||!Array.isArray(data.rows))throw Error();";
+  if(start<0||end<=start||source.indexOf(valid)<end)throw Error('QA receipt reader drift');
+  // Preserve the existing Curated demo only for a successful empty lookup.
+  // A failed lookup must never show the demo in place of a confirmed receipt.
+  const demo=source.slice(start,end);
+  once(demo,'');
+  once(valid,[
+    valid,
+    "    if(world==='public'&&data.rows.length){",
+    "      const tiers=new Set(['MMD Member','Elite']);",
+    "      for(const row of data.rows){",
+    "        if(!tiers.delete(row.label)||typeof row.ref!=='string'||!/^[a-f0-9]{5}$/.test(row.ref)||",
+    "           typeof row.end!=='string'||!(Date.parse(row.end)>Date.now()))throw Error();",
+    "      }",
+    "      if(badge)badge.textContent='QA · MY STATUS · ถาม Kenji ↗';",
+    "    }",
+    demo.replace("if(world==='public'){","if(world==='public'&&!data.rows.length){")
+  ].join('\n'));
+}
+
+export function patchHomeStatus(entry,home){
+  if(sha256(entry)!==HOME_ENTRY||sha256(home)!=='91aeaec4a0765a65feb437fd745d2373e9313ef7b935debece462f83d6cf6125')
+    throw Error('Home QA source mismatch');
+  const anchor="  once('async function readHome(rt,m){',";
+  if(entry.split(anchor).length!==2)throw Error('Home QA adapter mismatch');
+  return entry.replace(anchor,()=>'  ('+preferPublicReceipts.toString()+')(source,once);\n'+anchor);
+}
+
+async function composeHomeStatus(input,output){
+  const name='entry3250.mjs';
+  const before=await readFile(join(input,name),'utf8');
+  const after=patchHomeStatus(before,await readFile(join(input,'home-grants.mjs'),'utf8'));
+  const manifest={worker:TARGET,base_version:HOME_BASE,scope:'home-status',modules:{
+    [name]:{before:sha256(before),after:sha256(after),bytes:Buffer.byteLength(after)}
+  }};
+  await mkdir(output,{recursive:false});
+  await writeFile(join(output,name),after,{flag:'wx'});
+  await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+  return manifest;
+}
+
 export async function compose(input,output,repoRoot,version,scope='signup'){
+  if(scope==='home-status'){
+    if(version!==HOME_BASE)throw Error('Home QA version mismatch');
+    return composeHomeStatus(input,output);
+  }
   if(scope==='status-cards'){
     if(version!==STATUS_BASE)throw Error('Status QA version mismatch');
     return composeStatus(input,output);
@@ -322,7 +374,6 @@ export async function compose(input,output,repoRoot,version,scope='signup'){
 }
 if(process.argv[1]&&await realpath(resolve(process.argv[1])).catch(()=>null)===fileURLToPath(import.meta.url)){
   const [,,input,output,repoRoot,version,scope]=process.argv;
-  if(!input||!output||!repoRoot||!version)throw Error('usage: node compose-3943.mjs <v444-or-v445-export> <new-delta-directory> <candidate-repo-root> <active-version-id> [news]');
+  if(!input||!output||!repoRoot||!version)throw Error('usage: node compose-3943.mjs <pinned-qa-export> <new-delta-directory> <candidate-repo-root> <active-version-id> [signup|news|elite-preview|elite-input|status-cards|home-status]');
   console.log(JSON.stringify(await compose(resolve(input),resolve(output),resolve(repoRoot),version,scope),null,2));
 }
-

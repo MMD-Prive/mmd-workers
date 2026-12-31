@@ -140,3 +140,45 @@ test('MY STATUS renders 4 separate dry-run fixtures, rejects cross-world data an
   };
   assert.equal((await renderStatusCards(lookup,leak,confirmedStatusText)).status,503);
 });
+
+import {runInNewContext} from 'node:vm';
+import {preferPublicReceipts,patchHomeStatus,HOME_BASE} from './compose-3943.mjs';
+
+test('Home patch rejects a stale deployment, modified input or missing anchors',async()=>{
+  assert.notEqual(HOME_BASE,ELITE_INPUT_BASE);
+  await assert.rejects(compose('','','',ELITE_INPUT_BASE,'home-status'),/version mismatch/);
+  assert.throws(()=>patchHomeStatus('',''),/source mismatch/);
+  assert.throws(()=>preferPublicReceipts('',()=>{}),/reader drift/);
+});
+
+test('Public Home reads confirmed rows before Curated and never masks a failed lookup',async()=>{
+  let source=[
+    "    if(world==='public'){",
+    "      const profile=await fetch('/member/kenji/profile');",
+    "      return profile;",
+    "    }",
+    "    if(world==='private'){return 'private';}",
+    "    if(!data.ok||data.world!==world||!Array.isArray(data.rows))throw Error();",
+    "    return data.rows;"
+  ].join('\n');
+  preferPublicReceipts(source,(a,b)=>{
+    assert.equal(source.split(a).length,2);
+    source=source.replace(a,()=>b);
+  });
+  const run=runInNewContext('(async (world,data,fetch,badge)=>{'+source+'})');
+  let calls=0;
+  const lookup=async path=>{calls++;assert.equal(path,'/member/kenji/profile');return 'demo';};
+  const show=rows=>run('public',{ok:true,world:'public',rows},lookup,{});
+  const member={label:'MMD Member',ref:'03501',end:new Date(Date.now()+86400000).toISOString()};
+  const elite={...member,label:'Elite',ref:'00002'};
+  for(const rows of [[member],[elite],[member,elite]])assert.deepEqual(await show(rows),rows);
+  for(const row of [{label:'Standard'},{label:'Premium'},{end:null},{end:'2020-01-01'},{ref:'bad'}])
+    await assert.rejects(show([{...member,...row}]));
+  await assert.rejects(show([member,member]));
+  await assert.rejects(run('public',{ok:true,world:'private',rows:[]},lookup,{}));
+  await assert.rejects(run('public',{ok:false,world:'public',rows:[]},lookup,{}));
+  assert.equal(await run('private',null,lookup,{}),'private');
+  assert.equal(calls,0);
+  assert.equal(await show([]),'demo');
+  assert.equal(calls,1);
+});
