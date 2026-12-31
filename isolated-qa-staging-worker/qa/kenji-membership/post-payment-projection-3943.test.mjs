@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CANDIDATE_SHA,runSignup22PostPaymentCheck,runEliteCardPreview} from './post-payment-projection-3943.mjs';
-import {resumeNews,NEWS_BASE,patchNews,patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose,ELITE_BASE,patchElitePreviewHandoff} from './compose-3943.mjs';
+import {resumeNews,NEWS_BASE,patchNews,patchHandoff,BASE_VERSION,SOURCE_PINS,SOURCE_SHA,compose,ELITE_BASE,patchElitePreviewHandoff,ELITE_INPUT_BASE,isElitePreviewQuery,patchEliteInputHandoff} from './compose-3943.mjs';
 
 test('QA adapter uses exact reviewed-proof write-through on four existing synthetic paid entitlements, with no external fetch',async()=>{
   const oldFetch=globalThis.fetch;
@@ -86,3 +86,25 @@ test('Elite QA composer rejects a stale release or unpinned handoff',async()=>{
   assert.throws(()=>patchElitePreviewHandoff('unexpected source'),/drift/);
 });
 
+
+test('Elite preview accepts only the observed ChatGPT UTM on the existing QA query',()=>{
+  const path='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-membership/signup/post-payment-check';
+  const check=q=>isElitePreviewQuery(new URL(path+q));
+  assert.equal(check('?candidate=3943&view=elite-card'),true);
+  assert.equal(check('?candidate=3943&view=elite-card&utm_source=chatgpt.com'),true);
+  assert.equal(check('?utm_source=chatgpt.com&view=elite-card&candidate=3943'),true);
+  for(const q of ['?candidate=3943','?view=elite-card','?candidate=3982&view=elite-card',
+    '?candidate=3943&view=premium-card','?candidate=3943&view=elite-card&utm_source=other',
+    '?candidate=3943&view=elite-card&utm_source=chatgpt.com&utm_source=chatgpt.com',
+    '?candidate=3943&view=elite-card&candidate=3943',
+    '?candidate=3943&view=elite-card&view=elite-card',
+    '?candidate=3943&view=elite-card&unknown=x',
+    '?candidate=3943&view=elite-card&return_to=x']){
+    assert.equal(check(q),false,q);
+  }
+});
+test('Elite input delta is version pinned and cannot patch an unverified handoff',async()=>{
+  assert.equal(ELITE_INPUT_BASE,'9d63cec1-0d59-4857-b855-911b81ae599a');
+  await assert.rejects(compose('','','',ELITE_BASE,'elite-input'),/version mismatch/);
+  assert.throws(()=>patchEliteInputHandoff('unverified source'),/drift/);
+});
