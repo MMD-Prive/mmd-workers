@@ -91,15 +91,15 @@ test('a session-change notification cancels an in-flight final owner check',asyn
  assert.doesNotMatch(html,/OLD-ACCOUNT/);assert.match(html,/กรุณาตรวจบัญชีอีกครั้ง/);
 });
 
-test('missing account marker fails closed before reading owner or receipts',async()=>{
+for (const world of ['sigil','curated']) test(`missing account marker fails closed for ${world}`,async()=>{
  const script=await readFile(new URL('../src/my-mmd-owned-job-view.js',import.meta.url),'utf8');
  let reads=0,html='';
- const ctx={RT:{LIVE:new Set(),PAGES:{},rt:{session:'ok'}},current:'owned-job-receipts',world:'sigil',bind(){},
+ const ctx={RT:{LIVE:new Set(),PAGES:{},rt:{session:'ok'}},current:'owned-job-receipts',world,bind(){},
   app:{replaceChildren(){},querySelector(){return null}},document:{cookie:'',body:{dataset:{}},visibilityState:'visible',addEventListener(){}},
   window:{addEventListener(){}},fetch:async()=>{reads++;throw Error()},location:{reload(){}},URL,go(){},
   render(){html=ctx.RT.PAGES['owned-job-receipts']()}};
  vm.runInNewContext(script,ctx);ctx.render();await new Promise(r=>setImmediate(r));
- assert.equal(reads,0);assert.match(html,/กรุณาเข้า MY MMD ใหม่/);
+ assert.equal(reads,0);assert.match(html,world==='sigil'?/กรุณาเข้า SĪGIL ใหม่/:/กรุณาเข้า MY MMD ใหม่/);
 });
 
 test('unchanged account marker permits the verified owner response to render',async()=>{
