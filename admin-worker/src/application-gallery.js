@@ -1,19 +1,24 @@
-import { paper, wall, arc, lines } from "./application-art.js";
+import { paper, wall, arc, sigilLogo, mmdLogo } from "./application-art.js";
 
 export function applicationStyle(isPrivate) {
   const background = isPrivate
-    ? 'linear-gradient(90deg,#080809 0%,#080809da 32%,transparent 92%),url('+wall+') right center/cover'
-    : 'linear-gradient(90deg,#f7eee4 0%,#f7eee4ed 34%,transparent 86%),url('+paper+') center 60%/cover';
+    ? 'linear-gradient(90deg,#080809 0%,#0808099c 32%,transparent 83%),url('+wall+') center center/cover'
+    : 'linear-gradient(90deg,#1e3246 0%,#20384cee 36%,#31566755 90%),url('+paper+') center 60%/cover #315968';
   return `
 @layer adminNight {
 #list:has(.ap-entry){padding:9px;display:grid;grid-auto-rows:max-content;align-content:start;max-height:max(410px,76vh)!important;gap:14px;grid-template-columns:minmax(0,1fr)}
 .ap-entry{container-type:inline-size;min-width:0;padding:0!important;overflow:hidden;border-radius:17px;--ap-ink:#f2f2f3;--ap-base:#19191c;--ap-key:#ddc69a;--ap-edge:#c5b18b66;--ap-btn:#c5b18b;--ap-on:#080809}
-.ap-entry.ap-light{--ap-ink:#301e20;--ap-base:#faf6f0;--ap-key:#642b33;--ap-edge:#9b736766;--ap-btn:#642b33;--ap-on:#fff}
-.ap-entry .ap-face{position:relative;isolation:isolate;display:grid;align-content:center;gap:14px;padding:17px 44% 17px 5%;min-height:clamp(174px,52cqw,250px);background:${background};color:var(--ap-key);overflow-wrap:anywhere}
-.ap-face:before{content:"";position:absolute;inset:0;z-index:-1;background:url(${isPrivate?lines:arc}) right center/cover;mask-image:linear-gradient(90deg,transparent 15%,black 75%);opacity:.62}
-.ap-face .ap-title{font:normal clamp(28px,10.5cqw,54px)/1 Georgia,serif;letter-spacing:${isPrivate?'.09em':'-.04em'}}
+.ap-entry.ap-light{--ap-ink:#203140;--ap-base:#f1ede5;--ap-key:#254451;--ap-edge:#25445144;--ap-btn:#263e52;--ap-on:#fff}
+.ap-entry .ap-face{position:relative;isolation:isolate;display:grid;align-content:start;gap:10px;padding:18px 44% 17px 5%;min-height:clamp(174px,52cqw,250px);background:${background};color:var(--ap-key);overflow-wrap:anywhere}
+.ap-light .ap-face{background-blend-mode:normal,luminosity,normal;color:#fffaf1}
+.ap-light .ap-face:before{content:"";position:absolute;inset:0;z-index:-1;background:url(${arc}) right center/cover;mask-image:linear-gradient(90deg,transparent 22%,black 88%);opacity:.43}
+.ap-face .ap-title{font:normal clamp(28px,9cqw,46px)/1.05 Georgia,serif;letter-spacing:-.03em;margin-top:12px}
+.ap-dark .ap-face .ap-title{font:600 10px system-ui;letter-spacing:.16em;text-transform:uppercase;margin-top:14px}
 .ap-face .ap-id{font:10px/1.35 system-ui;letter-spacing:.07em}
-.ap-face .ap-wordmark{font:bold 10px system-ui;letter-spacing:.18em}
+.ap-face .ap-wordmark{display:block;width:clamp(52px,16cqw,72px);aspect-ratio:240/103;background:url(${isPrivate?sigilLogo:mmdLogo}) center/contain no-repeat;overflow:hidden;text-indent:-1000px;white-space:nowrap;filter:brightness(0) invert(1)}
+.ap-dark .ap-face .ap-wordmark{aspect-ratio:2;width:100px;max-width:100%;filter:none;margin:-9px 0 -9px -20px}
+.ap-entry .ap-face{grid-template-columns:minmax(0,1fr)}
+.ap-face .ap-id{opacity:.9}
 .ap-entry .ap-shot{position:absolute;right:3%;top:7%;width:40%;height:86%;padding:0;border:1px solid var(--ap-edge)!important;background:var(--ap-base)!important;color:var(--ap-ink)!important;border-radius:12px;overflow:hidden;cursor:zoom-in;opacity:1}
 .ap-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 24%}
 .ap-entry [hidden],.ap-modal [hidden]{display:none!important}
@@ -120,7 +125,7 @@ function mountApplications(root, rows, read, isPrivate) {
     card.dataset.application=a.application_id;
     const face=document.createElement('div');
     face.className='ap-face';
-    face.innerHTML='<div class="ap-wordmark">'+(isPrivate?'PRIVATE MODEL':'MMD PRIVÉ')+'</div><div class="ap-title">'+(isPrivate?'SĪGIL':'Curated')+'</div><div class="ap-id"></div><button class="ap-shot" type="button" aria-label="ขยายรูปผู้สมัคร" disabled><span></span><div class="ap-count" aria-live="polite">กำลังโหลด…</div></button>';
+    face.innerHTML='<div class="ap-wordmark">'+(isPrivate?'SĪGIL System':'MMD Privé')+'</div><div class="ap-title">'+(isPrivate?'Private Model':'Curated')+'</div><div class="ap-id"></div><button class="ap-shot" type="button" aria-label="ขยายรูปผู้สมัคร" disabled><span></span><div class="ap-count" aria-live="polite">กำลังโหลด…</div></button>';
     face.querySelector('.ap-id').textContent=a.application_id;
     const info=document.createElement('div');
     info.className='ap-info';
