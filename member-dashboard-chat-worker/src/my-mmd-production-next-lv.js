@@ -54,6 +54,9 @@ async function previewProxy(request, env, upstreamPath, page, release, homeEntry
       if (hex !== '4298390bad29ed5ad621e632ce2d583429fdec960466132ee5622841c430ff41') return previewEmpty(503);
     }
     body = homeEntry ? attachOwnedJobLink(attachMemberFlushHomeEntry(html)) : html;
+    if (/<div\b[^>]*\bid=["']app["']/.test(body) && body.split('</body>').length === 2 && !body.includes('/my-mmd/profiles/social.js')) {
+      body = body.replace('</body>', '<script defer src="/my-mmd/profiles/social.js"></script></body>');
+    }
   }
   return new Response(body, {
     status: 200,

@@ -1,3 +1,4 @@
+import { socialClub, profileSocial } from './my-mmd-social-club.mjs';
 import { words, style, renderCuratedFlushGrid, curatedFlushGalleryScript, memberFlushItemUrls } from '../../shared/member-flush-gallery.mjs';
 import { renderModelProfile } from '../../r5/vfinal/presentation.mjs';
 import { memberFlushProfileAssets } from './artifacts/member-flush-profile-assets.mjs';
@@ -72,7 +73,10 @@ export function isMemberFlushPageRequest(request) {
 
 function staticResponse(request, path) {
   let contentType, body;
-  if (path === ROOT + '/home-2027.css') {
+  if (path === ROOT + '/social.js') {
+    contentType = 'text/javascript; charset=utf-8';
+    body = '(' + socialClub.toString() + ')();';
+  } else if (path === ROOT + '/home-2027.css') {
     contentType = 'text/css; charset=utf-8';
     body = memberHomeHeaderStyle();
   } else if (path === ROOT + '/home-2027.svg') {
@@ -186,7 +190,7 @@ async function renderPage(request, env, target, assetBase) {
       + '[data-curated-site-header]:not([hidden]) + main.shell[data-curated-gallery]{padding-top:0}</style>'
       + '<script defer src="/my-mmd/profiles/entry.js"></script></head>')
       .replace('<main class="shell">', '<main class="shell" data-curated-gallery>');
-    return htmlResponse(request, decorated);
+    return htmlResponse(request, profileSocial(decorated, id, params.lang));
   }
   if (!Array.isArray(data.items) || data.items.length > 9 || data.items.some(item => !safeItem(item, params.scope))
     || new Set(data.items.map(item => item.id)).size !== data.items.length) return fail(503, t.unavailable);

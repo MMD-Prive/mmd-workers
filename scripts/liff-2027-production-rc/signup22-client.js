@@ -421,6 +421,20 @@ async function myStatus(data) {
     item(panel, 'b', names[level] + (statusText[lifecycle] ? ' · ' + statusText[lifecycle] : ''));
     item(panel, 'p', expiry ? 'ใช้งานได้ถึง ' + expiry : 'ยังไม่มีวันหมดอายุที่ยืนยันได้');
   }
+  if (verified && world === 'public') {
+    const social = item(plans, 'nav', '', 'panel');
+    social.setAttribute('aria-label', 'MMD Social Club');
+    item(social, 'p', 'ระหว่างที่รอใครบางคน…');
+    for (const [name, href] of [['Facebook', 'https://www.facebook.com/mmdprive.bkk'], ['Telegram', 'https://t.me/per_mmd']]) {
+      const link = item(social, 'a', name + ' ↗', 'secondary-action');
+      link.href = href;
+      link.rel = 'noopener noreferrer';
+      link.referrerPolicy = 'no-referrer';
+      link.target = '_blank';
+      link.addEventListener('click', () => window.dispatchEvent(new CustomEvent('mmd:social-click',
+        { detail: { placement: 'status', content: name.toLowerCase() } })));
+    }
+  }
   if (verified && ['active', 'grace', 'expired'].includes(lifecycle)) action('ตรวจสิทธิ์ต่ออายุ', () => go('renew'));
   action('กลับหน้าหลัก', home, verified && ['active', 'grace', 'expired'].includes(lifecycle) ? 'secondary-action' : 'cta');
 }
