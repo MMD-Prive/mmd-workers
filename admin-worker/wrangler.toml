@@ -1148,6 +1148,8 @@ binding = "CAL_SYNC_WORKER"
 service = "cal-sync-worker"
 
 [vars]
+# Every job button in the model's LINE card. Must match events-worker. Off until the owner approves.
+MODEL_LINE_STEPS_ENABLED = "false"
 INTERNAL_LOVABLE_ORIGIN = "https://mmd-os.lovable.app"
 MODEL_CARD_AUTO_ENABLED = "false"
 HYPE_JOB_DAILY_ENABLED = "true"

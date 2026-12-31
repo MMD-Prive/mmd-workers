@@ -1,7 +1,8 @@
-// Two taps in LINE, kept as a safety record. Never a job step, payment step or payout input.
+// The model's LINE card: links and the safety record of taps. A tap record is never a payment step or payout input.
 import { notificationDigest } from './payment-notification-outbox.mjs';
 
 export const MODEL_TAP_PATH = '/v1/model/tap';
+export const CARD_KINDS = ['offer', 'ack', 'travel', 'arrived', 'left'];
 const ROOT = 'model-checkin/v1/', LIFE_MS = 24 * 3600000;
 const bucketOf = env => {
   const bucket = env.SESSION_COMPLETION_STATE || env.PRIVATE_MODEL_MEDIA;
@@ -15,7 +16,7 @@ const tapKey = async (sessionId, kind) => `${ROOT}taps/${await notificationDiges
 // A random link per question. Only its digest is stored, so reading storage does not reveal a working link.
 export async function createTapLink(env, { sessionId, modelId, kind, start, expected }, now) {
   const token = [...crypto.getRandomValues(new Uint8Array(24))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  await save(bucketOf(env), `${ROOT}links/${await notificationDigest(token)}.json`, { session_id: sessionId, model_record_id: modelId, kind, start, expected, expires_at: now + LIFE_MS });
+  await save(bucketOf(env), `${ROOT}links/${await notificationDigest(token)}.json`, { session_id: sessionId, model_record_id: modelId, kind, start, expected, expires_at: ['offer', 'ack'].includes(kind) ? expected : now + LIFE_MS });
   return `https://mmdbkk.com${MODEL_TAP_PATH}?t=${token}`;
 }
 export async function readTapLink(env, token, now) {
@@ -37,9 +38,10 @@ export async function readTaps(env, sessionId, start) {
 }
 
 export function checkinMessage(kind, link, clock) {
-  const text = kind === 'arrived' ? `ถึงยังครับ (นัด ${clock} น.)` : 'กลับแล้วใช่ไหมครับ';
+  const text = { offer: 'มีงานใหม่ครับ ดูก่อนว่ารับไหม', ack: `พรุ่งนี้มีงาน ${clock} น.`, travel: `วันนี้มีงาน ${clock} น.`, arrived: `ถึงยังครับ (นัด ${clock} น.)`, left: 'กลับแล้วใช่ไหมครับ' }[kind];
+  const label = { offer: 'ดูงาน', ack: 'ดูงาน', travel: 'ออกเดินทางแล้ว', arrived: 'ถึงแล้ว', left: 'กลับแล้ว' }[kind];
   return { type: 'template', altText: text, template: { type: 'buttons', text, actions: [
-    { type: 'uri', label: kind === 'arrived' ? 'ถึงแล้ว' : 'กลับแล้ว', uri: link + '&a=ok' },
-    { type: 'uri', label: 'ช่วยด้วย', uri: link + '&a=help' },
+    { type: 'uri', label, uri: link + (['offer', 'ack'].includes(kind) ? '&a=view' : '&a=ok') },
+    ...(['offer', 'ack'].includes(kind) ? [] : [{ type: 'uri', label: 'ช่วยด้วย', uri: link + '&a=help' }]),
   ] } };
 }

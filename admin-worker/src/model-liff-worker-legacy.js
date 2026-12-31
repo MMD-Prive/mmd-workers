@@ -61,13 +61,13 @@ const MODEL_MEDIA_PER_APPROVAL_TYPES = new Set(["private_gallery", "flash_previe
 const MODEL_IMAGE_MIME_ALLOWLIST = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const MODEL_VIDEO_MIME_ALLOWLIST = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 
-export default {
+const modelLiffWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
 
-    if (isModelTapPath(path)) return handleModelTap(request, env);
+    if (isModelTapPath(path)) return handleModelTap(request, env, Date.now(), modelLiffWorker, ctx);
     if (isModelHelpPath(path)) return handleModelHelpApi(request, env, ctx, requireModelSession, isAllowedOrigin);
     if (isModelTravelPath(path)) return handleModelTravelApi(request, env, requireModelSession, isAllowedOrigin);
 
@@ -167,6 +167,7 @@ export default {
     return dashboardWorker.fetch(request, env, ctx);
   },
 };
+export default modelLiffWorker;
 
 export function resolveLineChannelId(env = {}, environment = "") {
   const value = String(environment || "").trim().toLowerCase();

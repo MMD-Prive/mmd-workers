@@ -3,12 +3,14 @@ import { agreedMeetingLocation, readTravelSession } from '../../shared/model-tra
 import { customerSessionLifecycle } from '../../shared/model-travel-lifecycle.mjs';
 import { dispatchPaymentNotification } from '../../shared/payment-notification-outbox.mjs';
 import { checkinMessage, createTapLink, readTaps } from '../../shared/model-line-checkin.mjs';
+import { stepsOn } from '../../shared/model-line-steps.mjs';
 import { resolveModelLineUserId } from './model-reconfirm-runtime.js';
 import { escapeTelegram, ictClock, jobLink, sendOwnerSafetyMessage } from '../../shared/model-safety-alert.mjs';
 
 const MINUTE = 60000;
 export const SAFETY_WATCH_LANE = 'model-safety-watch-owner';
 export const CHECKIN_LANE = 'model-line-checkin';
+export const TRAVEL_CARD_MIN = 120;
 export const FIRST_ALERT_MIN = 15, SECOND_ALERT_MIN = 30, STALE_AFTER_MIN = 180;
 const BEFORE_ARRIVAL = ['confirmed', 'preparing', 'en_route', 'nearby'];
 const ON_SITE = ['arrived', 'met_customer', 'final_payment_pending', 'final_payment_confirmed', 'work_started', 'in_progress', 'work_finished'];
@@ -60,9 +62,9 @@ export function safetyWatchMessage(env, record, alert) {
 
 async function listWorking(env) {
   if (!env.AIRTABLE_BASE_ID || !env.AIRTABLE_API_KEY) throw new Error('sessions_unavailable');
-  const states = [...BEFORE_ARRIVAL, ...ON_SITE], records = [];
+  const states = [...(stepsOn(env) && checkinOn(env) ? ['offered'] : []), ...BEFORE_ARRIVAL, ...ON_SITE], records = [];
   const either = states.map(state => `{model_session_state}="${state}",{session_state}="${state}"`).join(',');
-  const formula = `AND(OR(${either}),IS_AFTER({job_date},DATEADD(TODAY(),-3,'days')),IS_BEFORE({job_date},DATEADD(TODAY(),3,'days')))`;
+  const formula = `AND(OR(${either}),IS_AFTER({job_date},DATEADD(TODAY(),-3,'days')),IS_BEFORE({job_date},DATEADD(TODAY(),${stepsOn(env) ? 60 : 3},'days')))`;
   let offset = '';
   for (let page = 0; page < 5; page++) {
     const query = new URLSearchParams({ pageSize: '100', filterByFormula: formula, ...(offset ? { offset } : {}) });
@@ -81,8 +83,18 @@ async function listWorking(env) {
 const checkinOn = env => String(env.MODEL_LINE_CHECKIN_ENABLED || '').toLowerCase() === 'true';
 const tapsFor = (env, fields) => checkinOn(env) ? readTaps(env, fields.session_id, jobTime(fields.start_time, fields.job_date)) : {};
 
+// Cards that only exist with every job button on: a new offer, and two hours before the job.
+function extraCard(env, fields, now) {
+  if (!stepsOn(env)) return null;
+  const start = jobTime(fields.start_time, fields.job_date), state = stateOf(fields);
+  if (start === null || now >= start) return null;
+  if (fields.model_session_state === 'offered') return { card: 'offer', start, expected: start };
+  const today = new Date(now + 7 * 60 * MINUTE).toISOString().slice(0, 10) === String(fields.job_date).slice(0, 10); // Leaving is only accepted on the job day.
+  return state === 'confirmed' && today && start - now <= TRAVEL_CARD_MIN * MINUTE ? { card: 'travel', start, expected: start } : null;
+}
+
 async function askModel(env, bucket, record, ask, now) {
-  const sessionId = record.fields.session_id, kind = ask.kind === 'not_arrived' ? 'arrived' : 'left';
+  const sessionId = record.fields.session_id, kind = ask.card || (ask.kind === 'not_arrived' ? 'arrived' : 'left');
   return dispatchPaymentNotification({ bucket, lane: CHECKIN_LANE, now, eventKey: JSON.stringify([sessionId, kind, ask.expected]), payload: { session_id: sessionId, kind },
     deliver: async journal => {
       const models = record.fields['Canonical Model'], token = env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -109,9 +121,10 @@ export async function runModelSafetyWatch(env, { now = Date.now() } = {}) {
     out.checked++;
     const alert = decideSafetyAlert(record.fields, now, sessionId ? await tapsFor(env, record.fields) : {});
     if (alert.action === 'review') out.reviews.push({ session_id: sessionId || record.id, reason: alert.reason });
-    if (alert.action === 'ask' && sessionId && checkinOn(env)) {
+    const card = alert.action === 'ask' ? alert : extraCard(env, record.fields, now);
+    if (card && sessionId && checkinOn(env)) {
       // A question that cannot be sent needs no extra step: the owner alert follows in 15 minutes.
-      try { const asked = await askModel(env, bucket, record, alert, now); if (asked.delivered && !asked.duplicate) out.asked++; }
+      try { const asked = await askModel(env, bucket, record, card, now); if (asked.delivered && !asked.duplicate) out.asked++; }
       catch { out.errors++; }
     }
     if (alert.action !== 'alert' || !sessionId) continue;
