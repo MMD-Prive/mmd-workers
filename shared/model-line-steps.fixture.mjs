@@ -7,7 +7,7 @@ export function lineJobWorld({ state = 'confirmed', fields = {}, steps = 'true' 
   const now = Date.now(), day = new Date(now + 7 * 3600000).toISOString().slice(0, 10), world = { paid: false, pushed: [], owner: [], calls: [], etas: [] };
   const record = world.record = { id: 'recSession00000001', fields: { session_id: 'sess-1', model_name: 'ธีร์', client_name: 'ลูกค้าทดสอบ', 'Canonical Model': ['recModelAAAAAAAAA'], job_date: day,
     start_time: new Date(now + 60 * 60000).toISOString(), end_time: new Date(now + 4 * 3600000).toISOString(), location_name: 'ร้านอาหารย่านสาทร', pay_model_thb: 5000,
-    model_job_scope: 'กินข้าวอย่างเดียว ไม่ถ่ายรูป', model_work_lane: 'public_model', model_session_state: state, ...fields } };
+    note: '[MMD Model Remark v1] {"text":"กินข้าวอย่างเดียว ไม่ถ่ายรูป","meeting_point":"หน้าร้าน"}', model_work_lane: 'public_model', model_session_state: state, ...fields } };
   const model = { id: 'recModelAAAAAAAAA', fields: { line_user_id: 'U' + 'a'.repeat(32) } };
   const env = world.env = { AIRTABLE_BASE_ID: 'app', AIRTABLE_API_KEY: 'test', AIRTABLE_TABLE_SESSIONS: 'Sessions', AIRTABLE_TABLE_MODELS: 'Models', AT_SESSIONS__STATE: 'model_session_state', MODEL_SESSION_SIGNING_SECRET: 'synthetic',
     ALLOWED_ORIGINS: 'https://mmdbkk.com', MODEL_RECONFIRM_OWNER_CHAT_ID: '12345', AUTH_SERVICE_STUDIO_TO_TELEGRAM: 'test', TELEGRAM_INTERNAL_SEND_URL: 'https://telegram.test/send',

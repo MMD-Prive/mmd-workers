@@ -65,7 +65,7 @@ test('opening a link changes nothing; bad, old and cross-site taps are refused',
   assert.equal((await tap(env, ok, START + MIN, { origin: 'https://evil.test' })).status, 403);
   assert.equal((await tap(env, ok, START + 25 * 60 * MIN)).status, 410);
   assert.equal((await tap(env, new URL('https://mmdbkk.com/?t=x&a=help'), START)).status, 410); assert.equal(sent.length, 0);
-  assert.match(tapPage({ help: true, link: null }), /หมดอายุ[\s\S]*tel:191/);
+  assert.match(tapPage({ help: true, link: null }), /ลิงก์เก่า[\s\S]*tel:191/);
 }));
 test('a moved appointment needs a new tap', () => world(async ({ env, pushed, record }) => {
   await runModelSafetyWatch(env, { now: START }); await tap(env, links(pushed[0])[0], START + MIN);
