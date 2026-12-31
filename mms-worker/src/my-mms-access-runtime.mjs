@@ -1,3 +1,4 @@
+import { therapistReadySteps } from "./workspace-admin-runtime.mjs";
 import { SESSION_COOKIE, readCookie, sessionMatchesTherapist, verifySessionToken } from "./therapist-auth-runtime.mjs";
 import { TELEGRAM_ID_FIELD, therapistTelegramRequired } from "./therapist-telegram-oidc.mjs";
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -179,6 +180,7 @@ function safeAccessProjection(record) {
     display_name: clean(fields["Display Name"], 120) || null,
     availability_status: clean(fields["Availability Status"], 40) || "Unavailable",
     matching_enabled: fields["Matching Enabled"] === true,
+    ...therapistReadySteps(record),
     verified_skills: Array.isArray(fields["Verified Skills"]) ? fields["Verified Skills"].filter((item) => typeof item === "string").slice(0, 20) : [],
   };
 }
@@ -242,6 +244,7 @@ async function findUniqueTherapist(env, therapistId) {
     "Therapist ID", "Display Name", "Status", "Therapist Auth Status", "LINE Subject Hash",
     "MY MMS Access", "MY MMS Approved At", "MY MMS Approved By", "MY MMS Review Note",
     "Availability Status", "Matching Enabled", "Verified Skills",
+    "Manual Review Only", "Base Service Zone", "Coverage Service Zones",
   ]) url.searchParams.append("fields[]", field);
   if (therapistTelegramRequired(env)) url.searchParams.append("fields[]", TELEGRAM_ID_FIELD);
   const data = await airtableFetch(url, { method: "GET" }, env);

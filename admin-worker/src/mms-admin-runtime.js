@@ -158,6 +158,14 @@ export async function handleMmsAdminRequest(request, env = {}) {
     return proxyJson(request, env, `/internal/mms/admin/therapists/${therapist[1]}`);
   }
 
+  const workApproval = path.match(/^\/v1\/admin\/mms\/therapists\/(mmst_[a-f0-9]{24})\/work-approval$/);
+  if (workApproval) {
+    if (method !== "POST") return methodNotAllowed(["POST"]);
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
+    return proxyJson(request, env, `/internal/mms/admin/therapists/${workApproval[1]}/work-approval`);
+  }
+
   const prebookingQuote = path.match(/^\/v1\/admin\/mms\/prebookings\/(mmspre_[a-f0-9]{24})\/quote$/);
   if (prebookingQuote) {
     if (method !== "GET" && method !== "POST") return methodNotAllowed(["GET", "POST"]);

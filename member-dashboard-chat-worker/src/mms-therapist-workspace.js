@@ -248,11 +248,18 @@ body[data-mms-graphics="therapist-v2"]{--family-forest:#07573e;--family-cream:#f
 
 
 [data-mms-graphics="therapist-v2"] :is(h1,h2,h3){font-weight:700;letter-spacing:-.02em}
-.availability-help{margin:1rem 0;padding:.75rem 1rem;border:1px solid #e0e8dd;border-radius:1rem;background:#f7f9f1}
-.availability-help summary{cursor:pointer;font-weight:600;min-height:2rem}
-.availability-help summary:focus-visible{outline:3px solid #8bb85e;outline-offset:3px}
+#readiness{font-size:1.15rem;font-weight:600;margin:.25rem 0 1rem}
+.ready-steps{list-style:none;margin:0 0 1rem;padding:0;display:grid;gap:.5rem}
+.ready-steps li{display:flex;align-items:center;gap:.75rem;min-height:2.75rem;color:#506858}
+.ready-steps li>span:first-child{flex:none;width:1.5rem;text-align:center;font-weight:700}
+.ready-steps li[data-done=yes]>span:first-child{color:#07573e}
+.ready-steps li[data-next=yes]{color:#124c38;font-weight:600}
+.ready-steps li button{margin:0 0 0 auto;width:auto;min-height:2.75rem;padding:.25rem 1rem}
+#save-availability{display:block;width:100%;margin:0 0 .75rem;background:#07573e!important;color:#fff!important;font-weight:700}
+#save-availability:disabled{opacity:.5}
+#save-availability[data-online=yes]{background:#edf4e6!important;color:#07573e!important;border:1px solid #dae5d3}
 </style></head><body data-mms-graphics="therapist-v2" class="${login ? "auth-page" : ""}"><main class="${login ? "auth-shell" : ""}" data-mms-shell="native-workspace-v1" data-login="${login}">${loginHeader}${loginEntry}<div id="graphic-progress" hidden></div>
-  <div id="workspace" hidden><section class="card">${mmsGraphicIcon("online")}<h2 id="greeting"></h2><p id="readiness"></p><label>สถานะรับงาน<select id="availability"><option value="Available">Online · รับงานที่ตรงพื้นที่</option><option value="Unavailable">Offline · งดรับงาน</option><option value="Paused">พักรับงานชั่วคราว</option></select></label><details class="availability-help"><summary>เงื่อนไขการรับงาน</summary><p class="muted">เมื่อ Online คุณจะเห็นงานที่ตรงกับเขตบริการและคอร์สที่ยืนยันแล้ว เลือกดูรายละเอียดก่อนตอบรับได้ครับ</p></details><button id="save-availability">บันทึกสถานะ</button><button class="alt" id="refresh">รีเฟรช</button><button id="open-courses" class="course-shortcut" type="button">คอร์สและราคา <span aria-hidden="true">↗</span></button></section>
+  <div id="workspace" hidden><section class="card">${mmsGraphicIcon("online")}<h2 id="greeting"></h2><p id="readiness" role="status"></p><ol id="ready-steps" class="ready-steps" hidden></ol><button id="save-availability" type="button">เปิดรับงาน</button><button class="alt" id="refresh">รีเฟรช</button><button id="open-courses" class="course-shortcut" type="button">คอร์สและราคา <span aria-hidden="true">↗</span></button></section>
   <nav aria-label="พื้นที่ทำงาน"><button data-tab="offers" aria-selected="true">${mmsGraphicIcon("offers")}งานเสนอให้คุณ</button><button data-tab="jobs" aria-selected="false">${mmsGraphicIcon("booking")}งานของฉัน</button><button data-tab="profile" aria-selected="false">${mmsGraphicIcon("profile")}โปรไฟล์และคอร์ส</button><a class="button alt" href="/male-massage/therapists/app/chat">แชตกับลูกค้า</a></nav>
   <section id="offers"><div id="offer-list"></div></section><section id="jobs" hidden><div id="job-list"></div></section>
   <section id="profile" hidden aria-label="จัดการโปรไฟล์"><div class="profile-heading"><div><p class="profile-eyebrow">YOUR PROFILE</p><h2>โปรไฟล์ที่พร้อมให้เลือก</h2></div><button id="profile-retry" class="alt" type="button">ตรวจข้อมูลอีกครั้ง</button></div><p id="profile-state" role="status" aria-live="polite">กำลังตรวจข้อมูลโปรไฟล์ครับ</p>
@@ -277,7 +284,7 @@ export function therapistClient() {
   const controllers = new Set(); let accountEpoch = 0;
   function clearPrivate() {
     for(const id of ['greeting','readiness']) $(id).textContent='';
-    $('availability').value='Unavailable'; $('base-zone').replaceChildren();
+    $('base-zone').replaceChildren();
     if($('profile-submit'))$('profile-submit').disabled=true;
     accountEpoch += 1; window.MmsGraphics?.cancel(); for (const controller of controllers) controller.abort();
     for (const id of ["offer-list", "job-list", "detail", "courses", "photos", "coverage-zones"]) $(id).replaceChildren();
@@ -411,10 +418,25 @@ export function therapistClient() {
     if (access?.therapist_id && data.therapist_id !== access.therapist_id) clearPrivate();
     access = data;
     $("greeting").textContent = data.display_name || "Therapist";
-    $("availability").value = data.availability_status || "Unavailable";
-    $("save-availability").disabled = data.can_open !== true;
-    $("readiness").dataset.state = data.can_open === true && data.matching_enabled === true && Array.isArray(data.verified_skills) && data.verified_skills.length > 0 && data.availability_status === "Available" ? "ready" : "checking";
-    $("readiness").textContent = !data.can_open ? "กำลังรออนุมัติสิทธิ์แอปจากพี่เปอร์ครับ" : !data.matching_enabled ? "เข้าแอปได้แล้ว · พี่เปอร์ยังไม่ได้เปิดการจับคู่งานให้บัญชีนี้" : !data.verified_skills?.length ? "เข้าแอปได้แล้ว · รอยืนยันคอร์สที่รับงานได้" : data.availability_status === "Paused" ? "คุณพักรับงานอยู่ครับ" : data.availability_status !== "Available" ? "คุณอยู่สถานะ Offline · เปลี่ยนเป็น Online เมื่อพร้อมรับงานครับ" : "คุณ Online · งานที่ตรงเขตและคอร์สจะแสดงให้ตรวจดูก่อนตอบรับครับ";
+    const online = data.availability_status === "Available", toggle = $("save-availability");
+    toggle.dataset.online = online ? "yes" : "no"; toggle.textContent = online ? "พักรับงาน" : "เปิดรับงาน"; toggle.disabled = data.can_open !== true;
+    const approved = data.can_open === true && data.matching_enabled === true, serviced = Array.isArray(data.verified_skills) && data.verified_skills.length > 0;
+    const steps = Array.isArray(data.steps) ? data.steps : [{ key: "approval", done: approved }, { key: "services", done: serviced }, { key: "online", done: online }];
+    const next = steps.find((step) => !step.done)?.key;
+    $("readiness").dataset.state = next ? "checking" : "ready";
+    $("readiness").textContent = ({
+      approval: "รอพี่เปอร์อนุมัติครับ ระหว่างนี้ทำข้ออื่นให้ครบได้เลย", line: "ผูก LINE กับแอปก่อนครับ", services: "รอพี่เปอร์ยืนยันบริการที่คุณทำได้ครับ",
+      zones: "เหลือเลือกเขตที่คุณไปได้ครับ", online: "คุณพักรับงานอยู่ครับ กดเปิดรับงานเมื่อพร้อม",
+    })[next] || "พร้อมรับงานแล้วครับ งานที่ตรงกับคุณจะขึ้นด้านล่างให้กดรับ";
+    const list = $("ready-steps"); if (!list) return;
+    list.hidden = !next; list.replaceChildren();
+    for (const step of steps) {
+      if (step.key === "line") continue;
+      const item = node("li"); item.dataset.done = step.done ? "yes" : "no"; if (step.key === next) item.dataset.next = "yes";
+      item.append(node("span", step.done ? "✓" : "○"), node("span", ({ approval: "พี่เปอร์อนุมัติให้รับงาน", services: "บริการที่ทำได้", zones: "เขตที่ไปได้", online: "เปิดรับงาน" })[step.key] || step.key));
+      if (step.key === "zones" && !step.done && data.can_open === true) item.append(button("เลือกเขต", () => openProfile("zones"), true));
+      list.append(item);
+    }
   }
   async function refresh() {
     if (refreshing) return; refreshing = true; $("workspace").hidden = true;
@@ -429,7 +451,7 @@ export function therapistClient() {
     if (tab === "profile") { if (!profile) await loadProfile(); return; }
     const list = $(tab === "offers" ? "offer-list" : "job-list"); list.replaceChildren();
     if (!access?.can_open) { list.append(node("p", "เปิดดูงานได้หลังพี่เปอร์อนุมัติสิทธิ์แอปครับ")); return; }
-    if (tab === "offers" && (access.matching_enabled !== true || !Array.isArray(access.verified_skills) || !access.verified_skills.length)) { list.append(node("p", "ยังเสนอรับงานไม่ได้ครับ ต้องเปิดการจับคู่และยืนยันคอร์สก่อน", "card")); return; }
+    if (tab === "offers" && (access.matching_enabled !== true || !Array.isArray(access.verified_skills) || !access.verified_skills.length)) { list.append(node("p", "ยังไม่มีงานเข้าครับ ทำรายการด้านบนให้ครบก่อน", "card")); return; }
     const data = await api(A + "/" + tab);
     if (!Array.isArray(data)) throw new Error("INVALID_DATA");
     if (!data.length) { list.append(node("p", tab === "offers" ? "ยังไม่มีงานเสนอให้คุณครับ" : "ยังไม่มีงานที่คุณรับครับ", "card")); return; }
@@ -623,17 +645,21 @@ export function therapistClient() {
     tab = el.dataset.tab; for (const name of ["offers", "jobs", "profile"]) $(name).hidden = name !== tab;
     for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-selected", String(other === el)); await loadTab();
   });
-  $("save-availability").onclick = () => busy($("save-availability"), async () => { setAccess(await api(A + "/availability", json("PUT", { availability_status: $("availability").value }))); notice("บันทึกสถานะรับงานแล้วครับ"); });
+  $("save-availability").onclick = () => busy($("save-availability"), async () => {
+    const open = $("save-availability").dataset.online !== "yes";
+    setAccess(await api(A + "/availability", json("PUT", { availability_status: open ? "Available" : "Paused" }))); notice(open ? "เปิดรับงานแล้วครับ" : "พักรับงานแล้วครับ งานที่รับไว้ยังอยู่เหมือนเดิม");
+  });
   $("refresh").onclick = () => busy($("refresh"), refresh);
   $("retry").onclick = () => busy($("retry"), async () => { if (document.querySelector("main").dataset.login === "true") await login(); else await refresh(); });
   for (const item of document.querySelectorAll("[data-profile-section]")) {
     item.onclick = () => showProfileSection(item.dataset.profileSection);
     item.addEventListener("keydown", event => { const names = ["info", "courses", "zones"], index = names.indexOf(item.dataset.profileSection); if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) { event.preventDefault(); const next = event.key === "Home" ? 0 : event.key === "End" ? 2 : (index + (event.key === "ArrowRight" ? 1 : 2)) % 3; showProfileSection(names[next], true); } });
   }
-  if ($("open-courses")) $("open-courses").onclick = () => busy($("open-courses"), async () => {
+  async function openProfile(section) {
     tab = "profile"; for (const name of ["offers", "jobs", "profile"]) $(name).hidden = name !== tab;
-    for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-selected", String(other.dataset.tab === tab)); showProfileSection("courses"); await loadTab(); $("profile-tab-courses")?.focus?.();
-  });
+    for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-selected", String(other.dataset.tab === tab)); showProfileSection(section); await loadTab(); $("profile-tab-" + section)?.focus?.();
+  }
+  if ($("open-courses")) $("open-courses").onclick = () => busy($("open-courses"), () => openProfile("courses"));
   if ($("profile-retry")) $("profile-retry").onclick = () => busy($("profile-retry"), async () => { if (profile && !window.confirm("โหลดข้อมูลล่าสุดแทนที่ฉบับที่กำลังแก้ครับ?")) return; await loadProfile(); });
   if ($("zone-retry")) $("zone-retry").onclick = () => busy($("zone-retry"), retryServiceZones);
   if ($("zone-toggle")) $("zone-toggle").onclick = () => { const editor = $("zone-editor"); editor.hidden = !editor.hidden; $("zone-toggle").setAttribute("aria-expanded", String(!editor.hidden)); };

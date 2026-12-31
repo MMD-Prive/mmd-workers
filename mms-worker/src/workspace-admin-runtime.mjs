@@ -1,12 +1,29 @@
 import { readSharedMmsJob, mapMmsReads } from './shared-booking-state.mjs';
 const PREFIX = '/internal/mms/admin';
 const ID = /^mmst_[a-f0-9]{24}$/;
+const APPROVAL = /^\/internal\/mms\/admin\/therapists\/(mmst_[a-f0-9]{24})\/work-approval$/;
 const JOB = /^mmsjob_[a-f0-9]{24}$/;
 const text = (v, n = 160) => String(v ?? '').trim().slice(0, n);
 const select = (v) => typeof v === 'object' ? text(v?.name) : text(v);
 const object = (v) => { try { const x = JSON.parse(v || '{}'); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; } };
 const reply = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
 const fail = (status, code) => { throw Object.assign(new Error(code), { status, code }); };
+
+/**
+ * The whole path from approved application to receiving work, in order, as one list.
+ * `by` says who has to act: 'mms' (the owner) or 'therapist'. The first unfinished step is the next action.
+ */
+export function therapistReadySteps(record) {
+  const f = record?.fields || {};
+  const steps = [
+    { key: 'approval', by: 'mms', done: select(f.Status) === 'Active' && select(f['MY MMS Access']) === 'Approved' && f['Matching Enabled'] === true && f['Manual Review Only'] !== true },
+    { key: 'line', by: 'therapist', done: select(f['Therapist Auth Status']) === 'Active' && Boolean(text(f['LINE Subject Hash'], 200)) },
+    { key: 'services', by: 'mms', done: Array.isArray(f['Verified Skills']) && f['Verified Skills'].length > 0 },
+    { key: 'zones', by: 'therapist', done: ['Base Service Zone', 'Coverage Service Zones'].every(k => Array.isArray(f[k]) && f[k].length > 0) },
+    { key: 'online', by: 'therapist', done: select(f['Availability Status']) === 'Available' },
+  ];
+  return { ready: steps.every(s => s.done), next_step: steps.find(s => !s.done)?.key || null, steps };
+}
 
 export function therapistWorkspaceReadiness(record) {
   const f = record.fields || {};
@@ -27,6 +44,8 @@ export function therapistWorkspaceReadiness(record) {
     availability_status: select(f['Availability Status']), matching_enabled: f['Matching Enabled'] === true,
     can_test: operational && linked && approved && available,
     blockers, invite_expires_at: text(f['Therapist Access Invite Expires At'], 80) || null,
+    ...therapistReadySteps(record),
+    can_approve: !['Rejected', 'Inactive'].includes(select(f.Status)) && select(f['MY MMS Access']) !== 'Revoked',
   };
 }
 
@@ -45,9 +64,11 @@ function jobProjection(record, shared) {
 
 export async function maybeHandleWorkspaceAdmin(request, env = {}) {
   const u = new URL(request.url);
-  if (![`${PREFIX}/workspace`, `${PREFIX}/test-jobs`].includes(u.pathname)) return null;
+  const approval = APPROVAL.exec(u.pathname);
+  if (!approval && ![`${PREFIX}/workspace`, `${PREFIX}/test-jobs`].includes(u.pathname)) return null;
   if (u.hostname !== text(env.MMS_INTERNAL_HOST || 'mms.internal')) return reply({ ok: false, error: { code: 'NOT_FOUND' } }, 404);
   try {
+    if (approval && request.method === 'POST') return reply({ ok: true, therapist: await setWorkApproval(request, env, approval[1]) });
     if (u.pathname.endsWith('/workspace') && request.method === 'GET') {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
       const [therapists, jobs, offers] = await Promise.all(['THERAPISTS', 'JOBS', 'OFFERS'].map(k => list(env, k, signal)));
@@ -69,12 +90,38 @@ export async function maybeHandleWorkspaceAdmin(request, env = {}) {
   } catch (e) { return reply({ ok: false, error: { code: e.code || 'WORKSPACE_ADMIN_UNAVAILABLE' } }, e.status || 503); }
 }
 
-async function testJob(request, env) {
+/**
+ * One owner decision replaces four switches (Status, app access, Matching, Manual review), written in a
+ * single update so a Therapist is never left half-approved. Online/offline stays the Therapist's own choice.
+ */
+async function setWorkApproval(request, env, therapistId) {
+  const body = await jsonBody(request);
+  if (Object.keys(body).length !== 1 || typeof body.approved !== 'boolean') fail(400,'WORK_APPROVAL_INVALID');
+  const record = await unique(env,'THERAPISTS','Therapist ID',therapistId);
+  if (!record) fail(404,'THERAPIST_NOT_FOUND');
+  const f = record.fields || {}, now = new Date().toISOString();
+  if (!body.approved) return therapistWorkspaceReadiness(await patch(env,'THERAPISTS',record.id,{ 'Matching Enabled':false }));
+  // A person who was turned down or suspended is reopened from the detailed settings, on purpose.
+  if (!therapistWorkspaceReadiness(record).can_approve) fail(409,'THERAPIST_SUSPENDED');
+  if (!Array.isArray(f['Verified Skills']) || !f['Verified Skills'].length) fail(409,'THERAPIST_SERVICES_REQUIRED');
+  return therapistWorkspaceReadiness(await patch(env,'THERAPISTS',record.id,{
+    Status:'Active', 'Matching Enabled':true, 'Manual Review Only':false,
+    ...(text(f['Verified At'], 80) ? {} : { 'Verified At':now }),
+    ...(select(f['MY MMS Access']) === 'Approved' ? {} : { 'MY MMS Access':'Approved', 'MY MMS Approved At':now, 'MY MMS Approved By':'internal/admin/mms' }),
+  }));
+}
+
+async function jsonBody(request) {
   if (!String(request.headers.get('content-type') || '').startsWith('application/json')) fail(415,'JSON_REQUIRED');
   const raw = await request.text();
   if (raw.length > 4096) fail(413,'BODY_TOO_LARGE');
   let body; try { body = JSON.parse(raw); } catch { fail(400,'INVALID_JSON'); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400,'INVALID_JSON');
+  return body;
+}
+
+async function testJob(request, env) {
+  const body = await jsonBody(request);
   if (Object.keys(body).some(k => !['therapist_id','request_key','prepared_job_id'].includes(k))) fail(400,'UNKNOWN_FIELD');
   if (!ID.test(body.therapist_id || '') || !/^[A-Za-z0-9._:-]{8,160}$/.test(body.request_key || '')) fail(400,'TEST_REQUEST_INVALID');
   if (body.prepared_job_id && !JOB.test(body.prepared_job_id)) fail(400,'TEST_JOB_ID_INVALID');
