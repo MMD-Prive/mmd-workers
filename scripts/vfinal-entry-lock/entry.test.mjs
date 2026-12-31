@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {withVFinalEntry as sourceFront} from '../../member-dashboard-chat-worker/src/vfinal-front.mjs';
+import {withAccountEpoch} from '../../member-dashboard-chat-worker/src/my-mmd-session-epoch.mjs';
 import {compose,version} from './compose.mjs';
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -60,9 +61,9 @@ if (process.env.MMD_ENTRY_SNAPSHOT) {
     return await lockedEntry(req,env,isMyMmdHomeLiffRequest,renderLiffHomeReturnShell) ?? app.fetch(req,env);
   }});
 }
-let app=withVFinalEntry({fetch(req,env) {
+let app=withAccountEpoch(withVFinalEntry({fetch(req,env) {
   return routeProductionNextLv(req,env) ?? new Response(null,{status:418});
-}});
+}}));
 if (process.env.MMD_GATEWAY_BUNDLE) {
   const {Miniflare}=await import('../../admin-worker/test/runtime/node_modules/miniflare/dist/src/index.js');
   const mf=new Miniflare({
@@ -106,10 +107,32 @@ test('approved origin, route ownership proposal and immutable input set',()=>{
   const cfg=read('../../member-dashboard-chat-worker/wrangler.toml');
   assert.ok(cfg.includes('MY_MMD_VFINAL_PREVIEW_RELEASE = "'+RELEASE+'"'));
   assert.ok(cfg.includes('binding = "MY_MMD_VFINAL_PREVIEW_ORIGIN"\nservice = "my-mmd-vfinal-preview-'+RELEASE.slice(0,16)+'"'));
-  assert.match(read('../../member-dashboard-chat-worker/src/guide-notification-entry.mjs'),/export default withVFinalEntry\(app\)/);
+  const entry=read('../../member-dashboard-chat-worker/src/guide-notification-entry.mjs');
+  assert.match(entry,/import\s*\{\s*withVFinalEntry\s*\}\s*from\s*['"]\.\/vfinal-front\.mjs['"]/);
+  assert.match(entry,/import\s*\{\s*withAccountEpoch\s*\}\s*from\s*['"]\.\/my-mmd-session-epoch\.mjs['"]/);
+  assert.match(entry,/export\s+default\s+withAccountEpoch\(withVFinalEntry\(app\)\)/);
   for (const host of ['mmdbkk.com','www.mmdbkk.com','sigil.mmdbkk.com'])
     for (const path of ['/member/dashboard',host.startsWith('sigil.')?'/my-mmd':'/member/payments'])
       for(const suffix of ['','/']) assert.ok(cfg.includes('pattern = "'+host+path+suffix+'"'));
+});
+
+test('account signal preserves the V Final gate and marks session changes',async()=>{
+  const session='__Host-mmd_liff_session=fixture; Path=/; Secure; HttpOnly';
+  let calls=0;
+  const composed=withAccountEpoch(withVFinalEntry({async fetch(){
+    calls++;
+    const response=new Response('authenticated',{headers:{'set-cookie':session}});
+    if(typeof response.headers.getSetCookie!=='function' && typeof response.headers.getAll!=='function')
+      Object.defineProperty(response.headers,'getSetCookie',{value:()=>[session]});
+    return response;
+  }}));
+  const login=await composed.fetch(req('/member/api/liff/start'),bindings);
+  assert.equal(login.status,200);assert.equal(await login.text(),'authenticated');
+  assert.match(login.headers.get('set-cookie'),/__Host-mmd-account-epoch=[a-f0-9]{32}/);
+  assert.match(login.headers.get('set-cookie'),/__Host-mmd_liff_session=fixture/);
+  assert.equal(calls,1);
+  const blocked=await composed.fetch(req('/my-mmd',true),{...bindings,MY_MMD_PRODUCTION_NEXT_LV_ENABLED:'false'});
+  assert.equal(blocked.status,503);assert.equal(calls,1,'disabled V Final must not fall through');
 });
 
 async function trace(input, signed) {

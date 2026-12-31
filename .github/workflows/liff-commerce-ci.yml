@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   mocked-purchase-flow:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3941 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/wip-vfinal-owned-booking-receipts' && 'ubuntu-latest' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

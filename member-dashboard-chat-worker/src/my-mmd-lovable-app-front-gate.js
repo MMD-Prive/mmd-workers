@@ -1,4 +1,6 @@
 import {jobPanel,continueJob} from './owned-job-history.mjs';
+import {attachOwnedJobPanel} from './my-mmd-owned-job-center.mjs';
+import {isProductionNextLvEnabled} from './my-mmd-production-next-lv.js';
 import {isGwsAlbumsPage,gwsAlbumsPage} from './my-mmd-gws-albums.mjs';
 import { myMmdWebflowPage } from './my-mmd-webflow-page.mjs';
 import { isEmsAlbumsPage, emsAlbumsPage } from "./my-mmd-ems-albums.mjs";
@@ -670,7 +672,7 @@ export default {
           {headers:{'content-type':'text/html;charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer',
             'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://mmdbkk.com/sigil/pay"}});
       }
-      return proxyLovablePage(request);
+      return attachOwnedJobPanel(await proxyLovablePage(request),request,env,isProductionNextLvEnabled(request,env));
     }
     if (/^\/my-mmd\/(menu\/?|albums\/ems\/[^/]+\/?)$/.test(path)) return proxyLovablePage(request);
     // Home links from Verify must enter the same Worker app as direct LIFF.
@@ -691,3 +693,4 @@ export default {
     return rewriteStatusReturnTarget(request, response);
   },
 };
+

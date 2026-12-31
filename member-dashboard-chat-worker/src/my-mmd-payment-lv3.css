@@ -1,0 +1,4 @@
+[data-payment-lv3="1"]{position:sticky!important;top:0;z-index:90;transform:translateY(0);transition:transform 180ms ease}
+[data-payment-lv3-hidden="true"]{transform:translateY(calc(-100% - 12px));pointer-events:none}
+.owned-receipt-row{padding:16px;margin-bottom:12px}
+@media(prefers-reduced-motion:reduce){[data-payment-lv3="1"]{transition:none}}
