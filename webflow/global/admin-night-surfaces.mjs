@@ -18,6 +18,18 @@ const surfaces = `
   body :is(.mmd-studio-drive__panel,.mmd-studio-drive__empty,.adm27-brief,.adm27-summary,.adm27-routecard,.adm27-focus,.tb-panel,.sf-panel,.mcb-note) {
     background:#1c1c1f!important;color:#f6f1e8!important;border-color:#514b40!important;
   }
+  @media(max-width:600px) {
+    #sigil-telegram-brief .tb-nav {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important}
+    #sigil-telegram-brief .tb-nav a {min-width:0!important;white-space:normal!important;overflow-wrap:anywhere!important;padding:8px!important;gap:6px!important}
+  }
+  #sigil-telegram-brief :is(.tb-avatar,.tb-hero-visual) {background:#242426!important}
+  #sigil-telegram-brief .tb-app .tb-hero-copy {background:transparent!important}
+  body :is(#studioFlow,#sigil-telegram-brief,#adm27,.c360,.internal-admin-theme,.mmd-studio-drive) :is(a,button,input,select,textarea,option,.sf-button) {
+    -webkit-text-fill-color:currentColor!important;
+  }
+  #studioFlow :is(button,input,select,textarea):disabled {
+    opacity:1!important;color:#d8d3c9!important;background:#242426!important;
+  }
   #studioFlow {
     --sf-ink:#f6f1e8!important;--sf-muted:#d8d3c9!important;--sf-line:#514b40!important;
     --sf-paper:#1c1c1f!important;--sf-soft:#242426!important;--sf-orange:#352d22!important;
@@ -82,6 +94,7 @@ const surfaces = `
 `;
 
 const applications = `
+  main.wrap :is(.chips,.queue-nav) {background:transparent!important}
   main.wrap .queue-card {box-sizing:border-box}
   main.wrap .queue-card .muted {color:#d8d3c9!important}
   main.wrap {--panel:#1c1c1f;--panel2:#242426;--muted:#d8d3c9;--accent:#e7c584}
@@ -91,11 +104,11 @@ const applications = `
   #actions .btn.approve {background:#e7c584!important;color:#17130d!important}
   /* A long application ID must not set the minimum width of the grid track. */
   main.wrap :is(.queue-card,.q,.top>div,.queue-controls,.chips,.chip,.travel-card,.doc) {
-    min-width:0;max-width:100%;overflow-wrap:anywhere;
+    min-width:0!important;max-width:100%!important;overflow-wrap:anywhere!important;
   }
   @media(max-width:760px) {
-    main.wrap :is(.queue,.hero) {grid-template-columns:minmax(0,1fr)}
-    main.wrap :is(.top,.queue-controls,.doc,.travel-save) {flex-wrap:wrap}
+    main.wrap :is(.queue,.hero) {grid-template-columns:minmax(0,1fr)!important}
+    main.wrap :is(.top,.queue-controls,.doc,.travel-save) {flex-wrap:wrap!important}
     main.wrap :is(.queue-controls .btn,.chip), #actions .btn {
       min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.45;
     }
