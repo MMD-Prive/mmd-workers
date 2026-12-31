@@ -285,6 +285,10 @@ test('CURATED lists and errors share navigation without opening restricted conte
         const doc = dom.window.document;
         assert.equal(!!doc.querySelector('script[src="/my-mmd/profiles/entry.js"]'), enabled);
         assert.equal(!!doc.querySelector('main[data-curated-gallery]'), enabled);
+        if (status === 403) {
+          assert.equal(!!doc.querySelector('a[href*="view=status22"]'), enabled);
+          assert.equal(doc.querySelector('[data-curated-recheck], dialog, .curated-flush-grid'), null);
+        }
         if (status === 409) {
           assert.ok(doc.querySelector('[role="status"]'));
           assert.equal(doc.querySelector('dialog, .curated-flush-grid, [data-profile], [data-curated-flush-photo]'), null);
