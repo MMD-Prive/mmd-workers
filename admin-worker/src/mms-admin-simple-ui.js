@@ -171,7 +171,7 @@ function client() {
   /** The app does not notify Therapists yet, so the owner sends this by LINE. No customer details in it. */
   function copyBox(b, d, until) {
     var c = node('div', null, 'ms-copy'), t = node('textarea'); c.append(node('strong', 'ส่งข้อความนี้ให้หมอทาง LINE'), node('br'), node('span', 'แอปยังไม่แจ้งเตือนหมอเอง'));
-    t.readOnly = true; t.value = 'มีงานนวดเข้ามาครับ\n' + when(b) + ' น. · ' + (d.area_label || area(b)) + ' · ' + b.duration_minutes + ' นาที\nกดรับในแอปก่อน ' + clock(until) + ' น. นะครับ\nhttps://miniapp.line.me/2011425652-YqK1F6y8'; c.append(t);
+    t.readOnly = true; t.value = 'มีงานนวดเข้ามาครับ\n' + when(b) + ' น. · ' + (d.area_label || area(b)) + ' · ' + b.duration_minutes + ' นาที\nกดรับในแอปก่อน ' + clock(until) + ' น. นะครับ\nhttps://miniapp.line.me/2011425652-YqK1F6y8'; c.append(t); setTimeout(function () { t.style.height = t.scrollHeight + 4 + 'px'; }, 0);
     c.append(button('คัดลอกข้อความ', async function (n) { try { await navigator.clipboard.writeText(t.value); n.textContent = 'คัดลอกแล้ว'; } catch (e) { t.focus(); t.select(); } }, true)); return c;
   }
   function drawPeople() { var p = panel('people'); if (p.childNodes.length) return; var w = document.querySelector('[data-mms-workspace-admin-v1]'); p.append(node('h1', 'หมอ', 'ms-title'), node('p', 'กดชื่อเพื่อดูว่าติดขั้นไหน ครบทุกขั้นแล้วจะรับงานได้', 'ms-sub')); if (w) { var fold = w.closest('details'); p.append(w); if (fold) fold.remove(); } }
