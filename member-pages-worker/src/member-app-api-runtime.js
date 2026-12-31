@@ -1,3 +1,4 @@
+import { matchingVisibility } from "./member-matching-visibility.js";
 import { readMemberHistoryPreload, recentServicesFromPreload } from "./member-history-preload.js";
 import { serializeMemberWorlds } from "../../shared/member-worlds.mjs";
 import liffFoundation from "./liff-identity-foundation.js";
@@ -995,6 +996,7 @@ async function adaptDashboard(request, env, delegate) {
       ? { ...points, confirmedBalance: null, currencyLabel: null }
       : points,
     pointsRecoveryPending,
+    matching: pointsRecoveryPending ? null : matchingVisibility(points.confirmedBalance, membership),
     couponHighlight: null,
     homeFeed: homeFeedFromDashboard(data, canonicalHistory),
   });
