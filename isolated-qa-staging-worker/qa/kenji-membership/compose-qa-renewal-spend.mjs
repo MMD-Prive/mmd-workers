@@ -75,10 +75,14 @@ function liffPatch(s) {
     let c=JSON.parse(line.slice(prefix.length,-1));
     if(key==='ADAPTER'){
       const anchor='  const offer = m.offer;';
-      c=once(c,anchor,`  if (mode==='renew' && m.tier==='Premium' && m.state==='active' && m.offer===null &&
+      const insert=`  if (mode==='renew' && m.tier==='Premium' && m.state==='active' && m.offer===null &&
       m.payment_available===false && ['pending_verification','pending_refresh','below_threshold'].includes(m.assessment))
     return {ok:true,status:m.assessment,package_code:'premium',payment_available:false};
-`+anchor);
+`;
+      once(c,anchor,insert+anchor);
+      s=once(s,line,line+'\nconst RENEW_ADAPTER = ADAPTER.replace('+JSON.stringify(anchor)+','+JSON.stringify(insert+anchor)+');');
+      s=once(s,'p.chosen ? QA3871_ADAPTER : ADAPTER', "p.chosen ? QA3871_ADAPTER : p.intent==='renew' ? RENEW_ADAPTER : ADAPTER");
+      continue;
     } else {
       c=once(c,"  page(7, 'รายการต่ออายุนี้ต้องตรวจสอบก่อนครับ', world);",
         `  const assessed=r.ok && offer.ok===true && offer.package_code==='premium' && offer.payment_available===false;
