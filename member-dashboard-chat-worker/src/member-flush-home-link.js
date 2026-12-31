@@ -5,10 +5,9 @@ export function memberFlushHomeLinkScript() {
   if (typeof window === 'undefined' || typeof document === 'undefined'
     || location.protocol !== 'https:' || !['mmdbkk.com', 'www.mmdbkk.com'].includes(location.hostname)) return;
 
-  // Only the validated public gallery response emits this marker. The gallery
-  // has no V Final render loop. Never infer membership from a query string.
-  const gallery = /^\/my-mmd\/profiles\/?$/.test(location.pathname)
-    && document.querySelector('html[data-mmd-app="2027"] > body.curated > main[data-curated-gallery]');
+  // The server opts CURATED views in. URL parameters never authorize access.
+  const gallery = /^\/my-mmd\/profiles(?:\/rec[A-Za-z0-9]{14,24})?\/?$/.test(location.pathname)
+    && document.querySelector('html[data-mmd-app="2027"] > body.curated > main[data-curated-gallery],html.curated[data-mmd-app="2027"] > body > main.shell[data-curated-gallery]');
   if (!gallery && (typeof RT === 'undefined' || typeof render !== 'function'
     || RT.isCustomerApp !== true || RT.isIsolatedQa === true
     || !/^\/my-mmd\/_vfinal\/[a-f0-9]{64}\/_home$/.test(location.pathname)
@@ -86,6 +85,34 @@ export function memberFlushHomeLinkScript() {
   }
 
   if (gallery) {
+    const retry = gallery.querySelector('[data-curated-recheck]');
+    const note = gallery.querySelector('[role="status"]');
+    if (retry && note) {
+      retry.hidden = false;
+      retry.onclick = async () => {
+        if (retry.disabled) return;
+        retry.disabled = true;
+        note.textContent = retry.dataset.checking;
+        try {
+          // Use the existing first-party profile refresh. No identity is
+          // supplied by the browser. Only the gallery service can grant access.
+          const response = await window.fetch('/member/api/liff/profile', {
+            method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+            headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000),
+          });
+          if (!retry.isConnected) return;
+          if (response.status === 200 && /^application\/json\b/i.test(response.headers.get('content-type') || '')) {
+            location.reload();
+            return;
+          }
+          note.textContent = [401, 403, 404, 409].includes(response.status) ? retry.dataset.unlinked : retry.dataset.unavailable;
+        } catch {
+          note.textContent = retry.dataset.unavailable;
+        } finally {
+          retry.disabled = false;
+        }
+      };
+    }
     if (!document.querySelector('[data-curated-site-header]')) syncSiteHeader(gallery, true);
     return;
   }

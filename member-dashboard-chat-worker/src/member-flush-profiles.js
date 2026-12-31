@@ -94,16 +94,21 @@ function staticResponse(request, path) {
   });
 }
 
-function shell({ scope, lang }, inner, assetBase, canOpen = false, galleryNavigation = false) {
+function shell({ scope, lang }, inner, assetBase, canOpen = false) {
   const w = words[lang], t = COPY[lang], privateSide = scope === 'private';
   const logo = assetBase + '/brand/' + (privateSide ? 'sigil-2027.webp' : 'mmd-2027.webp');
   const languages = ['th', 'en', 'zh'].map(l => '<a lang="' + l + '" ' + (lang === l ? 'aria-current="page" ' : '')
     + 'href="' + ROOT + '?scope=' + scope + '&amp;lang=' + l + '">' + ({ th: 'TH', en: 'EN', zh: '中文' })[l] + '</a>').join(' · ');
   // Preserve the original home link until the shared bar is fully loaded.
-  const curated = galleryNavigation && !privateSide;
+  const curated = !privateSide;
   const galleryStyle = curated ? `
 [data-curated-site-header]:not([hidden]) + main[data-curated-gallery] > header{margin:0;padding:0;border:0}
 [data-curated-site-header]:not([hidden]) + main[data-curated-gallery] > header > a{display:none}
+.curated-recovery{display:grid;gap:12px;margin-top:20px}
+.curated-recovery :is(a,button){min-height:46px;display:grid;place-items:center;font-size:16px;border:1px solid var(--accent);border-radius:8px}
+.curated-recovery button{background:var(--accent);color:white}
+.curated-recovery button[hidden]{display:none}
+.curated-recovery button:disabled{opacity:.7}
 main[data-curated-gallery] :is(a,button){scroll-margin-top:calc(70px + env(safe-area-inset-top,0px))}
 ` : '';
   const viewer = '<dialog data-curated-flush-dialog aria-label="' + w[10] + '"><button type="button" aria-label="' + w[5] + '">'
@@ -134,9 +139,22 @@ async function renderPage(request, env, target, assetBase) {
   const id = url.pathname.slice(ROOT.length + 1), w = words[params.lang], t = COPY[params.lang];
   const verify = () => redirect('/member/liff?intent=status&return_to=' + encodeURIComponent(target));
   if (!COOKIE.test(request.headers.get('cookie') || '')) return verify();
-  // A pending binding may show the public navigation, never the grid or viewer.
+  // Keep recovery explicit. No automatic login loop or unchecked gallery retry.
+  const recovery = (status) => {
+    const statusLink = '<a href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22">MY STATUS ↗</a>';
+    if (status === 403) return '<div class="curated-recovery">' + statusLink + '</div>';
+    const [label, unlinked, unavailable] = {
+      th: ['ตรวจสอบอีกครั้ง', 'ยังยืนยันสมาชิกไม่ได้ กรุณาเปิด MY STATUS ด้วย LINE ที่ใช้สมัคร', 'ตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง'],
+      en: ['Check again', 'Open MY STATUS with the LINE account you used to join.', 'Unable to check. Please try again.'],
+      zh: ['重新检查', '请使用注册时的 LINE 账号打开 MY STATUS。', '暂时无法检查，请重试。'],
+    }[params.lang];
+    return '<div class="curated-recovery"><button type="button" hidden data-curated-recheck data-checking="' + t.pending
+      + '" data-unlinked="' + unlinked + '" data-unavailable="' + unavailable + '">' + label + '</button>'
+      + statusLink + '</div>';
+  };
   const fail = (status, message) => htmlResponse(request, shell(params,
-    '<p role="status">' + message + '</p>' + (status >= 500 ? '<p><a href="' + esc(target) + '">' + t.retry + ' →</a></p>' : ''), assetBase, false, !id && status === 409), status);
+    '<p role="status">' + message + '</p>' + (params.scope === 'public' && [403, 409].includes(status) ? recovery(status) : '')
+      + (status >= 500 ? '<p><a href="' + esc(target) + '">' + t.retry + ' →</a></p>' : ''), assetBase), status);
   if (typeof env?.MEMBER_PAGES_WORKER?.fetch !== 'function') return fail(503, t.unavailable);
   const headers = new Headers({ accept: 'application/json' });
   for (const key of ['cookie', 'origin', 'sec-fetch-site']) if (request.headers.has(key)) headers.set(key, request.headers.get(key));
@@ -161,12 +179,19 @@ async function renderPage(request, env, target, assetBase) {
     const item = { id, name: data.item.name, image_url: data.item.image_url, profile_url: data.item.profile_url,
       public_profile: { work_capabilities: [] }, media: [], privateMedia: [], hasPrivate: false };
     for (const key of ['height_cm', 'weight_kg']) if (typeof data.item[key] === 'number' && Number.isFinite(data.item[key])) item[key] = data.item[key];
-    return htmlResponse(request, renderModelProfile(item, params.lang, params.scope === 'private' ? 'sigil' : 'public', { live: true, scope: params.scope }));
+    const detail = renderModelProfile(item, params.lang, params.scope === 'private' ? 'sigil' : 'public', { live: true, scope: params.scope });
+    if (params.scope !== 'public') return htmlResponse(request, detail);
+    // Keep V Final's back link, languages and viewer intact.
+    const decorated = detail.replace('</head>', '<style>html.curated main[data-curated-gallery] :is(a,button){scroll-margin-top:calc(70px + env(safe-area-inset-top,0px))}'
+      + '[data-curated-site-header]:not([hidden]) + main.shell[data-curated-gallery]{padding-top:0}</style>'
+      + '<script defer src="/my-mmd/profiles/entry.js"></script></head>')
+      .replace('<main class="shell">', '<main class="shell" data-curated-gallery>');
+    return htmlResponse(request, decorated);
   }
   if (!Array.isArray(data.items) || data.items.length > 9 || data.items.some(item => !safeItem(item, params.scope))
     || new Set(data.items.map(item => item.id)).size !== data.items.length) return fail(503, t.unavailable);
   const grid = renderCuratedFlushGrid(data.items, params.lang, w[10], w[3]);
-  return htmlResponse(request, shell(params, grid ? '<p>' + w[1] + '</p>' + grid : '<p role="status">' + w[2] + '</p>', assetBase, Boolean(grid), true));
+  return htmlResponse(request, shell(params, grid ? '<p>' + w[1] + '</p>' + grid : '<p role="status">' + w[2] + '</p>', assetBase, Boolean(grid)));
 }
 
 // Synchronous null for unrelated routes is required by the outer gateway.
