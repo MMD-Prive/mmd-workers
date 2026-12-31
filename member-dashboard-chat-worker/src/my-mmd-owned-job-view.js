@@ -47,7 +47,7 @@
     if(needsVerification)return title+marker+'<p class="hint" role="status">กรุณาตรวจบัญชีอีกครั้งก่อนดูรายการ</p><button class="secondary" data-owned-verify>ตรวจบัญชีอีกครั้ง</button>';
     if(!active){active=true;state=null;read()}
     let body='<p class="hint" role="status">กำลังตรวจสอบรายการ</p>';
-    if(state?.reauth)body='<p class="hint" role="status">กรุณาเข้า MY MMD ใหม่ก่อนดูรายการ</p>';
+    if(state?.reauth)body='<p class="hint" role="status">'+(world==='sigil'?'กรุณาเข้า SĪGIL ใหม่ก่อนดูรายการ':'กรุณาเข้า MY MMD ใหม่ก่อนดูรายการ')+'</p>';
     else if(state?.error)body='<p class="hint" role="status">ยังอ่านรายการไม่ได้ กรุณาลองอีกครั้ง</p>';
     else if(state?.items&&state?.records){
       const labels={confirmed:'ยืนยันแล้ว',awaiting_payment:'รอชำระ',pending_review:'กำลังตรวจสอบ'};
