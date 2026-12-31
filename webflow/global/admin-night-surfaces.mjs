@@ -8,8 +8,12 @@ const views = new Set([
 
 export function adminSurfaceCss(pathname) {
   const view = pathname.replace(/\/+$/, '').slice('/internal/admin/'.length);
-  if (!pathname.startsWith('/internal/admin/') || !views.has(view)) return '';
-  return '@layer adminNight {' + surfaces + (view === 'model-applications' ? applications : '') + '}';
+  if (!pathname.startsWith('/internal/admin/')) return '';
+  const palette = lightViews.has(view) || warmViews.has(view);
+  if (!views.has(view) && !palette && !Object.hasOwn(byView, view)) return '';
+  const base = views.has(view) || palette ? surfaces : '';
+  return '@layer adminNight {' + base + (view === 'model-applications' ? applications : '')
+    + (palette ? dashboardPanels + dashboardControls : '') + (byView[view] || '') + '}';
 }
 
 const surfaces = `
@@ -115,3 +119,67 @@ const applications = `
     #actions .btn {flex:1 1 9rem}
   }
 `;
+
+const warmViews = new Set(['sitemap','membership-access','my-mmd/your-request']);
+const lightViews = new Set(['control-room','jobs/create-job','jobs/create-session','jobs/job-board','customer-data','member-intelligence']);
+
+const dashboardPanels = `
+  html:root, html body, html body :is(main,.internal-admin-theme,.mmd-cs-v14,.c360,#mmd-cj-split-v1) {
+    background:#0e0e0f!important;color:#f6f1e8!important;color-scheme:dark!important;
+    --bg:#0e0e0f!important;--paper:#1c1c1f!important;--card:#1c1c1f!important;--panel:#1c1c1f!important;
+    --ink:#f6f1e8!important;--text:#f6f1e8!important;--muted:#d8d3c9!important;--line:#514b40!important;
+  }
+  html body :is(header,nav,section,article,aside,fieldset,.card,.panel,.mi-panel,.mi-hero,.internal-sitemap__panel,.internal-sitemap__controls,.sigil-floating,details>summary,.bg-white,.bg-card,.bg-surface,.bg-background,
+    [class$="__topbar"],[class$="__hero"],[class$="__shell"],[class$="__section"],[class$="__panel"],[class$="__card"],[class$="__summaryCard"],[class$="__pickedCard"],[class$="__dock"],[class$="__toolbar"],[class$="__kenji"],.mmd-cs-v14__pickedBody,.mmd-cs-v14__flowPills>*,[class*="__kenji"]:not(a,button,span),.mi-hero,.mi-search,.mi-result,.mi-card,.mi-empty,.mi-status,.cr4__panel,.box,.step,table,th,td,.internal-sitemap__panel pre):not([role=alert],.error,.danger,[aria-selected=true],[aria-current=page]) {
+    background:#1c1c1f!important;color:#f6f1e8!important;border-color:#514b40!important;
+  }
+`;
+
+const dashboardControls = `
+  html body :is(p,li,span,b,strong,td,th,dd,dt,.text-foreground):not(.error,.danger,.success,.badge,[role=alert],[role=status]) {color:inherit!important;-webkit-text-fill-color:currentColor!important}
+  html body :is(h1,h2,h3,h4,legend,label,dt,dd,.mi-title,.mmd-cs-v14__kenjiEyebrow,.text-foreground) {
+    color:#f6f1e8!important;-webkit-text-fill-color:currentColor!important;
+  }
+  html body :is(small,.muted,.hint,.text-muted-foreground,.subtitle,.mi-sub,.meta) {
+    color:#d8d3c9!important;-webkit-text-fill-color:currentColor!important;
+  }
+  html body :is(a,summary) {color:#ebcc91!important;-webkit-text-fill-color:currentColor!important}
+  html body :is(button,.btn,.mmd-cs-v14__kenjiBtn,[role=button],a.bg-white,a.bg-surface,.internal-sitemap__btn):not(.danger,.error,[role=alert],[aria-pressed=true],[aria-current=page],[aria-selected=true],.active,.primary,[type=submit],:disabled) {
+    background:#292620!important;color:#f4daa4!important;border-color:#8a7754!important;
+  }
+  html body :is(button,a,[role=button],.mmd-cs-v14__flowPills>*):is(.primary,[type=submit],.active,[aria-current=page],[aria-pressed=true],[aria-selected=true]):not(.danger,.error,:disabled) {
+    background:#e7c584!important;color:#17130d!important;border-color:#e7c584!important;
+  }
+  html body :is(button,a,[role=button]) :is(span,strong,small,b,.text-muted-foreground) {color:inherit!important;-webkit-text-fill-color:currentColor!important}
+  html body :is(button,input,textarea,select):disabled {color:#bbb7af!important;background-color:#242426!important;opacity:1!important}
+  html body :is(.error,.danger,[role=alert]) {background:#382226!important;color:#ffbab5!important}
+  html body :is(button,a,input,textarea,select,summary):focus-visible {outline:2px solid #e7c584!important;outline-offset:2px}
+`;
+
+const byView = {
+  partners: `
+    html body main article :is(ul,li) {min-width:0;overflow-wrap:anywhere!important;white-space:normal!important}
+  `,
+  console: `
+    html body .ac-page dt,html body dl dt {color:#d8d3c9!important;-webkit-text-fill-color:currentColor!important}
+  `,
+  compcards: `
+    html body .md-range legend {color:#d8d3c9!important;-webkit-text-fill-color:currentColor!important}
+    body main>.row {display:flex;flex-wrap:wrap!important;min-width:0}
+    body main>.row>* {min-width:0;overflow-wrap:anywhere}
+    body main>.row a {max-width:100%;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere}
+  `,
+  'studio/review': `
+    html body #studioFlow fieldset legend, html body fieldset legend {color:#d8d3c9!important;-webkit-text-fill-color:currentColor!important}
+  `,
+  'telegram-brief': `
+    html body #sigil-telegram-brief details summary {color:#f4daa4!important;-webkit-text-fill-color:currentColor!important}
+  `,
+  'jobs/create-session': `
+    html body .mmd-cs-v14__pickedBody {min-width:0;overflow-wrap:anywhere}
+    @media(max-width:600px){
+      html body .mmd-cs-v14__flowPills {display:flex!important;flex-wrap:wrap!important;gap:6px!important}
+      html body .mmd-cs-v14__flowPills>* {min-width:0;max-width:100%;white-space:normal!important}
+    }
+  `
+};
