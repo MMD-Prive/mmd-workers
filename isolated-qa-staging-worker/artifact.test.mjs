@@ -36,13 +36,13 @@ test('deploy guard: wrangler.toml must declare every service, R2 and KV binding 
   assert.match(toml, /^workers_dev = true$/m, 'staging is served on workers.dev');
   assert.deepEqual(checkBindings(toml), {missing: [], keepVars: true, ok: true}, 'wrangler.toml carries every required binding');
   assert.deepEqual(Object.keys(manifest.bindings.optional).filter(key => !key.startsWith('$')), [
-    'MY_MMD_VFINAL_STAGING_ORIGIN', 'MY_MMD_VFINAL_STAGING_RELEASE', 'PRIVATE_BOOKING_QA', 'LIFF_IDENTITY_KV',
+    'PRIVATE_BOOKING_QA', 'LIFF_IDENTITY_KV',
   ]);
 });
 
-test('the module set is the byte-exact 0636379f live export pinned in #4015', () => {
+test('the module set is the byte-exact 8493bacd live export (Cloudflare per-file SHA-256 checked)', () => {
   const digest = x => createHash('sha256').update(x).digest('hex');
   const lines = manifest.modules.map(m => m.name + ' ' + digest(readFileSync(new URL('./' + m.source, import.meta.url)))).sort();
-  assert.equal(manifest.recordedFrom.version, '0636379f-a53d-487d-a310-8215b95762a1');
-  assert.equal(digest(lines.join('\n')), '7c47b94aaf266418ff44d42813bbad9f1cbb6b5e7fef4a3f26c9c908fcd94ada');
+  assert.equal(manifest.recordedFrom.version, '8493bacd-d8e5-48cb-969a-d0149678263e');
+  assert.equal(digest(lines.join('\n')), '7a88a790e4ee78165ea5e564fd0ef5e0c82ab056ded232e6330d05d7238ebeb1');
 });
