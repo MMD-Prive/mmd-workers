@@ -3,7 +3,7 @@
  const verify = document.querySelector('#verify');
  const status = document.querySelector('#status');
  const box = document.querySelector('#reference-box');
- const reference = document.querySelector('#reference');
+ const retry = document.querySelector('#retry');
  const details = document.querySelector('#details');
  async function initialize() {
   verify.disabled = true;
@@ -19,6 +19,7 @@
   }
  }
  const retryKey = 'my-model-qa:resume-expired';
+ const loginKey = 'my-model-qa:resume-login';
  function hasPendingRetry() {
   try {
    const value = sessionStorage.getItem(retryKey);
@@ -35,6 +36,10 @@
  async function verifyAccount(retrying) {
   if (busy || leaving) return;
   busy = true;
+  retry.disabled = true;
+  box.hidden = true;
+  intro.hidden = false;
+  verify.hidden = false;
   let nextFocus;
   verify.disabled = true;
   try {
@@ -47,8 +52,12 @@
    status.textContent = 'กำลังยืนยัน LINE…';
    if (!liff.isLoggedIn()) {
     if (retrying || liff.isInClient()) throw Error('login_required');
-    liff.login();
-    status.textContent = 'กลับมาหน้านี้แล้วกดปุ่มอีกครั้งเพื่อดูรหัส';
+    try { sessionStorage.setItem(loginKey, String(Date.now())); } catch {}
+    try { liff.login(); } catch (error) {
+     try { sessionStorage.removeItem(loginKey); } catch {}
+     throw error;
+    }
+    status.textContent = 'กำลังเปิด LINE…';
     return;
    }
    const token = liff.getIDToken();
@@ -83,16 +92,19 @@
    if (!exchange.ok) throw Error('exchange_failed');
    const response = await fetch('/v1/model/profile', {cache:'no-store'});
    const data = await response.json();
-   if (response.status === 403 && data.error === 'model_link_pending' &&
-       /^[a-f0-9]{32}$/.test(data.reference ?? '')) {
-    const firstLine = document.createElement('span');
-    const secondLine = document.createElement('span');
-    firstLine.textContent = data.reference.slice(0,16);
-    secondLine.textContent = data.reference.slice(16);
-    reference.replaceChildren(firstLine,secondLine);
+   if (response.status === 503) {
+    status.textContent = 'ระบบยังไม่พร้อม กรุณาลองอีกครั้งภายหลัง';
+    return;
+   }
+   if (response.status === 403 && data.error === 'model_link_pending') {
+    const queued = data.queued === true;
+    nextFocus = document.querySelector('#reference-title');
+    nextFocus.textContent = queued ? 'กำลังรออนุมัติบัญชี' : 'ยังเชื่อมบัญชีไม่ได้';
+    document.querySelector('#pending-note').textContent = queued
+     ? 'ส่งคำขอแล้วครับ ไม่ต้องส่งอะไรเพิ่ม'
+     : 'แจ้งชื่อที่ใช้รับงานในแชตเดิมเพื่อให้ตรวจสอบบัญชีครับ';
     box.hidden = false;
-    nextFocus = document.querySelector('#copy');
-    status.textContent = 'ยืนยัน LINE แล้ว ส่งรหัสด้านล่างให้เปอร์ได้เลย';
+    status.textContent = '';
    } else {
     if (!response.ok) throw Error('profile_failed');
     const dashboard = adaptProfile(data);
@@ -142,34 +154,24 @@
     'ยืนยันไม่สำเร็จ กดปุ่มเดิมเพื่อลองอีกครั้ง';
   } finally {
    busy = false;
+   retry.disabled = leaving;
    verify.disabled = leaving;
    if (!leaving) (nextFocus ?? verify).focus();
   }
  }
  verify.addEventListener('click', () => verifyAccount(false));
  ready.then(initialized => {
-  if (initialized && hasPendingRetry()) return verifyAccount(true);
- });
- document.querySelector('#copy').addEventListener('click', async () => {
+  if (!initialized) return;
+  if (hasPendingRetry()) return verifyAccount(true);
   try {
-   await navigator.clipboard.writeText(reference.textContent);
-   status.textContent = 'คัดลอกรหัสแล้ว กลับไปวางในแชตกับเปอร์ได้เลย';
-  } catch {
-   status.textContent = 'แตะค้างที่รหัส เลือกคัดลอก แล้วส่งให้เปอร์ในแชตเดิม';
-  }
+   const age = Date.now() - Number(sessionStorage.getItem(loginKey));
+   sessionStorage.removeItem(loginKey);
+   if (age >= 0 && age < 600000 && liff.isLoggedIn()) return verifyAccount(false);
+  } catch { /* Manual sign-in remains available. */ }
  });
- document.querySelector('#retry').addEventListener('click', () => {
-  if (busy || leaving) return;
-  reference.replaceChildren();
-  box.hidden = true;
-  intro.hidden = false;
-  verify.hidden = false;
-  status.textContent = '';
-  verify.focus();
- });
+ retry.addEventListener('click', () => verifyAccount(false));
  window.addEventListener('pagehide', () => {
   leaving = true;
-  reference.textContent = '';
   box.hidden = true;
   details.replaceChildren();
   details.hidden = true;
