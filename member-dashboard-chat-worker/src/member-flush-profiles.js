@@ -140,7 +140,9 @@ async function renderPage(request, env, target, assetBase) {
   const verify = () => redirect('/member/liff?intent=status&return_to=' + encodeURIComponent(target));
   if (!COOKIE.test(request.headers.get('cookie') || '')) return verify();
   // Keep recovery explicit. No automatic login loop or unchecked gallery retry.
-  const recovery = () => {
+  const recovery = (status) => {
+    const statusLink = '<a href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22">MY STATUS ↗</a>';
+    if (status === 403) return '<div class="curated-recovery">' + statusLink + '</div>';
     const [label, unlinked, unavailable] = {
       th: ['ตรวจสอบอีกครั้ง', 'ยังยืนยันสมาชิกไม่ได้ กรุณาเปิด MY STATUS ด้วย LINE ที่ใช้สมัคร', 'ตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง'],
       en: ['Check again', 'Open MY STATUS with the LINE account you used to join.', 'Unable to check. Please try again.'],
@@ -148,10 +150,10 @@ async function renderPage(request, env, target, assetBase) {
     }[params.lang];
     return '<div class="curated-recovery"><button type="button" hidden data-curated-recheck data-checking="' + t.pending
       + '" data-unlinked="' + unlinked + '" data-unavailable="' + unavailable + '">' + label + '</button>'
-      + '<a href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22">MY STATUS ↗</a></div>';
+      + statusLink + '</div>';
   };
   const fail = (status, message) => htmlResponse(request, shell(params,
-    '<p role="status">' + message + '</p>' + (params.scope === 'public' && status === 409 ? recovery() : '')
+    '<p role="status">' + message + '</p>' + (params.scope === 'public' && [403, 409].includes(status) ? recovery(status) : '')
       + (status >= 500 ? '<p><a href="' + esc(target) + '">' + t.retry + ' →</a></p>' : ''), assetBase), status);
   if (typeof env?.MEMBER_PAGES_WORKER?.fetch !== 'function') return fail(503, t.unavailable);
   const headers = new Headers({ accept: 'application/json' });
