@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { memberFlushHomeLinkScript } from '../src/member-flush-home-link.js';
+import { memberFlushHomeLinkScript, curatedHeaderCss, curatedAccessCss } from '../src/member-flush-home-link.js';
 
 const release = 'd713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45';
 const home = '/my-mmd/_vfinal/' + release + '/_home';
@@ -202,8 +202,9 @@ test('verified Curated Home has one fixed Webflow header and retains the member 
     const host = doc.querySelector(selector);
     assert.equal(host.nextElementSibling.id, 'app');
     const bar = host.shadowRoot;
-    assert.match(bar.querySelector('style').textContent, /\.hpfh-header\{position:fixed;inset:0 0 auto/);
-    assert.match(bar.querySelector('img').src, /hp-festive-logo-gold\.svg$/);
+    assert.equal(bar.querySelector('link[rel=stylesheet]').getAttribute('href'), '/my-mmd/profiles/curated-header.css');
+    assert.match(curatedHeaderCss, /\.hpfh-header\{position:fixed;inset:0 0 auto/);
+    assert.match(bar.querySelector('img').src, /brand\/mmd-2027\.webp$/);
     assert.deepEqual([...bar.querySelectorAll('.hpfh-primary-nav a')].map(a => a.href), [
       'https://mmdbkk.com/profiles', 'https://mmdbkk.com/booking',
       'https://mmdbkk.com/member/liff?intent=signup&world=public', 'https://mmdbkk.com/my-mmd/',
@@ -252,4 +253,67 @@ test('leaving verified Curated Home removes public navigation on the same render
     f.run('history.pushState({}, "", "/member/liff"); render()');
     assert.equal(present(), false);
   } finally { f.close(); }
+});
+
+
+// The pinned unauthenticated entry is a fragment without a mast or main.
+test('Curated required entry keeps the original LINE controls and locale across rerenders', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+    url:'https://mmdbkk.com'+home+'?view=entry&world=curated', runScripts:'outside-only'
+  });
+  const run = code => vm.runInContext(code,dom.getInternalVMContext());
+  try {
+    run(`
+    const app = document.getElementById('app');
+    const RT = {isCustomerApp:true, isIsolatedQa:false, rt:{session:'required',brand:null}};
+    const display = { view:'entry', world:'curated', lang:'th', clicks:0 };
+    const icon = () => '<svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>';
+    function render(){
+      document.documentElement.dataset.mmdApp='2027';
+      document.documentElement.lang=display.lang;
+      document.body.dataset.world=display.world;
+      app.className='next-lv';
+      app.dataset.view=display.view;
+      const en=display.lang==='en';
+      app.innerHTML='<nav class="rt-lang"><button data-rt-lang="th" aria-pressed="'+!en+'">TH</button><button data-rt-lang="en" aria-pressed="'+en+'">EN</button></nav>'
+        +'<div class="page-head"><div class="eyebrow">MEMBER ACCESS</div><h1>ยืนยันผ่าน LINE ก่อน</h1><p>เพื่อดูข้อมูลที่เป็นของคุณ</p></div>'
+        +'<a class="primary" href="https://liff.line.me/example" rel="noopener">'+(en?'Verify with LINE':'ยืนยันผ่าน LINE')+icon()+'</a>'
+        +'<button class="secondary" data-go="entry">'+(en?'Back to start':'กลับหน้าเปิด')+icon()+'</button>';
+      for(const b of app.querySelectorAll('[data-rt-lang]')) b.onclick=()=>{display.lang=b.dataset.rtLang;render()};
+      app.querySelector('.secondary').onclick=()=>display.clicks++;
+      app.querySelector('a.primary').onclick=e=>e.preventDefault();
+    }
+    render();
+    `);
+    const d=dom.window.document;
+    const line=d.querySelector('a.primary'), back=d.querySelector('button.secondary'), nav=d.querySelector('.rt-lang');
+    const bar='[data-curated-site-header][data-access]';
+    const panel='main[data-curated-access]';
+    run(script);
+    assert.ok(d.querySelector(bar).shadowRoot.querySelector('header'));
+    assert.equal(d.querySelector(panel+' link').getAttribute('href'),'/my-mmd/profiles/curated-access.css');
+    assert.match(curatedAccessCss,/--accent:#263b50/);
+    assert.equal(d.querySelector(panel+' a.primary'),line);
+    assert.equal(line.getAttribute('href'),'https://liff.line.me/example');
+    assert.equal(d.querySelector(panel+' .rt-lang'),nav);
+    back.click();
+    assert.equal(run('display.clicks'),1);
+    nav.querySelector('[data-rt-lang="en"]').click();
+    assert.equal(d.querySelector('h1').textContent,'Verify with LINE');
+    assert.equal(d.querySelectorAll(bar).length,1);
+    assert.equal(d.querySelectorAll(panel).length,1);
+    d.querySelector('[data-rt-lang="th"]').click();
+    assert.equal(d.querySelector('h1').textContent,'ยืนยันผ่าน LINE ก่อน');
+    assert.equal(d.querySelector(marker),null);
+    for (const [target,other,restore] of [
+      ['display.world','sigil','curated'],['display.view','home','entry'],
+      ['RT.rt.brand','sigil',null],['RT.rt.session','checking','required'],['RT.rt.session','ok','required'],
+      ['RT.isIsolatedQa',true,false],['RT.isCustomerApp',false,true],
+    ]) {
+      run(target+'='+JSON.stringify(other)+';render()');
+      assert.equal(d.querySelector(bar+','+panel),null,target);
+      run(target+'='+JSON.stringify(restore)+';render()');
+      assert.ok(d.querySelector(panel),target);
+    }
+  } finally { dom.window.close(); }
 });
