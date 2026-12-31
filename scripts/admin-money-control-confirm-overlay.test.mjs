@@ -1,16 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {candidatePage, overlay, digest, CANDIDATE_PAGE_SHA256} from './admin-money-control-confirm-overlay.mjs';
+import {currentPage, candidatePage, overlay, digest, CURRENT_PAGE_SHA256} from './admin-money-control-confirm-overlay.mjs';
 import {renderCandidatePage, driveOwnerFlow} from './admin-money-control-confirm-check.mjs';
 
 const wrap = page => '// src/money-control-worker-home.js\nvar PAGE6 = `' + page + '`;\nfunction next() {}\n';
 
-test('candidate page is rebuilt from the pinned #3955 page plus the reviewed receipt change with the Production CSS order', () => {
-  const page = candidatePage();
-  assert.equal(digest(page), CANDIDATE_PAGE_SHA256);
+test('#3979 page retains the #3948 confirmation and reviewed CSS order', () => {
+  const page = currentPage();
+  assert.equal(digest(page), CURRENT_PAGE_SHA256);
   assert.match(page, /id="owner-dialog"/);
   assert.match(page, /mmd3782_slipLabels/);
   assert.doesNotMatch(page, /JSON\.stringify\(slipLabels\)/);
+});
+
+test('#3969 web twin and #3979 readable button stay pinned outside the old release', () => {
+  const html = renderCandidatePage(wrap(currentPage()));
+  assert.match(html, /id="web-twin-open"[^>]*>เปิดใบเว็บ/);
+  assert.match(html, /@layer adminNight\s*\{\s*#web-twin-open\{color:#141212!important\}/);
+  assert.match(html, /id="web-twin-close"/);
+  assert.throws(() => currentPage(() => 'unreviewed'), /unreviewed Money Control source/);
+  assert.throws(() => candidatePage(), /unreviewed Money Control source/);
 });
 
 test('overlay refuses any active bundle other than the reviewed v1859 digest', () => {
@@ -18,8 +27,8 @@ test('overlay refuses any active bundle other than the reviewed v1859 digest', (
   assert.throws(() => overlay(wrap('x')), /active code digest changed/);
 });
 
-test('rendered candidate page: first tap opens confirm, one settlement, receipt and package mismatch warning', async () => {
-  const html = renderCandidatePage(wrap(candidatePage()));
+test('rendered current page: first tap opens confirm, one settlement, receipt and package mismatch warning', async () => {
+  const html = renderCandidatePage(wrap(currentPage()));
   const ok = await driveOwnerFlow(html);
   assert.match(ok, /AUD-T/);
   assert.match(ok, /ยืนยันสิทธิ์สมาชิกแล้ว/);
@@ -27,7 +36,7 @@ test('rendered candidate page: first tap opens confirm, one settlement, receipt 
 });
 
 test('#3955 keeps both slip choices, switching and the existing dark palette', async () => {
-  const html = renderCandidatePage(wrap(candidatePage()));
+  const html = renderCandidatePage(wrap(currentPage()));
   for (const id of ['slip-type','type-member','type-job','type-help']) assert.ok(html.includes('id="' + id + '"'));
   assert.match(html, /color-scheme:dark/);
   assert.match(html, /#owner-approve\{[^}]*background:#d98a5b/);
@@ -35,7 +44,7 @@ test('#3955 keeps both slip choices, switching and the existing dark palette', a
 });
 
 test('membership receipt requires two complete, matching package codes', async () => {
-  const html = renderCandidatePage(wrap(candidatePage()));
+  const html = renderCandidatePage(wrap(currentPage()));
   for (const missing of [undefined, null, '', '   ', '\u200b', {}, ['premium']]) {
     for (const receipt of [
       await driveOwnerFlow(html, 'premium', {preview:missing}),

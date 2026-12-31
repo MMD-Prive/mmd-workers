@@ -18,6 +18,10 @@ export const ACTIVE_PAGE_SHA256 = '5a7bd190eca4ddd9fecbe620c44ce325a6b392367c362
 export const CANDIDATE_PAGE_SHA256 = 'eaff308bd1cb0fbab6109b2581df7ddee35ea9b5ebc9d36c42aed596ac40e032';
 export const CANDIDATE_BUNDLE_SHA256 = 'a28ee7690d28ce49e7338effdcf42e0894fb185b367ebb4167ee0a0086aa660e';
 
+// Current PR contract (#3969 + #3979). Never authorize these bytes for the frozen v1859 overlay.
+const CURRENT_SOURCE_SHA256 = '0418ababe620eaef5cd26af3223923ca3f9a42405a34c735059b9d68b9e17529';
+export const CURRENT_PAGE_SHA256 = 'd5e59f876aaf07e747c9838fbc4eabbe5ed2014804eddee34ed57db1557f1bc3';
+
 const MARKER = '// src/money-control-worker-home.js\nvar PAGE6 = `';
 // Production v1859 orders two CSS lines differently from git and renames one import.
 // The candidate keeps that exact Production shape; only the confirmation and receipt changes are added.
@@ -48,9 +52,18 @@ function onlyOnce(text, needle, label) {
   return i;
 }
 
-export function candidatePage(read = () => readFileSync(new URL('../' + SOURCE_PATH, import.meta.url), 'utf8')) {
-  const source = read();
-  assert.equal(digest(source), PAGE_SOURCE_SHA256, 'unreviewed Money Control source');
+const readSource = () => readFileSync(new URL('../' + SOURCE_PATH, import.meta.url), 'utf8');
+
+export function currentPage(read = readSource) {
+  return checkedPage(read(), CURRENT_SOURCE_SHA256, CURRENT_PAGE_SHA256);
+}
+
+export function candidatePage(read = readSource) {
+  return checkedPage(read(), PAGE_SOURCE_SHA256, CANDIDATE_PAGE_SHA256);
+}
+
+function checkedPage(source, sourcePin, pagePin) {
+  assert.equal(digest(source), sourcePin, 'unreviewed Money Control source');
   const open = 'const PAGE = `';
   const start = onlyOnce(source, open, 'PAGE template in source') + open.length;
   let page = source.slice(...templateBody(source, start));
@@ -62,7 +75,7 @@ export function candidatePage(read = () => readFileSync(new URL('../' + SOURCE_P
   page = page.slice(0, anchor) + MOVED_CSS + page.slice(anchor);
   onlyOnce(page, '${JSON.stringify(slipLabels)}', 'slip label interpolation');
   page = page.replace('${JSON.stringify(slipLabels)}', '${JSON.stringify(mmd3782_slipLabels)}');
-  assert.equal(digest(page), CANDIDATE_PAGE_SHA256, 'candidate page digest changed');
+  assert.equal(digest(page), pagePin, 'candidate page digest changed');
   return page;
 }
 
