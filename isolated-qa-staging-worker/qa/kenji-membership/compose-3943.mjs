@@ -157,7 +157,40 @@ async function composeElitePreview(input,output,repoRoot){
   await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
   return manifest;
 }
+// #3982 mobile follow-up: ChatGPT appends a presentation-only UTM.
+ // Keep every access guard, fixture, and JSON diagnostic request unchanged.
+export const ELITE_INPUT_BASE='9d63cec1-0d59-4857-b855-911b81ae599a';
+const ELITE_INPUT_PIN='c60a8669dc6d976bac54fd01640816f6429497e9e0d1c1646bff8ebaba24b01c';
+export function isElitePreviewQuery(url){
+  const q=url.searchParams;
+  return q.getAll('candidate').length===1 && q.get('candidate')==='3943' &&
+    q.getAll('view').length===1 && q.get('view')==='elite-card' &&
+    (q.getAll('utm_source').length===0 ||
+      (q.getAll('utm_source').length===1 && q.get('utm_source')==='chatgpt.com')) &&
+    [...q.keys()].every(k=>['candidate','view','utm_source'].includes(k));
+}
+export function patchEliteInputHandoff(source){
+  if(sha256(source)!==ELITE_INPUT_PIN)throw Error('Elite QA v455 handoff drift');
+  const anchor="if(url.search==='?candidate=3943&view=elite-card')return runEliteCardPreview();";
+  if(source.split(anchor).length!==2)throw Error('Elite QA input anchor drift');
+  return source.replace(anchor,()=>`if((${isElitePreviewQuery.toString()})(url))return runEliteCardPreview();`);
+}
+async function composeEliteInput(input,output){
+  const name='kenji-membership-signup.mjs';
+  const body=patchEliteInputHandoff(await readFile(join(input,name),'utf8'));
+  const manifest={worker:TARGET,base_version:ELITE_INPUT_BASE,scope:'elite-input',modules:{
+    [name]:{before:ELITE_INPUT_PIN,after:sha256(body),bytes:Buffer.byteLength(body)}
+  }};
+  await mkdir(output,{recursive:false});
+  await writeFile(join(output,name),body,{flag:'wx'});
+  await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+  return manifest;
+}
 export async function compose(input,output,repoRoot,version,scope='signup'){
+  if(scope==='elite-input'){
+    if(version!==ELITE_INPUT_BASE)throw Error('Active Elite QA input version mismatch');
+    return composeEliteInput(input,output);
+  }
   if(scope==='elite-preview'){
     if(version!==ELITE_BASE)throw Error('Active Elite QA version mismatch');
     return composeElitePreview(input,output,repoRoot);
