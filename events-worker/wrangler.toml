@@ -25,6 +25,8 @@ MODEL_RECONFIRM_ENABLED = "true"
 MODEL_RECONFIRM_GUARD_V2 = "true"
 # Owner alert when a working model has not pressed "arrived" or "separated" in time. Off until the owner approves.
 MODEL_SAFETY_WATCH_ENABLED = "false"
+# Asks the model in LINE at the start and end of a job (two buttons). Needs the watch above. Off until the owner approves.
+MODEL_LINE_CHECKIN_ENABLED = "false"
 MODEL_LIFF_PUBLISHED_ID = "2010864854-N34SgCqq"
 
 # Owner-approved New Card 2026 source. One model rotates daily; campaign copy

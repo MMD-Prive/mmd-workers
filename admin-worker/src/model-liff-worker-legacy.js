@@ -12,6 +12,7 @@ import { writeSigilAvailabilitySnapshot } from "./sigil-availability-snapshot.js
 import { enqueuePrimaryCard, readModelCardStatus } from "./model-card-automation.js";
 import { handleModelTravelApi, isModelTravelPath } from "./model-travel-api.js";
 import { handleModelHelpApi, isModelHelpPath } from "./model-help-api.js";
+import { handleModelTap, isModelTapPath } from "./model-tap-api.js";
 import { readTravelSession, ETA_AUTHORITY_HEADER, declaredEtaAuthority } from "../../shared/model-travel-store.mjs";
 import { notifyTravelEvent } from "./model-travel-notification.js";
 
@@ -66,6 +67,7 @@ export default {
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
 
+    if (isModelTapPath(path)) return handleModelTap(request, env);
     if (isModelHelpPath(path)) return handleModelHelpApi(request, env, ctx, requireModelSession, isAllowedOrigin);
     if (isModelTravelPath(path)) return handleModelTravelApi(request, env, requireModelSession, isAllowedOrigin);
 

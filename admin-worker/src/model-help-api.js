@@ -6,7 +6,7 @@ export const MODEL_HELP_PATH = '/v1/model/session/help';
 export const isModelHelpPath = path => path === MODEL_HELP_PATH;
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 
-async function jobContext(env, sessionId, modelId) {
+export async function jobContext(env, sessionId, modelId) {
   if (!SESSION_ID.test(sessionId || '')) return null;
   try {
     const record = await readTravelSession(env, sessionId, 4000);

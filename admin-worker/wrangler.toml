@@ -176,6 +176,11 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/v1/model/session/travel*"
 zone_name = "mmdbkk.com"
 
+# Model safety: the two LINE buttons.
+[[routes]]
+pattern = "mmdbkk.com/v1/model/tap*"
+zone_name = "mmdbkk.com"
+
 # Model safety: the help button in MODEL CONSOLE.
 [[routes]]
 pattern = "mmdbkk.com/v1/model/session/help"

@@ -972,7 +972,7 @@ async function sendOpsReconfirmOverdue(env, sessionRecord, now) {
   }});
 }
 
-async function resolveModelLineUserId(env, sessionFieldsValue) {
+export async function resolveModelLineUserId(env, sessionFieldsValue) {
   const ref = classifyModelRef(sessionModelRef(env, sessionFieldsValue));
   if (ref.status !== "one") return "";
   const recordId = ref.id;
