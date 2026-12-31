@@ -118,7 +118,50 @@ async function composeNews(input,output){
   return manifest;
 }
 
+// Follow-up to merged #3980. This opt-in view preserves the existing diagnostic and
+// every account/checkout path; v452 includes unrelated TMIB work and must be preserved.
+export const ELITE_BASE='7fe988d5-cf90-406c-8fb3-09fa6df2ad56';
+const ELITE_HANDOFF_PIN='c174de12caa3bb8eb44f228381c05ad7482ece00baca749b0119261ccca79d3a';
+const ELITE_ADAPTER_PIN='da2ef221c9e367e0a763df8fce16dd7237794d66eb7f3d643ff59a6602501417';
+const ELITE_ADAPTER_AFTER='063b2f06a42be046b4dc3eb11feb25e7e139bc49de13abb8595db502fce25716';
+export function patchElitePreviewHandoff(source){
+  if(sha256(source)!==ELITE_HANDOFF_PIN)throw Error('Elite QA handoff drift');
+  const edit=(from,to)=>{
+    if(source.split(from).length!==2)throw Error('Elite QA anchor drift');
+    source=source.replace(from,()=>to);
+  };
+  edit('import {runSignup22PostPaymentCheck} from', 'import {runSignup22PostPaymentCheck,runEliteCardPreview} from');
+  edit("if(url.search!=='?candidate=3943')return fail(400,'QA_INPUT');",
+       "if(url.search==='?candidate=3943&view=elite-card')return runEliteCardPreview();\n    if(url.search!=='?candidate=3943')return fail(400,'QA_INPUT');");
+  return source;
+}
+async function composeElitePreview(input,output,repoRoot){
+  const handoff='kenji-membership-signup.mjs';
+  const adapterPath=SOURCE_DIR+'/post-payment-projection-3943.mjs';
+  const adapter='pr3943/'+adapterPath;
+  const old=await readFile(join(input,adapter));
+  if(sha256(old)!==ELITE_ADAPTER_PIN)throw Error('Elite QA diagnostic drift');
+  const candidate=await readFile(join(repoRoot,adapterPath),'utf8');
+  if(sha256(candidate)!==ELITE_ADAPTER_AFTER)throw Error('Elite QA preview source drift');
+  const changes={
+    [handoff]:patchElitePreviewHandoff(await readFile(join(input,handoff),'utf8')),
+    [adapter]:candidate
+  };
+  const manifest={worker:TARGET,base_version:ELITE_BASE,scope:'elite-preview',modules:{}};
+  await mkdir(output,{recursive:false});
+  for(const [name,body] of Object.entries(changes)){
+    const p=join(output,name);await mkdir(dirname(p),{recursive:true});
+    await writeFile(p,body,{flag:'wx'});
+    manifest.modules[name]={before:name===handoff?ELITE_HANDOFF_PIN:ELITE_ADAPTER_PIN,after:sha256(body),bytes:Buffer.byteLength(body)};
+  }
+  await writeFile(join(output,'delta.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+  return manifest;
+}
 export async function compose(input,output,repoRoot,version,scope='signup'){
+  if(scope==='elite-preview'){
+    if(version!==ELITE_BASE)throw Error('Active Elite QA version mismatch');
+    return composeElitePreview(input,output,repoRoot);
+  }
   if(scope==='news'){
     if(version!==NEWS_BASE) throw Error('Active news QA version mismatch');
     return composeNews(input,output);
@@ -163,3 +206,4 @@ if(process.argv[1]&&await realpath(resolve(process.argv[1])).catch(()=>null)===f
   if(!input||!output||!repoRoot||!version)throw Error('usage: node compose-3943.mjs <v444-or-v445-export> <new-delta-directory> <candidate-repo-root> <active-version-id> [news]');
   console.log(JSON.stringify(await compose(resolve(input),resolve(output),resolve(repoRoot),version,scope),null,2));
 }
+
