@@ -447,9 +447,9 @@ export function therapistClient() {
     if (item.pricing) {
       const q = item.pricing;
       const money = (v) => Number(v).toLocaleString("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-      panel.append(node("p", "ค่าคอร์ส " + money(q.course_amount_thb) + " + ค่าเดินทาง " + money(q.travel_amount_thb) + " = ยอดเต็ม " + money(q.full_amount_thb) + " บาท"), node("p", "MMS 30%: " + money(q.mms_share_thb) + " · ส่วนของคุณ 70%: " + money(q.therapist_share_thb) + " บาท"), node("p", "ยอดส่วนแบ่งตามงาน ยังไม่ใช่การยืนยันว่าจ่ายแล้วครับ", "muted"));
+      panel.append(node("p", "ค่าคอร์ส " + money(q.course_amount_thb) + " + ค่าเดินทาง " + money(q.travel_amount_thb) + " = ยอดเต็ม " + money(q.full_amount_thb) + " บาท"), node("p", q.split_policy === "course_70_travel_100_v2" ? "ส่วนของคุณ: ค่าคอร์ส 70% + ค่าเดินทางเต็ม 100% = " + money(q.therapist_share_thb) + " บาท · MMS 30% ของค่าคอร์ส: " + money(q.mms_share_thb) + " บาท" : "MMS 30%: " + money(q.mms_share_thb) + " · ส่วนของคุณ 70%: " + money(q.therapist_share_thb) + " บาท"), node("p", "ยอดส่วนแบ่งตามงาน ยังไม่ใช่การยืนยันว่าจ่ายแล้วครับ", "muted"));
     }
-    for (const [label, value] of [["ส่วนแบ่งของคุณ", item.payoutLabel || "70% ของค่าคอร์สและค่าเดินทาง · พี่เปอร์สรุปยอดหลังรับงาน"], ["การเดินทาง", item.travelLabel], ["หมายเหตุ", item.noteLabel || item.payoutNote]]) if (value) panel.append(node("p", label + ": " + value, "address"));
+    for (const [label, value] of [["ส่วนแบ่งของคุณ", item.payoutLabel || "70% ของค่าคอร์ส และค่าเดินทางเต็ม 100% · พี่เปอร์สรุปยอดหลังรับงาน"], ["การเดินทาง", item.travelLabel], ["หมายเหตุ", item.noteLabel || item.payoutNote]]) if (value) panel.append(node("p", label + ": " + value, "address"));
     if (item.disclosure?.locationUnlocked) {
       panel.append(node("p", item.disclosure.addressLabel, "address"));
       for (const value of [item.disclosure.customerDisplayLabel, item.disclosure.contactLabel]) if (value) panel.append(node("p", value));

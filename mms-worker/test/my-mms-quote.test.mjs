@@ -38,7 +38,8 @@ const pick = { course_index: 0, course_name: "Aroma 90" };
 const read = async (f) => (await (await handleMmsMemberReadRequest(new Request("https://mms.internal/internal/mms/member/prebookings?member_ref=member_001"), f.env)).json()).data.requests[0];
 
 test("travel is 25 THB per km on top of the course and the deposit is half of the whole total", () => {
-  assert.deepEqual(mmsTravelFee(12.34), { distance_km: 12.3, rate_thb_per_km: 25, fee_thb: 308 });
+  assert.deepEqual(mmsTravelFee(12.34), { distance_km: 12.3, rate_thb_per_km: 25, minimum_fee_thb: 100, fee_thb: 308 });
+  assert.deepEqual([0.1, 2, 4, 4.1].map((km) => mmsTravelFee(km).fee_thb), [100, 100, 100, 103]);
   assert.equal(mmsTravelFee(10).fee_thb, 250);
   assert.equal(mmsTravelFee(0).fee_thb, 0);
   const a = mmsQuoteAmounts(2500, 12.34);
@@ -66,9 +67,9 @@ test("a preview is never stored or shown to the customer; only a confirmed quote
     assert.doesNotMatch(f.pre.fields["Quote JSON"], /คอนโดลับ|13\.72|100\.53/);
     assert.equal(f.calls.cleared, 1);
     assert.doesNotMatch(JSON.stringify([preview, saved, await call(f)]), /13\.72|100\.53/);
-    // 30/70 applies to course and travel together: 2,808 -> 842.40 / 1,965.60.
-    assert.deepEqual(saved.data.quote.split, { mms_share_thb: 842.4, therapist_share_thb: 1965.6 });
-    assert.equal(f.job.fields["Therapist Payout THB"], 1965.6);
+    // MMS keeps 30% of the 2,500 course; the 308 travel fee is the Therapist's in full.
+    assert.deepEqual(saved.data.quote.split, { mms_share_thb: 750, therapist_share_thb: 2058 });
+    assert.equal(f.job.fields["Therapist Payout THB"], 2058);
     const payload = JSON.parse(f.job.fields["Internal Payload JSON"]);
     assert.equal(payload.member_ref, "member_001"); assert.equal(payload.pricing.travel_amount_thb, 308);
     const seen = await read(f);
@@ -123,4 +124,15 @@ test("an edited cell or a different Therapist never becomes a customer price", a
   assert.equal(customerQuote({ ...fields, "Quote Status": "Cancelled" }, OWNER), null);
   assert.equal(customerQuote({ ...fields, "Quote JSON": fields["Quote JSON"].replace('"total_thb":2750', '"total_thb":1') }, OWNER), null);
   assert.equal(customerQuote({ ...fields, "Quote JSON": "{" }, OWNER), null);
+});
+
+test("a short trip charges the minimum, and a quote confirmed before the minimum stays valid", async () => {
+  const f = fixture();
+  await using(f, async () => { assert.equal((await call(f, { action: "confirm", ...pick, distance_km: 2, expected_version: 0, expected_total_thb: 2600 })).status, 200); });
+  const seen = customerQuote(f.pre.fields, OWNER);
+  assert.deepEqual([seen.travel_thb, seen.travel_minimum_thb, seen.total_thb], [100, 100, 2600]);
+  const edit = (change) => { const q = JSON.parse(f.pre.fields["Quote JSON"]); change(q.amounts); return customerQuote({ ...f.pre.fields, "Quote JSON": JSON.stringify(q) }, OWNER); };
+  const old = edit((a) => { delete a.travel.minimum_fee_thb; a.travel.fee_thb = 50; a.total_thb = 2550; a.deposit_thb = a.balance_thb = 1275; });
+  assert.deepEqual([old.travel_thb, old.travel_minimum_thb, old.total_thb], [50, 0, 2550]);
+  assert.equal(edit((a) => { a.travel.fee_thb = 50; a.total_thb = 2550; a.deposit_thb = a.balance_thb = 1275; }), null);
 });

@@ -32,7 +32,7 @@ function quoteClient() {
   }
   function summary(quote) {
     var a = quote.amounts, dl = el("dl", "mms-quote-sum");
-    [["ค่าคอร์ส", baht(a.course_thb)], ["ค่าเดินทาง " + a.travel.distance_km + " กม. × " + a.travel.rate_thb_per_km, baht(a.travel.fee_thb)], ["ยอดรวม", baht(a.total_thb)], ["มัดจำ " + a.deposit_percent + "%", baht(a.deposit_thb)], ["ยอดคงเหลือ", baht(a.balance_thb)]]
+    [["ค่าคอร์ส", baht(a.course_thb)], ["ค่าเดินทาง " + a.travel.distance_km + " กม. " + (a.travel.fee_thb > Math.ceil(Math.round(a.travel.distance_km * 10) * a.travel.rate_thb_per_km / 10) ? "(ขั้นต่ำ)" : "× " + a.travel.rate_thb_per_km), baht(a.travel.fee_thb)], ["ยอดรวม", baht(a.total_thb)], ["มัดจำ " + a.deposit_percent + "%", baht(a.deposit_thb)], ["ยอดคงเหลือ", baht(a.balance_thb)]]
       .forEach(function (row, i) { var line = el("div", i === 2 ? "total" : ""); line.append(el("dt", "", row[0]), el("dd", "", row[1])); dl.append(line); });
     return dl;
   }

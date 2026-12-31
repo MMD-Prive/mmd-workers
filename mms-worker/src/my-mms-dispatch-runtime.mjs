@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { matchTherapists } from "./core.mjs";
 import { requireMyMmsApprovedTherapist } from "./my-mms-access-runtime.mjs";
-import { mmsJobPricing } from "./mms-job-pricing.mjs";
+import { mmsJobPricing, storedMmsJobPricing } from "./mms-job-pricing.mjs";
 import { computeGoogleEtaMinutes, numericEtaLabel } from "./my-mms-travel-runtime.mjs";
 import { TRAVEL_ORIGIN_TTL_MS, parseTravelOrigin } from "./my-mms-travel-origin.mjs";
 import { evaluateDepartureClaim } from "./my-mms-departure-claim.mjs";
@@ -935,7 +935,7 @@ function jobProjection(record, shared) {
 
 function safeJobPricing(value) {
   if (!value || typeof value !== "object") return null;
-  try { return mmsJobPricing(value.course_amount_thb, value.travel_amount_thb); }
+  try { return storedMmsJobPricing(value); }
   catch (_) { return null; }
 }
 
