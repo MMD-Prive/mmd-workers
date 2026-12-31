@@ -58,6 +58,25 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
           if (url.pathname === adminRoot && request.method === 'GET') return renderAdmin();
           if (request.method !== 'POST') return json(405);
           if (request.headers.get('Origin') !== url.origin) return json(403);
+          if (url.pathname === adminRoot+'/pending') {
+            const page = await request.json().catch(() => null);
+            const offset = page?.offset;
+            const refs = [...new Set(env.VERIFY_FOLD_QA_ASSIGNED_REFS)];
+            if (!Number.isSafeInteger(offset) || offset < 0 || offset >= refs.length) return json(400);
+            const items = [];
+            const batch = refs.slice(offset,offset+10);
+            for (const accountRef of batch) {
+              const reference = accountRef.slice(0,32);
+              const match = await queueCall(queueStub(env,reference),'find',{});
+              if (match.status === 404) continue;
+              if (!match.ok) return json(match.status);
+              const row = await match.json();
+              if (row.accountRef !== accountRef) return json(409);
+              if (row.state === 'pending') items.push(reference);
+            }
+            const end = offset + batch.length;
+            return json(200,{items,next:end < refs.length ? end : null});
+          }
           if (![adminRoot+'/lookup',adminRoot+'/approve'].includes(url.pathname)) return json(404);
           const data = await request.json().catch(() => null);
           if (typeof data?.reference !== 'string' || !referenceShape.test(data.reference)) return json(400);
@@ -112,7 +131,7 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
             return Response.json({...profile,welcome_context},{status:response.status,headers});
           }
         }
-        return json(403,{error:'model_link_pending',reference});
+        return json(403,{error:'model_link_pending',reference,queued:row.state === 'pending' && row.accountRef === session.accountRef});
       } catch {
         return json(503,{error:'verify_fold_queue_unavailable'});
       }
