@@ -94,13 +94,13 @@ function staticResponse(request, path) {
   });
 }
 
-function shell({ scope, lang }, inner, assetBase, canOpen = false, verifiedList = false) {
+function shell({ scope, lang }, inner, assetBase, canOpen = false, galleryNavigation = false) {
   const w = words[lang], t = COPY[lang], privateSide = scope === 'private';
   const logo = assetBase + '/brand/' + (privateSide ? 'sigil-2027.webp' : 'mmd-2027.webp');
   const languages = ['th', 'en', 'zh'].map(l => '<a lang="' + l + '" ' + (lang === l ? 'aria-current="page" ' : '')
     + 'href="' + ROOT + '?scope=' + scope + '&amp;lang=' + l + '">' + ({ th: 'TH', en: 'EN', zh: '中文' })[l] + '</a>').join(' · ');
   // Preserve the original home link until the shared bar is fully loaded.
-  const curated = verifiedList && !privateSide;
+  const curated = galleryNavigation && !privateSide;
   const galleryStyle = curated ? `
 [data-curated-site-header]:not([hidden]) + main[data-curated-gallery] > header{margin:0;padding:0;border:0}
 [data-curated-site-header]:not([hidden]) + main[data-curated-gallery] > header > a{display:none}
@@ -134,8 +134,9 @@ async function renderPage(request, env, target, assetBase) {
   const id = url.pathname.slice(ROOT.length + 1), w = words[params.lang], t = COPY[params.lang];
   const verify = () => redirect('/member/liff?intent=status&return_to=' + encodeURIComponent(target));
   if (!COOKIE.test(request.headers.get('cookie') || '')) return verify();
+  // A pending binding may show the public navigation, never the grid or viewer.
   const fail = (status, message) => htmlResponse(request, shell(params,
-    '<p role="status">' + message + '</p>' + (status >= 500 ? '<p><a href="' + esc(target) + '">' + t.retry + ' →</a></p>' : ''), assetBase), status);
+    '<p role="status">' + message + '</p>' + (status >= 500 ? '<p><a href="' + esc(target) + '">' + t.retry + ' →</a></p>' : ''), assetBase, false, !id && status === 409), status);
   if (typeof env?.MEMBER_PAGES_WORKER?.fetch !== 'function') return fail(503, t.unavailable);
   const headers = new Headers({ accept: 'application/json' });
   for (const key of ['cookie', 'origin', 'sec-fetch-site']) if (request.headers.has(key)) headers.set(key, request.headers.get(key));
