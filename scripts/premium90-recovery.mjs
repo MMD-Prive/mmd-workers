@@ -5,7 +5,7 @@ import {readFileSync,mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
-const {ADMIN_V1873_PATH,PREMIUM90_V461_PATH,WORKERD_BIN}=process.env;
+const {ADMIN_V1874_PATH,PREMIUM90_V461_PATH,WORKERD_BIN}=process.env;
 const manifest=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.deepEqual([manifest.local_only,manifest.release_ready,manifest.automatic_grants,manifest.model,manifest.send],
@@ -20,7 +20,7 @@ import {verifyAdminBinding,checkPremium90Migration} from './prepare-premium90-bi
 // observation of the target environment's tag before selecting any build.
 const migration=checkPremium90Migration(manifest,manifest.production_evidence.payments_migration_tag,'prepare');
 assert.equal(checkPremium90Migration(manifest,manifest.rollback.migration_tag_after,'rollback'),null);
-const admin=readFileSync(ADMIN_V1873_PATH);
+const admin=readFileSync(ADMIN_V1874_PATH);
 verifyAdminBinding(manifest,admin);
 const pay=base('payments-worker',PREMIUM90_V461_PATH,461,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2');
 const after=Buffer.concat([pay,Buffer.from(`

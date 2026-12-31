@@ -23,18 +23,18 @@
       "shared/membership-promotion-policy.mjs": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25",
       "shared/membership-promotions.mjs": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649",
       "scripts/compose-premium90-v459.mjs": "929fa6e523d7b234d703ae042aa4e7ce193199101dd558d6dca78064644ea489",
-      "scripts/prepare-premium90-binding.mjs": "d2082ff9ca571df8fa4497c47f4d2c5cf8cc599dd43615ed73e7437326afac13",
+      "scripts/prepare-premium90-binding.mjs": "d3fdfe6b14b75b16ac7a0f8d3172e5fc87379eed95349844d2c4361c149d2c2f",
       "scripts/premium90-local-ledger.mjs": "5472feab0273efbcda23b29cef29dd312cb949bf6fced2cc29d5546e8a036af5",
       "shared/premium90-digest.mjs": "95be2c65a3a577ab53f69bb4a8089d5fe185898181aa477a5699cd2222dd0873"
     }
   },
   "baselines": {
     "admin-worker": {
-      "version": 1873,
-      "id": "53e0606c-bd6b-4eee-b54a-37e7eb8935e1",
+      "version": 1874,
+      "id": "84d8cae9-ba37-4aaf-98d3-15adf5117542",
       "entry": "admin-login-hero-worker.js",
-      "bytes": 9449852,
-      "sha256": "8fcd7347dc5f2073d8df79e9b9ac0fade07c2cbf28f7da9921c6804923f0536c",
+      "bytes": 9484372,
+      "sha256": "4025f410c4345f261e088147ca6a6e76898d2eeeb95e01e8b489cf9954cc42d6",
       "change": "binding_only"
     },
     "payments-worker": {
@@ -108,7 +108,7 @@
   },
   "evidence": {
     "scope": "local_node_sqlite_workerd_mock",
-    "passed": 53,
+    "passed": 78,
     "skipped": 0,
     "cloudflare_migration_verified": false,
     "hosted_e2e_verified": false,
@@ -132,12 +132,11 @@
     "live_grants": 0,
     "live_writes": 0,
     "workerd_rpc_transport": "local_service_binding_with_synthetic_reader",
-    "scope_note": "Historical local mock results from before the migration tag change. Repeat CI and isolated QA on the new head. No activation or grant.",
-    "prior_reviewed_head": "696acb0565ef00231d229ecf5dbbb89b8920f549",
-    "prior_review_url": "https://github.com/MMD-Prive/mmd-workers/pull/3975#issuecomment-8246446937",
+    "scope_note": "Historical local QA on Admin v1873 / Payments v461 with the pinned migration plan and synthetic history. Recheck v1874 separately. No activation or grant.",
+    "prior_reviewed_head": "73410345951c8d5277779591e546d2129ac15b1c",
+    "prior_review_url": "https://github.com/MMD-Prive/mmd-workers/pull/3975#issuecomment-8247796682",
     "suites": {
-      "pair_and_local_ledger": 35,
-      "authority_and_preview": 18
+      "full_pair_ledger_authority_preview_evidence": 78
     },
     "rollback_row_verified_before_retry": true,
     "redirect_followed": false
@@ -155,16 +154,16 @@
   "compatibility_flags": [],
   "test_sha256": {
     "scripts/care-back-phase2-premium-rehearsal.mjs": "e85d315cb09b8c725b03ff5a8ae154017e287cfaf548374c0f9df4ee87c19cc3",
-    "scripts/premium90-v459.test.mjs": "467eda18a434b6324652639ae6eb9c1fe78191dd0b9be8cc83144389a5e7fb5b",
-    "scripts/premium90-recovery.mjs": "9ebb774aec388f27b7aa7696df6c1f008b17c3a1cb0599d7c25689860f492fb6",
-    "scripts/premium90-pair.mock.test.mjs": "fb1a74b6b82ec390a5d5d9d1ff136ff353f372f196784f04c6f7524c4a6fbf15",
+    "scripts/premium90-v459.test.mjs": "f31d7b85673465bbccf8e0636d2c03bf685bce8ed72e4f191270ac15a65aba9c",
+    "scripts/premium90-recovery.mjs": "69a3af94020f186bbb900854a3be445bd3286c531ac005cdd085299f0683fca9",
+    "scripts/premium90-pair.mock.test.mjs": "7d6362ffe99e491b44c9fb2be94e6710f205cb528f406ae900fb21ec44a8a508",
     "scripts/care-back-phase2-premium-evidence.mjs": "56da92134788c0676f611399b7c7ee9dfa551b7655915407fb02bb501746cd97",
     "scripts/premium90-local-ledger.test.mjs": "6377f3cd3c5a9799cce067bcafdee053f21f192d9859b0b8c23a05662a47bade",
     "scripts/care-back-phase2-premium-authority.test.mjs": "83f68fdf5507d35f419fda218455e6c3c9e0e56ef838f7115da9dc11f6d172f3",
     "scripts/care-back-phase2-premium-preview.test.mjs": "aeb3a34cd3464d2a5d6a7b376cdbae7df56de33fd007541dae29201a8ac07f64"
   },
   "production_evidence": {
-    "admin_deployment": "34edf57f-8cb8-48e9-87ca-a6dccdd80606",
+    "admin_deployment": "13b528b4-0751-42e9-b01f-d15ee1281d5f",
     "payments_deployment": "8114abd7-efc4-4c55-90c9-8942e1b0f290",
     "active_percentage": 100,
     "admin_bindings": 154,
@@ -184,11 +183,11 @@
     ],
     "partner_fix_merge": "b38cce0572a727e84dd661e9d864513452ed3794",
     "source_pr_head_before_patch": "27b2df92541675d51f55cc0c00d778340795ce35",
-    "admin_parity_reference": 1872
+    "admin_parity_reference": 1873
   },
   "candidate": {
     "admin_change": "binding_only",
-    "admin_module_sha256": "8fcd7347dc5f2073d8df79e9b9ac0fade07c2cbf28f7da9921c6804923f0536c",
+    "admin_module_sha256": "4025f410c4345f261e088147ca6a6e76898d2eeeb95e01e8b489cf9954cc42d6",
     "payments_change": "append_named_exports_only",
     "payments_bytes": 1015648,
     "payments_module_sha256": "900b69daa9897df28ec0f25304a162f3e72d79c784aba7ff5d2b06641c08742b",

@@ -333,7 +333,7 @@ test('release manifest pins reviewed sources, denies grants and keeps rollback s
   assert.deepEqual(m.proposed_delta.payments.migration_plan,{previous_tag:'partner-model-link-issuer-v1',tag:'premium90-ledger-v1',new_sqlite_classes:['Premium90Ledger']});
   const admin=m.baselines['admin-worker'];
   assert.deepEqual([admin.version,admin.id,admin.bytes,admin.sha256,admin.change],
-    [1873,'53e0606c-bd6b-4eee-b54a-37e7eb8935e1',9449852,'8fcd7347dc5f2073d8df79e9b9ac0fade07c2cbf28f7da9921c6804923f0536c','binding_only']);
+    [1874,'84d8cae9-ba37-4aaf-98d3-15adf5117542',9484372,'4025f410c4345f261e088147ca6a6e76898d2eeeb95e01e8b489cf9954cc42d6','binding_only']);
   const pins={...m.source.sha256,...m.test_sha256};
   for(const path of ['shared/premium90-digest.mjs','shared/care-back-premium-plan.mjs',
     'payments-worker/care-back-premium90-rpc.mjs','payments-worker/care-back-verified-renewal.mjs'])

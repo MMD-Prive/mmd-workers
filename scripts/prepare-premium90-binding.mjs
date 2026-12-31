@@ -36,9 +36,9 @@ export function checkPremium90Migration(manifest, observedTag, phase) {
 // Admin is binding-only: never rewrite the deployed review handler.
 export function verifyAdminBinding(manifest, bundle) {
   const ref = manifest.baselines['admin-worker'];
-  if (ref.version !== 1873 || ref.id !== '53e0606c-bd6b-4eee-b54a-37e7eb8935e1' ||
+  if (ref.version !== 1874 || ref.id !== '84d8cae9-ba37-4aaf-98d3-15adf5117542' ||
       ref.entry !== 'admin-login-hero-worker.js' || ref.change !== 'binding_only' ||
-      ref.bytes !== 9449852 || ref.sha256 !== '8fcd7347dc5f2073d8df79e9b9ac0fade07c2cbf28f7da9921c6804923f0536c' ||
+      ref.bytes !== 9484372 || ref.sha256 !== '4025f410c4345f261e088147ca6a6e76898d2eeeb95e01e8b489cf9954cc42d6' ||
       bundle.length !== ref.bytes || createHash('sha256').update(bundle).digest('hex') !== ref.sha256)
     throw Error('admin_baseline_mismatch');
   const services = manifest.proposed_delta.admin.services;
