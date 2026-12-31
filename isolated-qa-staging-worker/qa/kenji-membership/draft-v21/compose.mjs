@@ -25,7 +25,51 @@ export function extendV29Dispatch(entry) {
   return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v29'||url.pathname==='/member/kenji/draft-v30')return perDraft");
 }
 
+export function extendV30Dispatch(entry) {
+  const marker = "||url.pathname==='/member/kenji/draft-v30')return perDraft";
+  assert.equal(entry.split(marker).length, 2);
+  return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v30'||url.pathname==='/member/kenji/draft-v31')return perDraft");
+}
+
+export function extendV31Dispatch(entry) {
+  const marker = "||url.pathname==='/member/kenji/draft-v31')return perDraft";
+  assert.equal(entry.split(marker).length, 2);
+  return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v31'||url.pathname==='/member/kenji/draft-v32')return perDraft");
+}
+
+export function extendV32Dispatch(entry) {
+  const marker = "||url.pathname==='/member/kenji/draft-v32')return perDraft";
+  assert.equal(entry.split(marker).length, 2);
+  return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v32'||url.pathname==='/member/kenji/draft-v33')return perDraft");
+}
+
+export function extendV33Dispatch(entry) {
+  const marker = "||url.pathname==='/member/kenji/draft-v33')return perDraft";
+  assert.equal(entry.split(marker).length, 2);
+  return entry.replace(marker, "||url.pathname==='/member/kenji/draft-v33'||url.pathname==='/member/kenji/draft-v34')return perDraft");
+}
+
 export function compose(entry) {
+  const current = createHash('sha256').update(entry).digest('hex') ===
+    'de9e3ea0d3d48fab7c565ab4834f416bd427a4453cd944bd085c6616cbb56a25';
+  return extendV33Dispatch(current ? entry : composeV33(entry));
+}
+function composeV33(entry) {
+  const current = createHash('sha256').update(entry).digest('hex') ===
+    'a2dcfbab2949e8aff05faf32e6f14bee055da33283bd9993034008f5e258f569';
+  return extendV32Dispatch(current ? entry : composeV32(entry));
+}
+function composeV32(entry) {
+  const current = createHash('sha256').update(entry).digest('hex') ===
+    '3c3fa33e8ac049c9e6910c18647fef2b1b4ceebcf8183e7727268dfb7f8285be';
+  return extendV31Dispatch(current ? entry : composeV31(entry));
+}
+function composeV31(entry) {
+  const current = createHash('sha256').update(entry).digest('hex') ===
+    '5c5627f092e185762718d69cd0b9c81dd022305c540c4e79fd51ea8df47d794f';
+  return extendV30Dispatch(current ? entry : composeV30(entry));
+}
+function composeV30(entry) {
   const current = createHash('sha256').update(entry).digest('hex') ===
     'd4f8278e2300cf2b02aee6130baf2dc344f62a9412b04fba9aeaec6bb06ff05f';
   return extendV29Dispatch(current ? entry : composeV29(entry));
