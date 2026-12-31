@@ -2,6 +2,7 @@ import { JOB_BOARD_MODEL_LINE_PATH, handleJobBoardModelLine } from "./job-board-
 import baseWorker from "./index.js";
 import {drainAftercareOwner} from './owner-aftercare-notification.js';
 import { runModelReconfirmSweep, runShortNoticeModelReconfirm, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
+import { runModelSafetyWatch } from "../../admin-worker/src/model-safety-watch.js";
 import {normalizeWrongLocation} from '../../shared/model-meeting-details.mjs';
 import {agreedMeetingLocation, assertTravelModel, readTravelSession, saveLocationReport, travelBinding, travelState, ETA_AUTHORITY_HEADER} from '../../shared/model-travel-store.mjs';
 import {getAllowedModelSessionActions} from '../../admin-worker/src/modelSessionContractV1.js';
@@ -158,9 +159,16 @@ const worker = {
       }));
       return result;
     });
+    // A quiet model is checked every 5 minutes, separately from the other jobs.
+    const safetyJob = new Date(scheduledAt).getUTCMinutes() % 5 === 0
+      ? runModelSafetyWatch(env, { now: scheduledAt }).then(result => {
+        if (!result.ok || result.reviews.length) console.error(JSON.stringify({ event: "model_safety_watch", error: result.error, errors: result.errors, reviews: result.reviews }));
+        return result;
+      }) : Promise.resolve();
     if (new Date(scheduledAt).getUTCMinutes() % 15 !== 0) {
-      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(shortNoticeJob);
-      else await shortNoticeJob;
+      const minuteJob = Promise.all([shortNoticeJob, safetyJob]);
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(minuteJob);
+      else await minuteJob;
       return;
     }
     const reconfirmJob = runModelReconfirmSweep(env, { now: scheduledAt }).then(result => {
@@ -172,7 +180,7 @@ const worker = {
       : Promise.resolve();
     // The legacy automatic compcard rotation is retired. Keep the shared
     // clock for reconfirmation, legacy events and aftercare.
-    const job = Promise.allSettled([shortNoticeJob, reconfirmJob, legacyJob, drainAftercareOwner(env, scheduledAt)]);
+    const job = Promise.allSettled([shortNoticeJob, safetyJob, reconfirmJob, legacyJob, drainAftercareOwner(env, scheduledAt)]);
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
     else await job;
   },

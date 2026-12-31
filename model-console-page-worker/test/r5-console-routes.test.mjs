@@ -243,8 +243,8 @@ test("served Production and Stage preserve the original operational tail, forms 
           assert.ok(restoredScripts.includes(script.textContent), "every original inline script survives only the declared presentation bindings");
         }
         assert.deepEqual([...doc.scripts].filter(script => script.textContent.trim() &&
-          !originalInline.includes(undoPresentation(script.textContent))).map(script => script.id), ["r5-console-lifecycle"],
-        "only the separate navigation lifecycle binding may be added; no second action engine");
+          !originalInline.includes(undoPresentation(script.textContent))).map(script => script.id), ["model-console-help", "r5-console-lifecycle"],
+        "only the help button and the navigation lifecycle binding may be added; no second action engine");
         const main = scripts.filter(code => code.includes("function T(){"));
         assert.equal(main.length, 1, "one existing operational engine");
         const tail = main[0].slice(main[0].indexOf("function T(){"));

@@ -176,6 +176,20 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/v1/model/session/travel*"
 zone_name = "mmdbkk.com"
 
+# Model safety: the two LINE buttons.
+[[routes]]
+pattern = "mmdbkk.com/v1/model/tap*"
+zone_name = "mmdbkk.com"
+
+# Model safety: the help button in MODEL CONSOLE.
+[[routes]]
+pattern = "mmdbkk.com/v1/model/session/help"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/model/session/help"
+zone_name = "mmdbkk.com"
+
 [[routes]]
 pattern = "mmdbkk.com/v1/model/session/action"
 zone_name = "mmdbkk.com"
@@ -1134,6 +1148,8 @@ binding = "CAL_SYNC_WORKER"
 service = "cal-sync-worker"
 
 [vars]
+# Every job button in the model's LINE card. Must match events-worker. Off until the owner approves.
+MODEL_LINE_STEPS_ENABLED = "false"
 INTERNAL_LOVABLE_ORIGIN = "https://mmd-os.lovable.app"
 MODEL_CARD_AUTO_ENABLED = "false"
 HYPE_JOB_DAILY_ENABLED = "true"

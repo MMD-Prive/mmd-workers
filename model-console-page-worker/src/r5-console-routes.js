@@ -1,4 +1,5 @@
 import { R5_CONSOLE_ORIGINAL_HTML, R5_CONSOLE_SOURCE_RECEIPT } from "./artifacts/r5-console-original.js";
+import { MODEL_HELP_EMBED } from "./model-help-client.js";
 import { R5_FOLD_ROOT, R5_ASSET_PREFIX } from "./r5-routes.js";
 
 // The archived, operational Console already has the approved r5 skin. Serve
@@ -89,6 +90,8 @@ export async function r5ConsoleResponse(request, {
     // A late POST response in the archived controller can trigger another GET.
     // Detach its view when leaving and obtain fresh state on BFCache return;
     // never replay an action, keep a stale job visible or change its handler.
+    // The help button is separate from the archived controller and survives its errors.
+    html = html.replace("</body>", () => MODEL_HELP_EMBED + "</body>");
     html = replaceOnce(html, "</body>", '<script id="r5-console-lifecycle">(()=>{"use strict";const root=document.getElementById("sigil-model-console-v3");if(!root)return;let left=false;window.addEventListener("pagehide",()=>{left=true;(root.querySelector("[data-view=work]")||root)._mmdTravel?.destroy();root.replaceChildren();root.remove()});window.addEventListener("pageshow",event=>{if(event.persisted&&left)window.location.reload()})})();</script></body>');
   } catch {
     return fail(503, "console_unavailable", request.method);
