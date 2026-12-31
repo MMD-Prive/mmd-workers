@@ -268,11 +268,11 @@ test('leaving verified Curated Home removes public navigation on the same render
   } finally { f.close(); }
 });
 
-test('only approved CURATED lists opt into the shared bar, including empty lists in all languages', async () => {
+test('CURATED lists and pending gallery pages share navigation without opening restricted content', async () => {
   const root = '/my-mmd/profiles';
   const options = { enabled: true, assetBase: '/my-mmd/_vfinal/' + release };
   for (const [scope, status, enabled] of [['public', 200, true], ['private', 200, false],
-    ['public', 403, false], ['public', 409, false], ['public', 503, false]]) {
+    ['public', 403, false], ['public', 409, true], ['private', 409, false], ['public', 503, false]]) {
     for (const lang of ['th','en','zh']) {
       const url = 'https://mmdbkk.com' + root + '?scope=' + scope + '&lang=' + lang;
       const env = { MEMBER_PAGES_WORKER: { fetch: () => Response.json({ ok: true, scope, items: [] }, { status }) } };
@@ -285,6 +285,15 @@ test('only approved CURATED lists opt into the shared bar, including empty lists
         const doc = dom.window.document;
         assert.equal(!!doc.querySelector('script[src="/my-mmd/profiles/entry.js"]'), enabled);
         assert.equal(!!doc.querySelector('main[data-curated-gallery]'), enabled);
+        if (status === 409) {
+          assert.ok(doc.querySelector('[role="status"]'));
+          assert.equal(doc.querySelector('dialog, .curated-flush-grid, [data-profile], [data-curated-flush-photo]'), null);
+          const detail = await routeMemberFlushProfiles(new Request(url.replace('/profiles?', '/profiles/recModelFlush000001?'), {
+            headers: { cookie: '__Host-mmd_liff_session=synthetic-member' },
+          }), env, options);
+          assert.equal(detail.status, 409);
+          assert.doesNotMatch(await detail.text(), /data-curated-gallery|profiles\/entry\.js/);
+        }
         const before = doc.querySelector('main').innerHTML;
         vm.runInContext(script + script, dom.getInternalVMContext());
         const bars = doc.querySelectorAll('[data-curated-site-header]');
