@@ -40,9 +40,9 @@ test('deploy guard: wrangler.toml must declare every service, R2 and KV binding 
   ]);
 });
 
-test('the module set is the byte-exact 8493bacd live export (Cloudflare per-file SHA-256 checked)', () => {
+test('the module set is the byte-exact e800f283 live export (Cloudflare per-file SHA-256 checked)', () => {
   const digest = x => createHash('sha256').update(x).digest('hex');
   const lines = manifest.modules.map(m => m.name + ' ' + digest(readFileSync(new URL('./' + m.source, import.meta.url)))).sort();
-  assert.equal(manifest.recordedFrom.version, '8493bacd-d8e5-48cb-969a-d0149678263e');
-  assert.equal(digest(lines.join('\n')), '7a88a790e4ee78165ea5e564fd0ef5e0c82ab056ded232e6330d05d7238ebeb1');
+  assert.equal(manifest.recordedFrom.version, 'e800f283-6b80-4f53-92f2-bf637c76a5e9');
+  assert.equal(digest(lines.join('\n')), '6a470f195afb068f016336bb1325b68c827fd640b94c40bf940b5c510fb34029');
 });
