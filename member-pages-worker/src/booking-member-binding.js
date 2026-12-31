@@ -38,7 +38,7 @@ function configured(env, name, fallback) {
   return value.trim();
 }
 
-export async function verifyBookingMemberBinding(env, verifiedLineUserId, sessionMemberId, { requirePaymentMember = false, includeContactFields = false } = {}) {
+export async function verifyBookingMemberBinding(env, verifiedLineUserId, sessionMemberId, { requirePaymentMember = false, includeContactFields = false, curatedRead = false } = {}) {
   const memberId = normalizedMemberId(sessionMemberId);
   // LINE IDs are checked without lowercasing, trimming or taking a browser hint.
   if (typeof verifiedLineUserId !== "string" || !/^U[0-9a-f]{32}$/i.test(verifiedLineUserId) || !memberId) return reviewRequired();
@@ -49,14 +49,14 @@ export async function verifyBookingMemberBinding(env, verifiedLineUserId, sessio
     // Race the complete operation, including response bodies and all pages. An
     // AbortSignal alone does not bound a service binding that ignores aborts.
     return await Promise.race([
-      readCurrentBinding(env, verifiedLineUserId, memberId, controller.signal, requirePaymentMember, includeContactFields),
+      readCurrentBinding(env, verifiedLineUserId, memberId, controller.signal, requirePaymentMember, includeContactFields, curatedRead),
       new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve(unavailable()); }, DEADLINE_MS); }),
     ]);
   } catch { return unavailable(); }
   finally { clearTimeout(timer); controller.abort(); }
 }
 
-async function readCurrentBinding(env, uid, memberId, signal, requirePaymentMember, includeContactFields) {
+async function readCurrentBinding(env, uid, memberId, signal, requirePaymentMember, includeContactFields, curatedRead) {
   const table = env.AIRTABLE_TABLE_MEMBERS_ID === undefined
     ? configured(env, "AIRTABLE_TABLE_MEMBERS", "Members")
     : configured(env, "AIRTABLE_TABLE_MEMBERS_ID", "Members");
@@ -74,7 +74,10 @@ async function readCurrentBinding(env, uid, memberId, signal, requirePaymentMemb
     // No contact/email value participates in the lookup or identity decision.
     if (offset) params.set("offset", offset);
     const url = `https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}?${params}`;
-    const init = { method: "GET", headers: { authorization: "Bearer " + env.AIRTABLE_API_KEY }, signal, redirect: "error" };
+    // The CURATED reader runs on Workers 2026-06-20 without fetch_redirect_error.
+    // Never follow a redirect. The response.ok check below rejects every 3xx.
+    const redirect = curatedRead === true && !requirePaymentMember ? "manual" : "error";
+    const init = { method: "GET", headers: { authorization: "Bearer " + env.AIRTABLE_API_KEY }, signal, redirect };
     const response = await (env.AIRTABLE_HTTP?.fetch ? env.AIRTABLE_HTTP.fetch(new Request(url, init)) : fetch(url, init));
     if (signal.aborted || !response.ok) throw Error("identity_unavailable");
     const page = await response.json();

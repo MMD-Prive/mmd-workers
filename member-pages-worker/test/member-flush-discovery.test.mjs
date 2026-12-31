@@ -427,3 +427,31 @@ test('verified LINE without a current member link is pending, not a sign-in loop
     assert.equal(f.state.reads.length, 0);
   }
 });
+
+test('CURATED uses a supported non-following Members read and rejects redirects before release lookup', async () => {
+  for (const scope of ['public', 'private']) {
+    const f = fixture(scope);
+    const fetch = f.env.AIRTABLE_HTTP.fetch;
+    const modes = [];
+    f.env.AIRTABLE_HTTP.fetch = async req => {
+      if (new URL(req.url).pathname.endsWith('/Members')) modes.push(req.redirect);
+      return fetch(req);
+    };
+    assert.equal((await f.call('')).status, 200);
+    assert.deepEqual(modes, [scope === 'public' ? 'manual' : 'error']);
+  }
+  for (const status of [301, 302, 303, 307, 308]) {
+    const f = fixture();
+    let count = 0;
+    f.env.AIRTABLE_HTTP.fetch = async () => {
+      count++;
+      return Response.redirect('https://example.invalid/no-follow', status);
+    };
+    const response = await f.call('');
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, 'member_status_unavailable');
+    assert.equal(count, 1);
+    assert.deepEqual(f.state.reads, []);
+    assert.deepEqual(f.state.writes, []);
+  }
+});

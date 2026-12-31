@@ -116,7 +116,7 @@ async function readAccess(request, env, scope, deps) {
   if (entitlement.member_blocked === true || !entitlement.capability_state?.active?.some(value => CAPABILITIES.has(value))) {
     throw failure('member_unavailable', 403);
   }
-  const binding = await (deps.verifyBinding || verifyBookingMemberBinding)(env, session.lineUserId, session.memberId, { includeContactFields: true });
+  const binding = await (deps.verifyBinding || verifyBookingMemberBinding)(env, session.lineUserId, session.memberId, { includeContactFields: true, curatedRead: scope === 'public' });
   if (!binding?.ok) throw failure(binding?.status === 403 ? 'member_unavailable' : 'member_status_unavailable', binding?.status === 403 ? 403 : 503);
   if (binding.memberId !== session.memberId) throw failure('member_unavailable', 403);
   const currentMember = binding.contactFields || {};
