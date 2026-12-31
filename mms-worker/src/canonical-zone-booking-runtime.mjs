@@ -216,7 +216,7 @@ function therapistCoversCanonicalZone(record, requestedCode, zoneIndex) {
 }
 
 async function createCanonicalDispatch(env, context) {
-  const { prebookingId, jobId, payload, canonicalZone, matching } = context;
+  const { prebookingId, jobId, payload, canonicalZone, matching, offerUntil } = context;
   requireDispatchConfig(env);
 
   if (matching.requires_manual_coordination) {
@@ -247,7 +247,7 @@ async function createCanonicalDispatch(env, context) {
 
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
-  const expiresAt = now + DEFAULT_OFFER_TTL_MS;
+  const expiresAt = offerUntil || now + DEFAULT_OFFER_TTL_MS;
   const serviceStartAt = `${payload.service_date}T${payload.service_time}:00+07:00`;
   if (!Number.isFinite(Date.parse(serviceStartAt))) return { state: "PENDING_COORDINATION", code: "SERVICE_TIME_INVALID" };
   const safeArea = canonicalZone.safe_label_th || canonicalZone.label_th;
@@ -323,6 +323,118 @@ async function createCanonicalDispatch(env, context) {
     duplicate: false,
   };
 }
+
+const OFFER_PATH_RE = /^\/internal\/mms\/admin\/prebookings\/(mmspre_[a-f0-9]{24})\/offer$/;
+const OWNER_OFFER_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Owner sends a waiting booking to one chosen Therapist. Automatic matching only runs once, when the customer
+ * books, so a booking made before anyone was ready would otherwise wait forever.
+ */
+export async function maybeHandlePrebookingOffer(request, env = {}) {
+  const url = new URL(request.url), match = OFFER_PATH_RE.exec(url.pathname);
+  if (!match) return null;
+  if (url.hostname.toLowerCase() !== String(env.MMS_INTERNAL_HOST || "mms.internal").toLowerCase()) return json({ ok: false, error: { code: "NOT_FOUND" } }, 404);
+  if (!["GET", "POST"].includes(request.method)) return json({ ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, 405);
+  try {
+    requireDispatchConfig(env);
+    const context = await offerContext(env, match[1]);
+    if (request.method === "GET") return json({ ok: true, data: offerView(context) });
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Object.keys(body).length !== 1 || !/^mmst_[a-f0-9]{24}$/.test(body.therapist_id || "")) offerError(400, "OFFER_INVALID");
+    return json({ ok: true, data: await sendOffer(env, context, body.therapist_id) });
+  } catch (error) {
+    return json({ ok: false, error: { code: error?.offer ? error.message : "OFFER_UNAVAILABLE" } }, error?.offer ? error.status : 503);
+  }
+}
+
+async function offerContext(env, prebookingId) {
+  const record = await findAirtableRecord(env, tableId(env, "PREBOOKINGS"), "Prebooking ID", prebookingId);
+  if (!record) offerError(404, "PREBOOKING_NOT_FOUND");
+  const f = record.fields || {};
+  let stored = {};
+  try { stored = JSON.parse(f["Payload JSON"] || "{}") || {}; } catch { /* handled as a missing area below */ }
+  const zoneIndex = await loadMmsServiceZoneIndex(env), zone = zoneIndex.byCode.get(String(stored.service_zone_code || ""));
+  const booking = {
+    id: prebookingId, status: clean(selectName(f.Status), 60), gender: clean(selectName(f["Recipient Gender"]), 80),
+    skills: Array.isArray(f["Selected Skills"]) ? f["Selected Skills"].map(selectName) : [],
+    date: clean(f["Service Date"], 10), time: clean(f["Service Time"], 5), minutes: Number(f["Duration Minutes"]) || 0,
+    member: clean(f["Member Ref"], 120), requested: Array.isArray(stored.requested_therapist_ids) ? stored.requested_therapist_ids : [],
+  };
+  booking.startsAt = Date.parse(`${booking.date}T${booking.time}:00+07:00`);
+  const jobId = await deterministicId("mmsjob", prebookingId);
+  const [therapists, job, offers] = await Promise.all([
+    airtableListAll(env, tableId(env, "THERAPISTS")),
+    findAirtableRecord(env, tableId(env, "JOBS"), "Job ID", jobId),
+    airtableListByFormula(env, tableId(env, "OFFERS"), `{Job ID}=${formulaString(jobId)}`, 20),
+  ]);
+  const snapshot = job ? await coordinator(env, "MMS_DISPATCH_COORDINATOR", jobId).snapshot(jobId) : null;
+  return { booking, zone, zoneIndex, therapists, jobId, job, offers, holder: snapshot?.job?.winner_therapist_id || "", jobState: snapshot?.job?.state || "", live: snapshot?.offers || [] };
+}
+
+function offerBlocker({ booking, zone, holder, jobState }) {
+  if (["Cancelled", "Expired"].includes(booking.status) || jobState === "CANCELLED") return "BOOKING_CLOSED";
+  if (holder) return "JOB_ALREADY_TAKEN";
+  if (!Number.isFinite(booking.startsAt)) return "BOOKING_TIME_INVALID";
+  if (booking.startsAt <= Date.now()) return "BOOKING_DATE_PASSED";
+  return zone?.record_id ? null : "BOOKING_AREA_MISSING";
+}
+
+/** Why this person cannot take this booking, in the order the owner would fix it. Empty means they can. */
+function misfits(record, { booking, zone, zoneIndex }) {
+  const reasons = [];
+  if (!isBookingTherapistEligible(record)) reasons.push("NOT_READY");
+  if (!zone || !therapistCoversCanonicalZone(record, zone.code, zoneIndex)) reasons.push("AREA");
+  const legacyZone = zone?.legacy_zone_label || LEGACY_SURROGATE;
+  const view = { ...record, fields: { ...record.fields, Status: "Active", "Matching Enabled": true, "Manual Review Only": false, "Base Zone": legacyZone } };
+  const fits = (gender) => { try { return matchTherapists([view], { recipient_gender: gender, zone: legacyZone, skills: booking.skills }).matches.length > 0; } catch { return false; } };
+  if (!booking.skills.length || !(fits("ผู้ชาย") || fits("ผู้หญิง"))) reasons.push("SERVICE");
+  // Other audiences have always been arranged by hand, so there the owner's choice decides.
+  else if (["ผู้ชาย", "ผู้หญิง"].includes(booking.gender) && !fits(booking.gender)) reasons.push("CUSTOMER_GENDER");
+  return reasons;
+}
+
+function offerView(context) {
+  const { booking, zone, therapists, holder, live } = context, now = Date.now();
+  const people = therapists.filter((r) => clean(selectName(r.fields?.Status), 40) !== "Rejected" && clean(selectName(r.fields?.["MY MMS Access"]), 40) !== "Revoked").map((record) => {
+    const id = clean(record.fields?.["Therapist ID"], 80), offer = live.find((item) => item.therapist_id === id);
+    const status = String(offer?.status || "").toUpperCase(), open = status === "OFFERED" && Number(new Date(offer.expires_at)) > now;
+    const reasons = misfits(record, context);
+    return { therapist_id: id, display_name: clean(record.fields?.["Display Name"], 120), can_offer: !reasons.length, reasons, requested: booking.requested.includes(id),
+      offer: offer ? { state: open ? "WAITING" : status === "OFFERED" ? "EXPIRED" : status, expires_at: new Date(offer.expires_at).toISOString() } : null };
+  });
+  return {
+    prebooking_id: booking.id, area_label: zone?.label_th || "", province_label: zone?.province_label_th || "", blocker: offerBlocker(context),
+    taken_by: holder ? people.find((p) => p.therapist_id === holder)?.display_name || "Therapist" : null,
+    therapists: people.sort((a, b) => Number(b.can_offer) - Number(a.can_offer) || Number(b.requested) - Number(a.requested) || a.reasons.length - b.reasons.length),
+  };
+}
+
+async function sendOffer(env, context, therapistId) {
+  const blocker = offerBlocker(context);
+  if (blocker) offerError(409, blocker);
+  const record = context.therapists.find((r) => clean(r.fields?.["Therapist ID"], 80) === therapistId);
+  if (!record) offerError(404, "THERAPIST_NOT_FOUND");
+  if (misfits(record, context).length) offerError(409, "THERAPIST_DOES_NOT_FIT");
+  const { booking, zone, jobId } = context, now = Date.now(), offerUntil = Math.min(now + OWNER_OFFER_TTL_MS, booking.startsAt);
+  const candidate = { therapist_id: therapistId, availability_status: "Available", matched_skills: booking.skills, match_score: booking.skills.length };
+  const payload = { service_date: booking.date, service_time: booking.time, duration_minutes: booking.minutes, skills: booking.skills, member_ref: booking.member };
+  if (!context.job) await createCanonicalDispatch(env, { prebookingId: booking.id, jobId, payload, canonicalZone: zone, matching: { requires_manual_coordination: false, matches: [candidate] }, offerUntil });
+  const offerId = await deterministicId("mmsoffer", `${jobId}:${therapistId}`), iso = new Date(now).toISOString(), until = new Date(offerUntil).toISOString();
+  const result = await coordinator(env, "MMS_DISPATCH_COORDINATOR", jobId).offerTo(jobId, { therapist_id: therapistId, offer_id: offerId, expires_at: offerUntil }, now);
+  if (!result?.offered) offerError(409, "JOB_ALREADY_TAKEN");
+  if (context.job) {
+    const existing = context.offers.find((item) => item.fields?.["Offer ID"] === offerId);
+    const area = zone.safe_label_th || zone.label_th;
+    const fields = { "Offer Status": "Offered", "Offered At": iso, "Expires At": until, "Responded At": null, "Updated At": iso,
+      "Safe Payload JSON": JSON.stringify({ job_id: jobId, service_label: skillLabels(booking.skills).join(" · ") || "Male Massage", duration_minutes: booking.minutes, service_start_at: `${booking.date}T${booking.time}:00+07:00`, area_label: area, service_zone_code: zone.code, payout_thb: null, expires_at: until }) };
+    if (existing) await airtablePatch(env, tableId(env, "OFFERS"), existing.id, fields);
+    else await airtableCreate(env, tableId(env, "OFFERS"), { ...fields, "Offer ID": offerId, "Job ID": jobId, "Therapist ID": therapistId, "Match Rank": 1, "Safe Area Label": area, Version: 1, "Created At": iso });
+  }
+  return { sent: true, therapist_id: therapistId, display_name: clean(record.fields?.["Display Name"], 120), expires_at: until };
+}
+
+function offerError(status, code) { throw Object.assign(new Error(code), { status, offer: true }); }
 
 async function readExistingDispatch(env, prebookingId) {
   try {
@@ -422,6 +534,12 @@ async function createAirtableRecordSafe(env, table, fields) {
     console.error(JSON.stringify({ event: "mms_canonical_zone_prebooking_sync_failed", code: error?.code || error?.message || "AIRTABLE_ERROR" }));
     return { status: "pending_airtable_retry", record_id: "" };
   }
+}
+
+async function airtablePatch(env, table, recordId, fields) {
+  return airtableFetch(`${AIRTABLE_API}/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}/${encodeURIComponent(recordId)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields, typecast: false }),
+  }, env);
 }
 
 async function airtableFetch(url, init, env) {

@@ -9,7 +9,7 @@ import { maybeHandleMmsQuote } from "./my-mms-quote.mjs";
 import { maybeHandleRelaxSpaLedger } from "./relax-spa-ledger.mjs";
 export { RelaxSpaLedger } from "./relax-spa-ledger.mjs";
 import { maybeHandleMmsServiceZones } from "./service-zones-runtime.mjs";
-import { canonicalZoneErrorResponse, maybeHandleCanonicalZoneBooking } from "./canonical-zone-booking-runtime.mjs";
+import { canonicalZoneErrorResponse, maybeHandleCanonicalZoneBooking, maybeHandlePrebookingOffer } from "./canonical-zone-booking-runtime.mjs";
 import { canonicalZoneApplicationErrorResponse, maybeHandleCanonicalZoneApplication } from "./canonical-zone-application-runtime.mjs";
 export { MmsCoordinator } from "./runtime-index-with-application-v4.js";
 export { MmsDispatchCoordinator } from "./my-mms-dispatch-runtime.mjs";
@@ -103,6 +103,8 @@ export default {
     if (spaResponse) return spaResponse;
     const quoteResponse = await maybeHandleMmsQuote(request, env);
     if (quoteResponse) return quoteResponse;
+    const offerResponse = await maybeHandlePrebookingOffer(request, env);
+    if (offerResponse) return offerResponse;
     const workspaceAdminResponse = await maybeHandleWorkspaceAdmin(request, env);
     if (workspaceAdminResponse) return workspaceAdminResponse;
     const serviceZoneResponse = await maybeHandleMmsServiceZones(request, env);

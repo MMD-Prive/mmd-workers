@@ -52,7 +52,7 @@ export function therapistWorkspaceReadiness(record) {
 function jobProjection(record, shared) {
   const f = record.fields || {}, p = object(f['Internal Payload JSON']);
   return {
-    job_id: text(f['Job ID'], 80), service: text(f.Service), status: select(f['Job Status']),
+    job_id: text(f['Job ID'], 80), prebooking_id: text(f['Prebooking ID'], 80), service: text(f.Service), status: select(f['Job Status']),
     bookingState: shared.bookingState,
     duration_minutes: Number(f['Duration Minutes']) || 0, area_label: text(f['Safe Area Label']),
     therapist_id: shared.owner || null,
