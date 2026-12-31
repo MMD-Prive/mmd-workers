@@ -23,7 +23,7 @@
       "shared/membership-promotion-policy.mjs": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25",
       "shared/membership-promotions.mjs": "5774c49c0aa0400820f80ce174cd3fc66d7a63b5e0532281cda03580b1bbc649",
       "scripts/compose-premium90-v459.mjs": "929fa6e523d7b234d703ae042aa4e7ce193199101dd558d6dca78064644ea489",
-      "scripts/prepare-premium90-binding.mjs": "08da082476dfe597abb8cac55aed623a5163de44e728eeb7e7c19d7e19a63feb",
+      "scripts/prepare-premium90-binding.mjs": "d2082ff9ca571df8fa4497c47f4d2c5cf8cc599dd43615ed73e7437326afac13",
       "scripts/premium90-local-ledger.mjs": "5472feab0273efbcda23b29cef29dd312cb949bf6fced2cc29d5546e8a036af5",
       "shared/premium90-digest.mjs": "95be2c65a3a577ab53f69bb4a8089d5fe185898181aa477a5699cd2222dd0873"
     }
@@ -58,7 +58,7 @@
       },
       "migration_plan": {
         "previous_tag": "partner-model-link-issuer-v1",
-        "tag": null,
+        "tag": "premium90-ledger-v1",
         "new_sqlite_classes": [
           "Premium90Ledger"
         ]
@@ -103,7 +103,7 @@
     "replay_payments": false,
     "payments_review_disabled_module_sha256": "35ba15ed3da590e40a058616a695e0cf6bd8681b168198370d9b8d62390fac8b",
     "candidate_scope": "local_workerd_only",
-    "migration_tag_after": null,
+    "migration_tag_after": "premium90-ledger-v1",
     "require_actual_migrated_tag": true
   },
   "evidence": {
@@ -132,9 +132,9 @@
     "live_grants": 0,
     "live_writes": 0,
     "workerd_rpc_transport": "local_service_binding_with_synthetic_reader",
-    "scope_note": "Review-only connector for Premium renewal receipts tagged 1_year_plus_1_year. No activation or grant.",
-    "prior_reviewed_head": "27b2df92541675d51f55cc0c00d778340795ce35",
-    "prior_review_url": "https://github.com/MMD-Prive/mmd-workers/pull/3975#issuecomment-8237716942",
+    "scope_note": "Historical local mock results from before the migration tag change. Repeat CI and isolated QA on the new head. No activation or grant.",
+    "prior_reviewed_head": "696acb0565ef00231d229ecf5dbbb89b8920f549",
+    "prior_review_url": "https://github.com/MMD-Prive/mmd-workers/pull/3975#issuecomment-8246446937",
     "suites": {
       "pair_and_local_ledger": 35,
       "authority_and_preview": 18
@@ -144,7 +144,7 @@
   },
   "blockers": [
     "recheck_active_baseline_before_any_release",
-    "migration_new_tag_and_hosted_lineage_verification",
+    "verify_target_migration_lineage_and_rollback_before_release",
     "private_history_and_activation_review",
     "reconciled_account_bootstrap",
     "hosted_rollback_compatible_build",
@@ -155,8 +155,8 @@
   "compatibility_flags": [],
   "test_sha256": {
     "scripts/care-back-phase2-premium-rehearsal.mjs": "e85d315cb09b8c725b03ff5a8ae154017e287cfaf548374c0f9df4ee87c19cc3",
-    "scripts/premium90-v459.test.mjs": "1a7f9e0984fb98fe7784af1f341160b7ff183ee6f1d7099f1bb2b14bde0d6373",
-    "scripts/premium90-recovery.mjs": "c12bed01018c739a663b68aab92eb807a686e1c5ac13c49929d72b4b5716dd0e",
+    "scripts/premium90-v459.test.mjs": "467eda18a434b6324652639ae6eb9c1fe78191dd0b9be8cc83144389a5e7fb5b",
+    "scripts/premium90-recovery.mjs": "9ebb774aec388f27b7aa7696df6c1f008b17c3a1cb0599d7c25689860f492fb6",
     "scripts/premium90-pair.mock.test.mjs": "fb1a74b6b82ec390a5d5d9d1ff136ff353f372f196784f04c6f7524c4a6fbf15",
     "scripts/care-back-phase2-premium-evidence.mjs": "56da92134788c0676f611399b7c7ee9dfa551b7655915407fb02bb501746cd97",
     "scripts/premium90-local-ledger.test.mjs": "6377f3cd3c5a9799cce067bcafdee053f21f192d9859b0b8c23a05662a47bade",

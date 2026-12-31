@@ -4,9 +4,35 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { PREMIUM90_CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
 
 const historyPin = process.env.PREMIUM90_HOLDS_SHA256;
+// A proposal only. Never infer the deployed tag from a local manifest.
+export function premium90MigrationPlan() {
+  return {
+    previous_tag:'partner-model-link-issuer-v1',
+    tag:'premium90-ledger-v1',
+    new_sqlite_classes:['Premium90Ledger'],
+  };
+}
+
+export function checkPremium90Migration(manifest, observedTag, phase) {
+  const expected=premium90MigrationPlan();
+  const rollback=manifest?.rollback;
+  const delta=manifest?.proposed_delta?.payments;
+  if (!isDeepStrictEqual(delta?.migration_plan,expected) ||
+      !isDeepStrictEqual(delta?.durable_objects?.bindings,[{name:'PREMIUM90_LEDGER',class_name:'Premium90Ledger'}]) ||
+      rollback?.migration_tag_after!==expected.tag || rollback.require_actual_migrated_tag!==true ||
+      rollback.preserve_namespace!==true || rollback.delete_classes!==false || rollback.replay_payments!==false)
+    throw Error('premium90_migration_plan_mismatch');
+  if (!['prepare','rollback'].includes(phase) ||
+      observedTag!==(phase==='prepare'?expected.previous_tag:expected.tag))
+    throw Error('premium90_migration_tag_mismatch');
+  // Roll back handlers only. Do not replay a class creation or reverse the tag.
+  return phase==='prepare' ? expected : null;
+}
+
 // Admin is binding-only: never rewrite the deployed review handler.
 export function verifyAdminBinding(manifest, bundle) {
   const ref = manifest.baselines['admin-worker'];
@@ -51,7 +77,7 @@ export function prepareBinding(directory) {
       admin:{services:[{binding:'PREMIUM90_RENEWALS',service:'payments-worker',entrypoint:'Premium90Renewals'}]},
       payments:{
         durable_objects:{bindings:[{name:'PREMIUM90_LEDGER',class_name:'Premium90Ledger'}]},
-        migration_plan:{previous_tag:'partner-model-link-issuer-v1',new_sqlite_classes:['Premium90Ledger'],tag:null},
+        migration_plan:premium90MigrationPlan(),
         vars:{PREMIUM90_ENABLED:'false',PREMIUM90_MODE:'review_only',PREMIUM90_HOLDS_SHA256:historyPin},
         required_private_inputs:['PREMIUM90_HOLDS','PREMIUM90_ACTIVATED_AT']
       },

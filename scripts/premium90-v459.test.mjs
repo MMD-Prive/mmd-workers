@@ -9,7 +9,7 @@ import { composePremium90 } from './compose-premium90-v459.mjs';
 import { createHash } from 'node:crypto';
 import { PREMIUM90_CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
 import { safeMembershipWriteThrough } from './fixtures/admin-receipt-f8e030f0.mjs';
-import { prepareBinding } from './prepare-premium90-binding.mjs';
+import { prepareBinding, checkPremium90Migration } from './prepare-premium90-binding.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 function setHistory(env, kind='member', id='another_member') {
@@ -291,6 +291,36 @@ for(const [label,change] of Object.entries({
   assert.equal(count(),0);
 });
 
+test('migration appends one SQLite class to the pinned merged Payments baseline',()=>{
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  const cfg=readFileSync(new URL('../payments-worker/wrangler.merged.toml',import.meta.url));
+  assert.equal(digest(cfg),'5db853c46aa5fa68caa0a0323be09a1c2b4e004d944fcf98b6a40aef945671b3');
+  const plan=checkPremium90Migration(m,m.production_evidence.payments_migration_tag,'prepare');
+  const tags=[...cfg.toString().matchAll(/^tag = "([^"]+)"/gm)].map(x=>x[1]);
+  assert.equal(tags.length,5);
+  assert.equal(tags.at(-1),plan.previous_tag);
+  assert.ok(!tags.includes(plan.tag));
+  assert.ok(!cfg.includes('Premium90Ledger'));
+  assert.equal(checkPremium90Migration(m,plan.tag,'rollback'),null);
+});
+
+test('reject missing, stale or QA-only tags and destructive rollback plans',()=>{
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  for(const tag of [undefined,null,'','qa3975-ledger-v1','other']){
+    for(const phase of ['prepare','rollback'])
+      assert.throws(()=>checkPremium90Migration(m,tag,phase),/tag_mismatch/);
+  }
+  assert.throws(()=>checkPremium90Migration(m,'premium90-ledger-v1','prepare'),/tag_mismatch/);
+  assert.throws(()=>checkPremium90Migration(m,'partner-model-link-issuer-v1','rollback'),/tag_mismatch/);
+  for(const change of [{delete_classes:true},{preserve_namespace:false},{replay_payments:true},
+    {require_actual_migrated_tag:false},{migration_tag_after:null}]){
+    const altered={...m,rollback:{...m.rollback,...change}};
+    assert.throws(()=>checkPremium90Migration(altered,'premium90-ledger-v1','rollback'),/plan_mismatch/);
+  }
+  m.proposed_delta.payments.migration_plan.deleted_classes=['Premium90Ledger'];
+  assert.throws(()=>checkPremium90Migration(m,'partner-model-link-issuer-v1','prepare'),/plan_mismatch/);
+});
+
 test('release manifest pins reviewed sources, denies grants and keeps rollback state',()=>{
   const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
   assert.deepEqual([m.operation,m.local_only,m.release_ready,m.automatic_grants,m.model,m.send],
@@ -300,7 +330,7 @@ test('release manifest pins reviewed sources, denies grants and keeps rollback s
   assert.deepEqual([m.rollback.preserve_namespace,m.rollback.delete_classes,m.rollback.replay_payments],[true,false,false]);
   assert.deepEqual([m.baselines['payments-worker'].version,m.baselines['payments-worker'].id,m.baselines['payments-worker'].bytes,m.baselines['payments-worker'].sha256,m.baselines['payments-worker'].change],
     [461,versionId,1015563,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2','preserve_v461_append_named_exports_only']);
-  assert.deepEqual(m.proposed_delta.payments.migration_plan,{previous_tag:'partner-model-link-issuer-v1',tag:null,new_sqlite_classes:['Premium90Ledger']});
+  assert.deepEqual(m.proposed_delta.payments.migration_plan,{previous_tag:'partner-model-link-issuer-v1',tag:'premium90-ledger-v1',new_sqlite_classes:['Premium90Ledger']});
   const admin=m.baselines['admin-worker'];
   assert.deepEqual([admin.version,admin.id,admin.bytes,admin.sha256,admin.change],
     [1873,'53e0606c-bd6b-4eee-b54a-37e7eb8935e1',9449852,'8fcd7347dc5f2073d8df79e9b9ac0fade07c2cbf28f7da9921c6804923f0536c','binding_only']);

@@ -15,7 +15,11 @@ function base(name,path,version,pin){
   assert.deepEqual([ref.version,ref.sha256,source.length,sha(source)],[version,pin,ref.bytes,pin]);
   return source;
 }
-import {verifyAdminBinding} from './prepare-premium90-binding.mjs';
+import {verifyAdminBinding,checkPremium90Migration} from './prepare-premium90-binding.mjs';
+// Check the offline receipt for consistency. Hosted rollback requires a fresh
+// observation of the target environment's tag before selecting any build.
+const migration=checkPremium90Migration(manifest,manifest.production_evidence.payments_migration_tag,'prepare');
+assert.equal(checkPremium90Migration(manifest,manifest.rollback.migration_tag_after,'rollback'),null);
 const admin=readFileSync(ADMIN_V1873_PATH);
 verifyAdminBinding(manifest,admin);
 const pay=base('payments-worker',PREMIUM90_V461_PATH,461,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2');
@@ -102,7 +106,7 @@ inspect('reopen');
 const receipt={operation:'local_recovery_only',release_ready:false,automatic_grants:false,model:'OFF',send:'SEND_LOCKED',
   dates,flags:[],web_crypto:native,baselines:manifest.baselines,
   admin:{tag:'model-discovery-v1',detach:'PREMIUM90_RENEWALS',preserve:'PAYMENTS_WORKER'},
-  payments:{before_tag:'partner-model-link-issuer-v1',after_tag:null,require_actual_migrated_tag:true,
+  payments:{before_tag:migration.previous_tag,after_tag:migration.tag,require_actual_migrated_tag:true,
     preserve:['PREMIUM90_LEDGER','Premium90Ledger'],delete_classes:false},
   order:manifest.rollback.order,hosted_verified:false,
   sha256:Object.fromEntries(Object.keys(files).map(n=>[n,sha(readFileSync(join(out,n)))]))};
