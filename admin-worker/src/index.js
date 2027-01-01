@@ -1,3 +1,4 @@
+export { handleModelSessionCurrent, handleModelSessionAction };
 import { CURATED_DEPOSIT_POLICY, isNoDepositPayBeforeStart, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { validateModelWorkLane } from "../../shared/model-work-lane.mjs";
 import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
@@ -3002,7 +3003,7 @@ async function handleModelSigilAftercare(req, env) {
   } catch (error) { return sigilAftercareError(error); }
 }
 
-export async function handleModelSessionCurrent(req, env, webJob = null) {
+async function handleModelSessionCurrent(req, env, webJob = null) {
   const context = await resolveModelSessionContext(req, env, webJob);
   if (!context.ok) return modelSessionJson({ ok: false, error: context.error }, context.status);
 
@@ -3085,7 +3086,7 @@ function modelSessionActionTargetsContext(body, context) {
     && expected === modelSessionResponseSession(context.tables, context.session)?.session_id;
 }
 
-export async function handleModelSessionAction(req, env) {
+async function handleModelSessionAction(req, env) {
   const body = await safeJson(req);
   const authContext = await resolveModelSessionContext(req, env, body);
   if (!authContext.ok) return modelSessionJson({ ok: false, error: authContext.error }, authContext.status);
