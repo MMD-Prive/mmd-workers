@@ -57,7 +57,8 @@ export function lineReceiptPurpose(analysis, context, alert) {
 }
 
 export function queuePurpose(item) {
-  const linked = item.match_flags?.linked_renewal_present ? "renewal" : "";
+  // MY MMD links signups and renewals to the same session table, so its own bill decides which one it is.
+  const linked = item.match_flags?.linked_renewal_present && !item.app_membership_bill ? "renewal" : "";
   const values = new Set([item.receipt_purpose, item.line_receipt_purpose, item.recorded_purpose, linked].filter(Boolean));
   const key = [...values][0];
   // The bill of a web or MY MMD membership order fixes its purpose before anyone is matched to it.

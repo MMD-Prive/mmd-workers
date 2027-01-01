@@ -60,4 +60,7 @@ test("a MY MMD bill also fixes the type, without claiming a name or a customer",
   assert.equal(row.claimed_customer, undefined); assert.equal(row.membership_bill, undefined); assert.equal(row.client_record_id, null);
   assert.equal((await run({ sid, note: liff("renew") })).slip_category, "renewal");
   assert.equal((await run({ sid, note: "x " + liff("signup") })).slip_category, "unresolved");
+  const linked = { ...row, match_flags: { linked_renewal_present: true } };
+  assert.equal(queuePurpose(linked), "signup", "the linked MY MMD session is not proof of a renewal");
+  assert.equal(queuePurpose({ ...linked, app_membership_bill: undefined, membership_bill: "signup" }), "unresolved");
 });
