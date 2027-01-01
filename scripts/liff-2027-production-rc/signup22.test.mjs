@@ -402,24 +402,24 @@ test('only the two unresolved status screens show the HIRO photo; a failed load 
   const pendingReview = await client({ mode: 'status', start: pendingStart({ member_resolved: false, pending_identity: true, identity_recovery: { state: 'review_required', merge_request_id: 'IMR-' + 'A'.repeat(20) } }) });
   assert.ok(!pendingReview.$('#art .hero img').src.includes(hiro));
 });
-test('recovery validates 1–2 fields and submits once, without granting membership', async () => {
+test('recovery accepts 1–3 populated fields, rejects empty, and submits once without granting membership', async () => {
   const ref = 'IMR-' + 'A'.repeat(20);
-  const c = await client({mode:'status',start:pendingStart(pending), recovery:{status:200,body:{ok:true,data:{merge_request_id:ref}}}});
-  assert.equal(c.step(),6);
-  assert.equal(c.calls.length,1);
-  await c.click('ส่งให้เปอร์ตรวจ');
-  c.$('[name=email]').value='test@example.com';
-  c.$('[name=nickname]').value=' Test ';
-  c.$('[name=phone]').value='123';
-  await c.click('ส่งให้เปอร์ตรวจ');
-  assert.equal(c.calls.length,1);
-  c.$('[name=phone]').value='';
-  const send = c.$('form button');
-  send.click(); send.click(); await c.settle();
-  assert.deepEqual(c.calls.slice(1),[['POST',recoveryUrl,{email:'test@example.com',nickname:'Test',recovery_binding:'fixture-only'}]]);
-  assert.equal(c.$('form'),null);
-  assert.match(c.$('#signup-status').textContent,new RegExp(ref));
-  assert.doesNotMatch(c.$('main').textContent,/สมาชิก Public|สมัครสมาชิก|test@example/);
+  const inputs = { email: 'test@example.com', phone: '0812345678', nickname: 'Test' };
+  for (const names of [['email'], ['email', 'phone'], ['email', 'phone', 'nickname']]) {
+    const c = await client({mode:'status',start:pendingStart(pending), recovery:{status:200,body:{ok:true,data:{merge_request_id:ref}}}});
+    assert.equal(c.step(),6);
+    assert.equal(c.calls.length,1);
+    await c.click('ส่งให้เปอร์ตรวจ');
+    assert.equal(c.calls.length,1);
+    for (const name of names) c.$('[name=' + name + ']').value = ' ' + inputs[name] + ' ';
+    const send = c.$('form button');
+    send.click(); send.click(); await c.settle();
+    const expected = Object.fromEntries(names.map(name => [name, inputs[name]]));
+    assert.deepEqual(c.calls.slice(1),[['POST',recoveryUrl,{...expected,recovery_binding:'fixture-only'}]]);
+    assert.equal(c.$('form'),null);
+    assert.match(c.$('#signup-status').textContent,new RegExp(ref));
+    assert.doesNotMatch(c.$('main').textContent,/สมาชิก Public|สมัครสมาชิก|test@example/);
+  }
 });
 test('recovery rejects expired sessions and unconfirmed success; already linked rechecks status', async () => {
   for (const status of [401,409,200]) {
