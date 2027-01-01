@@ -14,7 +14,7 @@ export function renderR5Shell({ foldRoot = R5_FOLD_ROOT, assetPrefix = R5_ASSET_
     '<link rel="stylesheet" href="' + escape(assetPrefix) + 'r5-home.css"><link rel="stylesheet" href="' + escape(assetPrefix) + 'r5-worker.css"></head>' +
     '<body data-fold-world="neutral"><main class="model-v1-app qa-r5" data-r5-fold-shell data-r5-fold-root="' + escape(foldRoot) + '" data-r5-assets-prefix="' + escape(assetPrefix) + '" data-r5-login-path="' + escape(loginPath) + '" data-r5-account-root="' + escape(accountRoot) + '"' + (jobBoardPath ? ' data-r5-job-board-path="' + escape(jobBoardPath) + '"' : '') + '>' +
     '<div class="neutral"><h1>MY MODEL</h1><p role="status">กำลังตรวจสอบข้อมูลของคุณ…</p><noscript>เปิด JavaScript เพื่อเข้าสู่ MY MODEL</noscript></div></main>' +
-    '<nav style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/model">MY MODEL GUIDE ↗</a></nav>' +
+    '<nav hidden data-model-guide style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/model">MY MODEL GUIDE ↗</a></nav><script defer src="/v1/model/profile/job-day-guide/link.js"></script>' +
     '<script type="module" src="' + escape(assetPrefix) + 'r5-fold-runtime.js"></script></body></html>';
 }
 

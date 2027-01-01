@@ -200,6 +200,9 @@ test("HITO pages deliver only the permitted guide and never write ACK", async ()
         assert.equal(init?.method || "GET", "GET");
         return Response.json(modelRecord({status,can_work_public:pub,can_work_private:priv}));
       }, async () => {
+        const probe = await handleModelJobDayGuideRequest(request(url + query, {method:"HEAD"}), env);
+        assert.equal(probe.status, expected ? 204 : 403);
+        assert.equal(probe.headers.get("x-model-guide-access"), expected ? "allowed" : null);
         const res = await handleModelJobDayGuideRequest(request(url + query), env);
         assert.equal(res.status, expected ? 200 : 403);
         assert.match(res.headers.get("cache-control"), /no-store/);
@@ -210,4 +213,19 @@ test("HITO pages deliver only the permitted guide and never write ACK", async ()
       });
     }
   }
+});
+
+test("HITO access probes cannot enable links anonymously or update ACK", async () => {
+  const path = MODEL_JOB_DAY_GUIDE_STATUS_PATH;
+  for (const suffix of ["/model", "/confirmation"]) {
+    const res = await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" + path + suffix, { method:"HEAD" }), env);
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get("x-model-guide-access"), null);
+  }
+  for (const suffix of ["", "/ack"]) {
+    assert.equal((await handleModelJobDayGuideRequest(request(path + suffix, {method:"HEAD"}), env)).status, 405);
+  }
+  const script = await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" + path + "/link.js"), env);
+  assert.match(script.headers.get("content-type"), /javascript/);
+  assert.doesNotMatch(await script.text(), /CURATED|SĪGIL|base64/);
 });
