@@ -17,3 +17,9 @@ test("cannot use production secrets or contact a profile on the wrong OA",async 
   assert.equal(spy.mock.calls.length,1);
   assert.equal(spy.mock.calls[0].arguments[1].method,"GET");
 });
+
+test("service errors retain only the stage and status, not URLs or responses",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>new Response("sensitive",{status:401}));
+  const r=await inspectQaServices({...env,QA_KENJI_LINE_ACCESS_TOKEN:"fixture",QA_KENJI_DRIVE_READ_TOKEN:"fixture",QA_KENJI_TELEGRAM_TOKEN:"123:fixture"},links);
+  assert.deepEqual(r,{ok:false,readOnly:true,line:"line_info_http_401",drive:"drive_root_http_401",telegram:"bot_info_http_401"});
+});

@@ -6,13 +6,24 @@ const rooms = {Standard:-5512288859, Premium:-5357205266};
 async function read(url, token) {
   const r = await fetch(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(5500),
     headers:token ? {Authorization:"Bearer "+token} : {}});
-  if (!r.ok) throw Error("read_failed");
+  if (!r.ok) throw new ServiceStatus(r.status);
   return r.json();
+}
+class ServiceStatus extends Error {
+  constructor(status){super("service_error");this.status=status;}
 }
 async function probe(secret,check) {
   if (!secret) return "not_configured";
-  try { return await check(secret) ? "matched" : "mismatch"; }
-  catch { return "unavailable"; }
+  let stage="input";
+  try {
+    const value=secret.trim().replace(/^Bearer +/i,"");
+    if (!value || /[\r\n]/.test(value))return "invalid_input";
+    return await check(value,s=>{stage=s;}) ? "matched" : "mismatch";
+  } catch(e) {
+    const reason=e instanceof ServiceStatus?"http_"+e.status:
+      e?.name==="TimeoutError"?"timeout":e?.name==="SyntaxError"?"non_json":"request_failed";
+    return stage+"_"+reason;
+  }
 }
 
 export async function inspectQaServices(env,links) {
@@ -22,16 +33,21 @@ export async function inspectQaServices(env,links) {
     links[1][1]!=="qa-private-line-second-fixture" || links[0][0]===links[1][0] ||
     !/^U[a-f0-9]{32}$/i.test(links[1][0]))return {ok:false,reason:"identity"};
   const id=links[1][0];
-  const account=await env.QA_STANDARD_READER.isolatedStatus(id,id,"premium-display").catch(()=>null);
+  const reader=env.QA_STANDARD_READER;
+  const account=await reader.isolatedStatus(id,id,"premium-display").catch(()=>null)
+    ?? await reader.isolatedStatus(id,id,"premium").catch(()=>null);
   if(account?.state!=="active" || account.tier!=="Premium" || account.payment_enabled!==false)
     return {ok:false,reason:"registry"};
-  const line=await probe(env.QA_KENJI_LINE_ACCESS_TOKEN,async token=>{
+  const line=await probe(env.QA_KENJI_LINE_ACCESS_TOKEN,async (token,at)=>{
+    at("line_info");
     const info=await read("https://api.line.me/v2/bot/info",token);
     if(info.basicId!=="@009aubub" || info.displayName!=="KenjiQA")return false;
+    at("hiright_profile");
     return (await read("https://api.line.me/v2/bot/profile/"+id,token)).userId===id;
   });
-  const drive=await probe(env.QA_KENJI_DRIVE_READ_TOKEN,async token=>{
+  const drive=await probe(env.QA_KENJI_DRIVE_READ_TOKEN,async (token,at)=>{
     for (const [name,key] of Object.entries({root,...folders})){
+      at("drive_"+name);
       const f=await read("https://www.googleapis.com/drive/v3/files/"+key+"?fields=id,name,parents,mimeType,shared,trashed,permissions(type,role)",token);
       if(f.id!==key||f.mimeType!=="application/vnd.google-apps.folder"||f.shared!==false||f.trashed!==false||
           f.permissions?.length!==1||f.permissions[0].type!=="user"||f.permissions[0].role!=="owner"||
@@ -39,15 +55,20 @@ export async function inspectQaServices(env,links) {
     }
     return true;
   });
-  const telegram=await probe(env.QA_KENJI_TELEGRAM_TOKEN,async token=>{
+  const telegram=await probe(env.QA_KENJI_TELEGRAM_TOKEN,async (token,at)=>{
     const bot=async method=>(await read("https://api.telegram.org/bot"+token+"/"+method)).result;
+    if(!/^\d+:[\w-]+$/.test(token))return false;
+    at("bot_info");
     const me=await bot("getMe");
     if(me?.username!=="mmd_kenji_staging_bot"||me.id!==9093618323)return false;
     for(const [tier,room] of Object.entries(rooms)){
+      at("room_"+tier);
       const chat=await bot("getChat?chat_id="+room);
       if(chat?.id!==room||chat.title!=="KenjiQA · "+tier||chat.username||chat.type!=="group")return false;
+      at("admins_"+tier);
       const admins=await bot("getChatAdministrators?chat_id="+room);
       if(!admins.some(a=>a.status==="creator"&&a.user.username==="mmdprive"))return false;
+      at("count_"+tier);
       if(await bot("getChatMemberCount?chat_id="+room)!==2)return false;
     }
     return true;
