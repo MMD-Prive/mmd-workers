@@ -105,7 +105,7 @@ const authorized={production_approved:true,approval_ref:'fixture',approved_sha:s
 
 test('approval-only is the explicit safe default; missing or invalid modes never release',()=>{
  assert.match(workflow,/execution_mode:[\s\S]*?type: choice\s+required: true\s+default: approval_boundary_only/);
- assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','choose-once-release','matching-visibility-release','points-4022-upload','points-4022-promote']);
+ assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','choose-once-release','matching-visibility-release','profiles-4030-upload','points-4022-upload','points-4022-promote']);
  for(const execution_mode of [undefined,'','invalid',true,false]) {
    for(const id of workflowJobs.keys()) assert.equal(jobCondition(id)(dispatch,{...authorized,execution_mode}),false);
  }
@@ -118,6 +118,24 @@ test('approval-only and release are mutually exclusive even with all release inp
    assert.equal(jobCondition('approval-boundary-only')(dispatch,inputs),execution_mode==='approval_boundary_only');
    assert.equal(jobCondition('release')(dispatch,inputs),execution_mode!=='approval_boundary_only');
  }
+});
+
+test('profiles upload selects only owner preflight and one pinned upload job',()=>{
+ const inputs={...authorized,execution_mode:'profiles-4030-upload',uploaded_version:'',
+   expected_version:'ef2d8f56-8f1b-41e1-8dce-7fac5f8e346b',
+   expected_deployment:'503e9d2d-4302-44d3-bad8-6048c473ea1d'};
+ const github={...dispatch,run_attempt:1};
+ const job='profiles-4030-upload';
+ assert.deepEqual([...workflowJobs.keys()].filter(id=>jobCondition(id)(github,inputs)),['production-approval',job]);
+ for(const bad of [{production_approved:false},{approval_ref:''},{approved_sha:'wrong'},{expected_version:'wrong'},
+   {expected_deployment:'wrong'},{uploaded_version:'already-uploaded'},{execution_mode:'release'}])
+   assert.equal(jobCondition(job)(github,{...inputs,...bad}),false);
+ for(const bad of [{ref:'refs/heads/topic'},{run_attempt:2},{event_name:'push'}])
+   assert.equal(jobCondition(job)({...github,...bad},inputs),false);
+ const body=workflowJobs.get(job);
+ assert.match(body,/needs: \[production-approval\]\s+environment: member-pages-code-only-owner/);
+ assert.match(body,/run: node scripts\/member-pages-profiles-4030-upload\.mjs --upload-approved/);
+ assert.doesNotMatch(body,/promote|rollback|wrangler|: write/i);
 });
 
 test('My Status dispatch selects only the owner preflight and the #3337 release',()=>{
@@ -189,7 +207,8 @@ test('approval-only execution surface has no write credential, release command, 
  assert.deepEqual([...job.matchAll(/^          ([A-Z_]+):/gm)].map(match=>match[1]),['GH_TOKEN','APPROVAL_REF','APPROVED_SHA']);
  const header=workflow.split('\njobs:')[0];
  assert.doesNotMatch(header,/secrets\.|^env:|: write|id-token/);
- assert.equal((workflow.match(/secrets\./g)||[]).length,20);
+ assert.equal((workflow.match(/secrets\./g)||[]).length,21);
+ assert.deepEqual([...workflowJobs.get('profiles-4030-upload').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.deepEqual([...workflowJobs.get('points-4022-upload').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.deepEqual([...workflowJobs.get('points-4022-promote').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.equal((workflowJobs.get('matching-visibility-release').match(/secrets\./g)||[]).length,1);
