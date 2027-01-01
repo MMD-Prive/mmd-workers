@@ -1,0 +1,840 @@
+--- a/member-flush-discovery.mjs
++++ b/member-flush-discovery.mjs
+@@ -3965,6 +3965,18 @@
+     formula: walletFormula(wallet),
+     maxRecords: 2e3
+   });
++  const existing = rows.find((row) => clean6(row?.fields?.idempotency_key) === aggregateKey) || null;
++  if (existing && (clean6(existing.fields.reversed_at)
++      || selectName2(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++    // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++    return {
++      ok: true,
++      desired_points: pointsTarget.points,
++      desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++      historical_points_added: 0,
++      current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints(row.fields, now), 0)),
++    };
++  }
+   const otherHistorical = rows.filter((row) => {
+     const fields2 = row?.fields || {};
+     const key = clean6(fields2.idempotency_key);
+@@ -3975,7 +3987,6 @@
+   const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend(row?.fields), 0);
+   const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+   const aggregateSpend = Math.max(0, roundMoney(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-  const existing = rows.find((row) => clean6(row?.fields?.idempotency_key) === aggregateKey) || null;
+   const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+   const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+   const fields = compact3({
+@@ -4033,28 +4044,31 @@
+ function consoleInboxCandidate(record, clientId, lineUserId = "") {
+   const fields = record?.fields || {};
+   const payload = parseObject2(fields.payload_json);
+-  const rawNote = clean6([
++  const evidence = [
+     fields.admin_note,
+     fields.note,
+     fields.message,
+     fields.text,
+-    typeof fields.payload_json === "string" ? fields.payload_json : "",
+     payload.note,
+     payload.message,
+     payload.text,
+-    payload.admin_note
+-  ].filter(Boolean).join("\n"));
++    payload.admin_note,
++  ];
++  const rawNote = clean6(evidence.filter(v => typeof v === "string").join("\n"));
++  // Preserve historical deduplication keys without parsing metadata as a service note.
++  const fingerprint = [...evidence];
++  if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+   const intent = clean6(fields.intent || payload.intent).toLowerCase();
+   if (!rawNote && !intent) return null;
+-  const cancellationText = `${intent}
+-${rawNote}
+-${fields.status || payload.status || ""}`;
++  const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+   const cancelled = detectExplicitCancellation(cancellationText);
+-  const amount2 = money3(
+-    fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb
+-  ) || extractAmount(rawNote);
++  const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++    ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++  const amount = structuredAmount == null || structuredAmount === ""
++    ? extractAmount(rawNote)
++    : extractAmountStructured(structuredAmount);
+   const explicitDate = yyyyMmDd(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate(rawNote));
+-  const likelyJob = isLikelyJobNote(rawNote, intent, amount2, explicitDate);
++  const likelyJob = isLikelyJobNote(rawNote, intent, amount, explicitDate);
+   if (!likelyJob && !cancelled) return null;
+   const createdDate = yyyyMmDd(fields.created_at || fields.timestamp || record.createdTime);
+   const serviceDate = explicitDate || (likelyJob ? createdDate : "");
+@@ -4065,21 +4079,21 @@
+     source_kind: "line_ofc",
+     source_record_id: sourceRecordId,
+     source_ref: sourceRef,
+-    source_fingerprint_seed: rawNote || stableJson({ sourceRef, intent, amount: amount2, serviceDate }),
++    source_fingerprint_seed: clean6(fingerprint.filter(Boolean).join("\n")) || stableJson({ sourceRef, intent, amount, serviceDate }),
+     client_id: clientId,
+     line_user_id: lineUserId,
+     client_display_name: bounded2(fields.line_display_name || fields.display_name || payload.display_name, 120),
+     note_present: Boolean(rawNote || intent),
+     service_date: serviceDate,
+-    service_amount_thb: amount2,
+-    points_eligible_amount_thb: amount2,
++    service_amount_thb: amount,
++    points_eligible_amount_thb: amount,
+     payment_ref: clean6(fields.payment_ref || payload.payment_ref),
+     model_text: bounded2(fields.model_name || payload.model_name || details.model_text, 100),
+     location_text: bounded2(fields.location_name || payload.location || details.location_text, 120),
+     service_type: bounded2(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+     cancelled,
+-    detail_review_needed: !serviceDate,
+-    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`
++    detail_review_needed: !serviceDate || !amount,
++    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+   };
+ }
+ function isLikelyJobNote(rawNote, intent, amount2, date) {
+@@ -4088,9 +4102,21 @@
+   if (amount2 > 0 && /(?:งาน|บริการ|ใช้บริการ|คิว|นัด|จอง|session|booking|job|service|completed|เสร็จ|เรียบร้อย)/i.test(rawNote)) return true;
+   return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+ }
++function extractAmountStructured(value) {
++  if (typeof value !== "string" && typeof value !== "number") return 0;
++  const token = String(value).trim();
++  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++  const amount = Number(token.replace(/,/g, ""));
++  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++}
+ function extractAmount(value) {
+-  const matches2 = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-  return matches2.map((item) => money3(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++  const amounts = new Set();
++  const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++  const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++  for (const match of text.matchAll(prices)) {
++    amounts.add(money3((match[1] || match[3]) + (match[2] || match[4] || "")));
++  }
++  return amounts.size === 1 ? [...amounts][0] : 0;
+ }
+ function extractDate(value) {
+   const text4 = String(value || "");
+--- a/member-pages-worker/src/member-history-recovery.js
++++ b/member-pages-worker/src/member-history-recovery.js
+@@ -435,6 +435,18 @@
+     formula: walletFormula(wallet),
+     maxRecords: 2000,
+   });
++  const existing = rows.find((row) => clean(row?.fields?.idempotency_key) === aggregateKey) || null;
++  if (existing && (clean(existing.fields.reversed_at)
++      || selectName(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++    // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++    return {
++      ok: true,
++      desired_points: pointsTarget.points,
++      desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++      historical_points_added: 0,
++      current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints(row.fields, now), 0)),
++    };
++  }
+   const otherHistorical = rows.filter((row) => {
+     const fields = row?.fields || {};
+     const key = clean(fields.idempotency_key);
+@@ -447,7 +459,6 @@
+   const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend(row?.fields), 0);
+   const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+   const aggregateSpend = Math.max(0, roundMoney(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-  const existing = rows.find((row) => clean(row?.fields?.idempotency_key) === aggregateKey) || null;
+   const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+   const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+   const fields = compact({
+@@ -612,25 +623,29 @@
+ export function consoleInboxCandidate(record, clientId, lineUserId = "") {
+   const fields = record?.fields || {};
+   const payload = parseObject(fields.payload_json);
+-  const rawNote = clean([
++  const evidence = [
+     fields.admin_note,
+     fields.note,
+     fields.message,
+     fields.text,
+-    typeof fields.payload_json === "string" ? fields.payload_json : "",
+     payload.note,
+     payload.message,
+     payload.text,
+     payload.admin_note,
+-  ].filter(Boolean).join("\n"));
++  ];
++  const rawNote = clean(evidence.filter(v => typeof v === "string").join("\n"));
++  // Preserve historical deduplication keys without parsing metadata as a service note.
++  const fingerprint = [...evidence];
++  if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+   const intent = clean(fields.intent || payload.intent).toLowerCase();
+   if (!rawNote && !intent) return null;
+   const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+   const cancelled = detectExplicitCancellation(cancellationText);
+-  const amount = money(
+-    fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
+-      ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb,
+-  ) || extractAmount(rawNote);
++  const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++    ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++  const amount = structuredAmount == null || structuredAmount === ""
++    ? extractAmount(rawNote)
++    : extractAmountStructured(structuredAmount);
+   const explicitDate = yyyyMmDd(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate(rawNote));
+   const likelyJob = isLikelyJobNote(rawNote, intent, amount, explicitDate);
+   if (!likelyJob && !cancelled) return null;
+@@ -643,7 +658,7 @@
+     source_kind: "line_ofc",
+     source_record_id: sourceRecordId,
+     source_ref: sourceRef,
+-    source_fingerprint_seed: rawNote || stableJson({ sourceRef, intent, amount, serviceDate }),
++    source_fingerprint_seed: clean(fingerprint.filter(Boolean).join("\n")) || stableJson({ sourceRef, intent, amount, serviceDate }),
+     client_id: clientId,
+     line_user_id: lineUserId,
+     client_display_name: bounded(fields.line_display_name || fields.display_name || payload.display_name, 120),
+@@ -656,7 +671,7 @@
+     location_text: bounded(fields.location_name || payload.location || details.location_text, 120),
+     service_type: bounded(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+     cancelled,
+-    detail_review_needed: !serviceDate,
++    detail_review_needed: !serviceDate || !amount,
+     evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+   };
+ }
+@@ -668,9 +683,21 @@
+   return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+ }
+ 
++function extractAmountStructured(value) {
++  if (typeof value !== "string" && typeof value !== "number") return 0;
++  const token = String(value).trim();
++  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++  const amount = Number(token.replace(/,/g, ""));
++  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++}
+ function extractAmount(value) {
+-  const matches = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-  return matches.map((item) => money(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++  const amounts = new Set();
++  const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++  const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++  for (const match of text.matchAll(prices)) {
++    amounts.add(money((match[1] || match[3]) + (match[2] || match[4] || "")));
++  }
++  return amounts.size === 1 ? [...amounts][0] : 0;
+ }
+ 
+ function extractDate(value) {
+--- a/model-console-live-entrypoint.js
++++ b/model-console-live-entrypoint.js
+@@ -5223,6 +5223,18 @@
+     formula: walletFormula(wallet),
+     maxRecords: 2e3
+   });
++  const existing = rows.find((row) => clean3(row?.fields?.idempotency_key) === aggregateKey) || null;
++  if (existing && (clean3(existing.fields.reversed_at)
++      || selectName(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++    // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++    return {
++      ok: true,
++      desired_points: pointsTarget.points,
++      desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++      historical_points_added: 0,
++      current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints(row.fields, now), 0)),
++    };
++  }
+   const otherHistorical = rows.filter((row) => {
+     const fields2 = row?.fields || {};
+     const key = clean3(fields2.idempotency_key);
+@@ -5233,7 +5245,6 @@
+   const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend(row?.fields), 0);
+   const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+   const aggregateSpend = Math.max(0, roundMoney(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-  const existing = rows.find((row) => clean3(row?.fields?.idempotency_key) === aggregateKey) || null;
+   const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+   const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+   const fields = compact2({
+@@ -5401,28 +5412,31 @@
+ function consoleInboxCandidate(record, clientId, lineUserId = "") {
+   const fields = record?.fields || {};
+   const payload = parseObject2(fields.payload_json);
+-  const rawNote = clean3([
++  const evidence = [
+     fields.admin_note,
+     fields.note,
+     fields.message,
+     fields.text,
+-    typeof fields.payload_json === "string" ? fields.payload_json : "",
+     payload.note,
+     payload.message,
+     payload.text,
+-    payload.admin_note
+-  ].filter(Boolean).join("\n"));
++    payload.admin_note,
++  ];
++  const rawNote = clean3(evidence.filter(v => typeof v === "string").join("\n"));
++  // Preserve historical deduplication keys without parsing metadata as a service note.
++  const fingerprint = [...evidence];
++  if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+   const intent = clean3(fields.intent || payload.intent).toLowerCase();
+   if (!rawNote && !intent) return null;
+-  const cancellationText = `${intent}
+-${rawNote}
+-${fields.status || payload.status || ""}`;
++  const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+   const cancelled = detectExplicitCancellation(cancellationText);
+-  const amount22 = money3(
+-    fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb
+-  ) || extractAmount(rawNote);
++  const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++    ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++  const amount = structuredAmount == null || structuredAmount === ""
++    ? extractAmount(rawNote)
++    : extractAmountStructured(structuredAmount);
+   const explicitDate = yyyyMmDd(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate(rawNote));
+-  const likelyJob = isLikelyJobNote(rawNote, intent, amount22, explicitDate);
++  const likelyJob = isLikelyJobNote(rawNote, intent, amount, explicitDate);
+   if (!likelyJob && !cancelled) return null;
+   const createdDate = yyyyMmDd(fields.created_at || fields.timestamp || record.createdTime);
+   const serviceDate = explicitDate || (likelyJob ? createdDate : "");
+@@ -5433,21 +5447,21 @@
+     source_kind: "line_ofc",
+     source_record_id: sourceRecordId,
+     source_ref: sourceRef,
+-    source_fingerprint_seed: rawNote || stableJson({ sourceRef, intent, amount: amount22, serviceDate }),
++    source_fingerprint_seed: clean3(fingerprint.filter(Boolean).join("\n")) || stableJson({ sourceRef, intent, amount, serviceDate }),
+     client_id: clientId,
+     line_user_id: lineUserId,
+     client_display_name: bounded2(fields.line_display_name || fields.display_name || payload.display_name, 120),
+     note_present: Boolean(rawNote || intent),
+     service_date: serviceDate,
+-    service_amount_thb: amount22,
+-    points_eligible_amount_thb: amount22,
++    service_amount_thb: amount,
++    points_eligible_amount_thb: amount,
+     payment_ref: clean3(fields.payment_ref || payload.payment_ref),
+     model_text: bounded2(fields.model_name || payload.model_name || details.model_text, 100),
+     location_text: bounded2(fields.location_name || payload.location || details.location_text, 120),
+     service_type: bounded2(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+     cancelled,
+-    detail_review_needed: !serviceDate,
+-    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`
++    detail_review_needed: !serviceDate || !amount,
++    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+   };
+ }
+ __name(consoleInboxCandidate, "consoleInboxCandidate");
+@@ -5460,9 +5474,21 @@
+ }
+ __name(isLikelyJobNote, "isLikelyJobNote");
+ __name2(isLikelyJobNote, "isLikelyJobNote");
++function extractAmountStructured(value) {
++  if (typeof value !== "string" && typeof value !== "number") return 0;
++  const token = String(value).trim();
++  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++  const amount = Number(token.replace(/,/g, ""));
++  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++}
+ function extractAmount(value) {
+-  const matches2 = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-  return matches2.map((item) => money3(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++  const amounts = new Set();
++  const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++  const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++  for (const match of text.matchAll(prices)) {
++    amounts.add(money3((match[1] || match[3]) + (match[2] || match[4] || "")));
++  }
++  return amounts.size === 1 ? [...amounts][0] : 0;
+ }
+ __name(extractAmount, "extractAmount");
+ __name2(extractAmount, "extractAmount");
+@@ -36856,6 +36882,18 @@
+       formula: walletFormula3(wallet),
+       maxRecords: 2e3
+     });
++    const existing = rows.find((row) => clean310(row?.fields?.idempotency_key) === aggregateKey) || null;
++    if (existing && (clean310(existing.fields.reversed_at)
++        || selectName6(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++      // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++      return {
++        ok: true,
++        desired_points: pointsTarget.points,
++        desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++        historical_points_added: 0,
++        current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints3(row.fields, now), 0)),
++      };
++    }
+     const otherHistorical = rows.filter((row) => {
+       const fields2 = row?.fields || {};
+       const key = clean310(fields2.idempotency_key);
+@@ -36866,7 +36904,6 @@
+     const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend3(row?.fields), 0);
+     const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+     const aggregateSpend = Math.max(0, roundMoney5(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-    const existing = rows.find((row) => clean310(row?.fields?.idempotency_key) === aggregateKey) || null;
+     const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+     const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+     const fields = compact22({
+@@ -36928,28 +36965,31 @@
+   function consoleInboxCandidate3(record, clientId, lineUserId = "") {
+     const fields = record?.fields || {};
+     const payload = parseObject5(fields.payload_json);
+-    const rawNote = clean310([
++    const evidence = [
+       fields.admin_note,
+       fields.note,
+       fields.message,
+       fields.text,
+-      typeof fields.payload_json === "string" ? fields.payload_json : "",
+       payload.note,
+       payload.message,
+       payload.text,
+-      payload.admin_note
+-    ].filter(Boolean).join("\n"));
++      payload.admin_note,
++    ];
++    const rawNote = clean310(evidence.filter(v => typeof v === "string").join("\n"));
++    // Preserve historical deduplication keys without parsing metadata as a service note.
++    const fingerprint = [...evidence];
++    if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+     const intent = clean310(fields.intent || payload.intent).toLowerCase();
+     if (!rawNote && !intent) return null;
+-    const cancellationText = `${intent}
+-${rawNote}
+-${fields.status || payload.status || ""}`;
++    const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+     const cancelled = detectExplicitCancellation3(cancellationText);
+-    const amount3 = money22(
+-      fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb
+-    ) || extractAmount3(rawNote);
++    const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++      ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++    const amount = structuredAmount == null || structuredAmount === ""
++      ? extractAmount3(rawNote)
++      : extractAmount3Structured(structuredAmount);
+     const explicitDate = yyyyMmDd3(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate3(rawNote));
+-    const likelyJob = isLikelyJobNote3(rawNote, intent, amount3, explicitDate);
++    const likelyJob = isLikelyJobNote3(rawNote, intent, amount, explicitDate);
+     if (!likelyJob && !cancelled) return null;
+     const createdDate = yyyyMmDd3(fields.created_at || fields.timestamp || record.createdTime);
+     const serviceDate = explicitDate || (likelyJob ? createdDate : "");
+@@ -36960,21 +37000,21 @@
+       source_kind: "line_ofc",
+       source_record_id: sourceRecordId,
+       source_ref: sourceRef,
+-      source_fingerprint_seed: rawNote || stableJson3({ sourceRef, intent, amount: amount3, serviceDate }),
++      source_fingerprint_seed: clean310(fingerprint.filter(Boolean).join("\n")) || stableJson3({ sourceRef, intent, amount, serviceDate }),
+       client_id: clientId,
+       line_user_id: lineUserId,
+       client_display_name: bounded5(fields.line_display_name || fields.display_name || payload.display_name, 120),
+       note_present: Boolean(rawNote || intent),
+       service_date: serviceDate,
+-      service_amount_thb: amount3,
+-      points_eligible_amount_thb: amount3,
++      service_amount_thb: amount,
++      points_eligible_amount_thb: amount,
+       payment_ref: clean310(fields.payment_ref || payload.payment_ref),
+       model_text: bounded5(fields.model_name || payload.model_name || details.model_text, 100),
+       location_text: bounded5(fields.location_name || payload.location || details.location_text, 120),
+       service_type: bounded5(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+       cancelled,
+-      detail_review_needed: !serviceDate,
+-      evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`
++      detail_review_needed: !serviceDate || !amount,
++      evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+     };
+   }
+   __name(consoleInboxCandidate3, "consoleInboxCandidate");
+@@ -36985,9 +37025,21 @@
+     return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+   }
+   __name(isLikelyJobNote3, "isLikelyJobNote");
++  function extractAmount3Structured(value) {
++    if (typeof value !== "string" && typeof value !== "number") return 0;
++    const token = String(value).trim();
++    if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++    const amount = Number(token.replace(/,/g, ""));
++    return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++  }
+   function extractAmount3(value) {
+-    const matches2 = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-    return matches2.map((item) => money22(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++    const amounts = new Set();
++    const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++    const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++    for (const match of text.matchAll(prices)) {
++      amounts.add(money22((match[1] || match[3]) + (match[2] || match[4] || "")));
++    }
++    return amounts.size === 1 ? [...amounts][0] : 0;
+   }
+   __name(extractAmount3, "extractAmount");
+   function extractDate3(value) {
+@@ -41431,6 +41483,18 @@
+       formula: walletFormula3(wallet),
+       maxRecords: 2e3
+     });
++    const existing = rows.find((row) => clean210(row?.fields?.idempotency_key) === aggregateKey) || null;
++    if (existing && (clean210(existing.fields.reversed_at)
++        || selectName6(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++      // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++      return {
++        ok: true,
++        desired_points: pointsTarget.points,
++        desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++        historical_points_added: 0,
++        current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints3(row.fields, now), 0)),
++      };
++    }
+     const otherHistorical = rows.filter((row) => {
+       const fields2 = row?.fields || {};
+       const key = clean210(fields2.idempotency_key);
+@@ -41441,7 +41505,6 @@
+     const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend3(row?.fields), 0);
+     const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+     const aggregateSpend = Math.max(0, roundMoney5(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-    const existing = rows.find((row) => clean210(row?.fields?.idempotency_key) === aggregateKey) || null;
+     const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+     const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+     const fields = compact8({
+@@ -41602,28 +41665,31 @@
+   function consoleInboxCandidate3(record, clientId, lineUserId = "") {
+     const fields = record?.fields || {};
+     const payload = parseObject22(fields.payload_json);
+-    const rawNote = clean210([
++    const evidence = [
+       fields.admin_note,
+       fields.note,
+       fields.message,
+       fields.text,
+-      typeof fields.payload_json === "string" ? fields.payload_json : "",
+       payload.note,
+       payload.message,
+       payload.text,
+-      payload.admin_note
+-    ].filter(Boolean).join("\n"));
++      payload.admin_note,
++    ];
++    const rawNote = clean210(evidence.filter(v => typeof v === "string").join("\n"));
++    // Preserve historical deduplication keys without parsing metadata as a service note.
++    const fingerprint = [...evidence];
++    if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+     const intent = clean210(fields.intent || payload.intent).toLowerCase();
+     if (!rawNote && !intent) return null;
+-    const cancellationText = `${intent}
+-${rawNote}
+-${fields.status || payload.status || ""}`;
++    const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+     const cancelled = detectExplicitCancellation3(cancellationText);
+-    const amount3 = money22(
+-      fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb
+-    ) || extractAmount3(rawNote);
++    const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++      ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++    const amount = structuredAmount == null || structuredAmount === ""
++      ? extractAmount3(rawNote)
++      : extractAmount3Structured(structuredAmount);
+     const explicitDate = yyyyMmDd3(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate3(rawNote));
+-    const likelyJob = isLikelyJobNote3(rawNote, intent, amount3, explicitDate);
++    const likelyJob = isLikelyJobNote3(rawNote, intent, amount, explicitDate);
+     if (!likelyJob && !cancelled) return null;
+     const createdDate = yyyyMmDd3(fields.created_at || fields.timestamp || record.createdTime);
+     const serviceDate = explicitDate || (likelyJob ? createdDate : "");
+@@ -41634,21 +41700,21 @@
+       source_kind: "line_ofc",
+       source_record_id: sourceRecordId,
+       source_ref: sourceRef,
+-      source_fingerprint_seed: rawNote || stableJson3({ sourceRef, intent, amount: amount3, serviceDate }),
++      source_fingerprint_seed: clean210(fingerprint.filter(Boolean).join("\n")) || stableJson3({ sourceRef, intent, amount, serviceDate }),
+       client_id: clientId,
+       line_user_id: lineUserId,
+       client_display_name: bounded22(fields.line_display_name || fields.display_name || payload.display_name, 120),
+       note_present: Boolean(rawNote || intent),
+       service_date: serviceDate,
+-      service_amount_thb: amount3,
+-      points_eligible_amount_thb: amount3,
++      service_amount_thb: amount,
++      points_eligible_amount_thb: amount,
+       payment_ref: clean210(fields.payment_ref || payload.payment_ref),
+       model_text: bounded22(fields.model_name || payload.model_name || details.model_text, 100),
+       location_text: bounded22(fields.location_name || payload.location || details.location_text, 120),
+       service_type: bounded22(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+       cancelled,
+-      detail_review_needed: !serviceDate,
+-      evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`
++      detail_review_needed: !serviceDate || !amount,
++      evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+     };
+   }
+   __name(consoleInboxCandidate3, "consoleInboxCandidate");
+@@ -41659,9 +41725,21 @@
+     return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+   }
+   __name(isLikelyJobNote3, "isLikelyJobNote");
++  function extractAmount3Structured(value) {
++    if (typeof value !== "string" && typeof value !== "number") return 0;
++    const token = String(value).trim();
++    if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++    const amount = Number(token.replace(/,/g, ""));
++    return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++  }
+   function extractAmount3(value) {
+-    const matches2 = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-    return matches2.map((item) => money22(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++    const amounts = new Set();
++    const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++    const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++    for (const match of text.matchAll(prices)) {
++      amounts.add(money22((match[1] || match[3]) + (match[2] || match[4] || "")));
++    }
++    return amounts.size === 1 ? [...amounts][0] : 0;
+   }
+   __name(extractAmount3, "extractAmount");
+   function extractDate3(value) {
+@@ -46697,6 +46775,18 @@
+     formula: walletFormula2(wallet),
+     maxRecords: 2e3
+   });
++  const existing = rows.find((row) => clean36(row?.fields?.idempotency_key) === aggregateKey) || null;
++  if (existing && (clean36(existing.fields.reversed_at)
++      || selectName4(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++    // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++    return {
++      ok: true,
++      desired_points: pointsTarget.points,
++      desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++      historical_points_added: 0,
++      current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints2(row.fields, now), 0)),
++    };
++  }
+   const otherHistorical = rows.filter((row) => {
+     const fields2 = row?.fields || {};
+     const key = clean36(fields2.idempotency_key);
+@@ -46707,7 +46797,6 @@
+   const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend2(row?.fields), 0);
+   const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+   const aggregateSpend = Math.max(0, roundMoney3(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-  const existing = rows.find((row) => clean36(row?.fields?.idempotency_key) === aggregateKey) || null;
+   const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+   const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+   const fields = compact5({
+@@ -46868,28 +46957,31 @@
+ function consoleInboxCandidate2(record, clientId, lineUserId = "") {
+   const fields = record?.fields || {};
+   const payload = parseObject4(fields.payload_json);
+-  const rawNote = clean36([
++  const evidence = [
+     fields.admin_note,
+     fields.note,
+     fields.message,
+     fields.text,
+-    typeof fields.payload_json === "string" ? fields.payload_json : "",
+     payload.note,
+     payload.message,
+     payload.text,
+-    payload.admin_note
+-  ].filter(Boolean).join("\n"));
++    payload.admin_note,
++  ];
++  const rawNote = clean36(evidence.filter(v => typeof v === "string").join("\n"));
++  // Preserve historical deduplication keys without parsing metadata as a service note.
++  const fingerprint = [...evidence];
++  if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+   const intent = clean36(fields.intent || payload.intent).toLowerCase();
+   if (!rawNote && !intent) return null;
+-  const cancellationText = `${intent}
+-${rawNote}
+-${fields.status || payload.status || ""}`;
++  const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+   const cancelled = detectExplicitCancellation2(cancellationText);
+-  const amount3 = money8(
+-    fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb
+-  ) || extractAmount2(rawNote);
++  const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++    ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++  const amount = structuredAmount == null || structuredAmount === ""
++    ? extractAmount2(rawNote)
++    : extractAmount2Structured(structuredAmount);
+   const explicitDate = yyyyMmDd2(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate2(rawNote));
+-  const likelyJob = isLikelyJobNote2(rawNote, intent, amount3, explicitDate);
++  const likelyJob = isLikelyJobNote2(rawNote, intent, amount, explicitDate);
+   if (!likelyJob && !cancelled) return null;
+   const createdDate = yyyyMmDd2(fields.created_at || fields.timestamp || record.createdTime);
+   const serviceDate = explicitDate || (likelyJob ? createdDate : "");
+@@ -46900,21 +46992,21 @@
+     source_kind: "line_ofc",
+     source_record_id: sourceRecordId,
+     source_ref: sourceRef,
+-    source_fingerprint_seed: rawNote || stableJson2({ sourceRef, intent, amount: amount3, serviceDate }),
++    source_fingerprint_seed: clean36(fingerprint.filter(Boolean).join("\n")) || stableJson2({ sourceRef, intent, amount, serviceDate }),
+     client_id: clientId,
+     line_user_id: lineUserId,
+     client_display_name: bounded4(fields.line_display_name || fields.display_name || payload.display_name, 120),
+     note_present: Boolean(rawNote || intent),
+     service_date: serviceDate,
+-    service_amount_thb: amount3,
+-    points_eligible_amount_thb: amount3,
++    service_amount_thb: amount,
++    points_eligible_amount_thb: amount,
+     payment_ref: clean36(fields.payment_ref || payload.payment_ref),
+     model_text: bounded4(fields.model_name || payload.model_name || details.model_text, 100),
+     location_text: bounded4(fields.location_name || payload.location || details.location_text, 120),
+     service_type: bounded4(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+     cancelled,
+-    detail_review_needed: !serviceDate,
+-    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`
++    detail_review_needed: !serviceDate || !amount,
++    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+   };
+ }
+ __name(consoleInboxCandidate2, "consoleInboxCandidate");
+@@ -46925,9 +47017,21 @@
+   return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+ }
+ __name(isLikelyJobNote2, "isLikelyJobNote");
++function extractAmount2Structured(value) {
++  if (typeof value !== "string" && typeof value !== "number") return 0;
++  const token = String(value).trim();
++  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++  const amount = Number(token.replace(/,/g, ""));
++  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++}
+ function extractAmount2(value) {
+-  const matches2 = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-  return matches2.map((item) => money8(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++  const amounts = new Set();
++  const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++  const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++  for (const match of text.matchAll(prices)) {
++    amounts.add(money8((match[1] || match[3]) + (match[2] || match[4] || "")));
++  }
++  return amounts.size === 1 ? [...amounts][0] : 0;
+ }
+ __name(extractAmount2, "extractAmount");
+ function extractDate2(value) {
+--- a/member-reads-3522.mjs
++++ b/member-reads-3522.mjs
+@@ -4841,6 +4841,18 @@
+     formula: walletFormula(wallet),
+     maxRecords: 2e3
+   });
++  const existing = rows.find((row) => clean5(row?.fields?.idempotency_key) === aggregateKey) || null;
++  if (existing && (clean5(existing.fields.reversed_at)
++      || selectName2(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
++    // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
++    return {
++      ok: true,
++      desired_points: pointsTarget.points,
++      desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
++      historical_points_added: 0,
++      current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints(row.fields, now), 0)),
++    };
++  }
+   const otherHistorical = rows.filter((row) => {
+     const fields2 = row?.fields || {};
+     const key = clean5(fields2.idempotency_key);
+@@ -4851,7 +4863,6 @@
+   const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend(row?.fields), 0);
+   const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
+   const aggregateSpend = Math.max(0, roundMoney(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
+-  const existing = rows.find((row) => clean5(row?.fields?.idempotency_key) === aggregateKey) || null;
+   const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
+   const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
+   const fields = compact2({
+@@ -5012,28 +5023,31 @@
+ function consoleInboxCandidate(record, clientId, lineUserId = "") {
+   const fields = record?.fields || {};
+   const payload = parseObject2(fields.payload_json);
+-  const rawNote = clean5([
++  const evidence = [
+     fields.admin_note,
+     fields.note,
+     fields.message,
+     fields.text,
+-    typeof fields.payload_json === "string" ? fields.payload_json : "",
+     payload.note,
+     payload.message,
+     payload.text,
+-    payload.admin_note
+-  ].filter(Boolean).join("\n"));
++    payload.admin_note,
++  ];
++  const rawNote = clean5(evidence.filter(v => typeof v === "string").join("\n"));
++  // Preserve historical deduplication keys without parsing metadata as a service note.
++  const fingerprint = [...evidence];
++  if (typeof fields.payload_json === "string") fingerprint.splice(4, 0, fields.payload_json);
+   const intent = clean5(fields.intent || payload.intent).toLowerCase();
+   if (!rawNote && !intent) return null;
+-  const cancellationText = `${intent}
+-${rawNote}
+-${fields.status || payload.status || ""}`;
++  const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
+   const cancelled = detectExplicitCancellation(cancellationText);
+-  const amount2 = money3(
+-    fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb
+-  ) || extractAmount(rawNote);
++  const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
++    ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
++  const amount = structuredAmount == null || structuredAmount === ""
++    ? extractAmount(rawNote)
++    : extractAmountStructured(structuredAmount);
+   const explicitDate = yyyyMmDd(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate(rawNote));
+-  const likelyJob = isLikelyJobNote(rawNote, intent, amount2, explicitDate);
++  const likelyJob = isLikelyJobNote(rawNote, intent, amount, explicitDate);
+   if (!likelyJob && !cancelled) return null;
+   const createdDate = yyyyMmDd(fields.created_at || fields.timestamp || record.createdTime);
+   const serviceDate = explicitDate || (likelyJob ? createdDate : "");
+@@ -5044,21 +5058,21 @@
+     source_kind: "line_ofc",
+     source_record_id: sourceRecordId,
+     source_ref: sourceRef,
+-    source_fingerprint_seed: rawNote || stableJson({ sourceRef, intent, amount: amount2, serviceDate }),
++    source_fingerprint_seed: clean5(fingerprint.filter(Boolean).join("\n")) || stableJson({ sourceRef, intent, amount, serviceDate }),
+     client_id: clientId,
+     line_user_id: lineUserId,
+     client_display_name: bounded2(fields.line_display_name || fields.display_name || payload.display_name, 120),
+     note_present: Boolean(rawNote || intent),
+     service_date: serviceDate,
+-    service_amount_thb: amount2,
+-    points_eligible_amount_thb: amount2,
++    service_amount_thb: amount,
++    points_eligible_amount_thb: amount,
+     payment_ref: clean5(fields.payment_ref || payload.payment_ref),
+     model_text: bounded2(fields.model_name || payload.model_name || details.model_text, 100),
+     location_text: bounded2(fields.location_name || payload.location || details.location_text, 120),
+     service_type: bounded2(fields.service_type || fields.job_type || intent || payload.service_type || "historical_service", 80),
+     cancelled,
+-    detail_review_needed: !serviceDate,
+-    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`
++    detail_review_needed: !serviceDate || !amount,
++    evidence_summary: `source=line_ofc;record=${sourceRecordId || "unknown"};intent=${intent || "note"};note_present=${Boolean(rawNote || intent)};slip_optional=true;policy=line_ofc_source_truth`,
+   };
+ }
+ __name(consoleInboxCandidate, "consoleInboxCandidate");
+@@ -5069,9 +5083,21 @@
+   return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+ }
+ __name(isLikelyJobNote, "isLikelyJobNote");
++function extractAmountStructured(value) {
++  if (typeof value !== "string" && typeof value !== "number") return 0;
++  const token = String(value).trim();
++  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
++  const amount = Number(token.replace(/,/g, ""));
++  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
++}
+ function extractAmount(value) {
+-  const matches2 = String(value || "").match(/(?:฿|บาท|thb)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})+|[0-9]{3,7})(?:\s*(?:บาท|thb|฿))?/gi) || [];
+-  return matches2.map((item) => money3(item)).filter((item) => item > 0).sort((a, b) => b - a)[0] || 0;
++  const amounts = new Set();
++  const text = String(value || "").replace(/https?:\/\/\S+/gi, " ");
++  const prices = /(?<![\d,.\-])(?:(?:฿|THB)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?![\d,.])|(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:บาท|THB\b|฿))/gi;
++  for (const match of text.matchAll(prices)) {
++    amounts.add(money3((match[1] || match[3]) + (match[2] || match[4] || "")));
++  }
++  return amounts.size === 1 ? [...amounts][0] : 0;
+ }
+ __name(extractAmount, "extractAmount");
+ function extractDate(value) {

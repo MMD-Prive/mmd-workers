@@ -105,7 +105,7 @@ const authorized={production_approved:true,approval_ref:'fixture',approved_sha:s
 
 test('approval-only is the explicit safe default; missing or invalid modes never release',()=>{
  assert.match(workflow,/execution_mode:[\s\S]*?type: choice\s+required: true\s+default: approval_boundary_only/);
- assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','choose-once-release','matching-visibility-release']);
+ assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','choose-once-release','matching-visibility-release','points-4022-upload']);
  for(const execution_mode of [undefined,'','invalid',true,false]) {
    for(const id of workflowJobs.keys()) assert.equal(jobCondition(id)(dispatch,{...authorized,execution_mode}),false);
  }
@@ -189,7 +189,8 @@ test('approval-only execution surface has no write credential, release command, 
  assert.deepEqual([...job.matchAll(/^          ([A-Z_]+):/gm)].map(match=>match[1]),['GH_TOKEN','APPROVAL_REF','APPROVED_SHA']);
  const header=workflow.split('\njobs:')[0];
  assert.doesNotMatch(header,/secrets\.|^env:|: write|id-token/);
- assert.equal((workflow.match(/secrets\./g)||[]).length,18);
+ assert.equal((workflow.match(/secrets\./g)||[]).length,19);
+ assert.deepEqual([...workflowJobs.get('points-4022-upload').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.equal((workflowJobs.get('matching-visibility-release').match(/secrets\./g)||[]).length,1);
  assert.equal((workflowJobs.get('drive-guard-3864-release').match(/secrets\./g)||[]).length,1);
  assert.ok(workflowJobs.get('release').includes('secrets.CLOUDFLARE_API_TOKEN'));
@@ -372,4 +373,18 @@ test('matching-visibility steps select only their own job, only on Production 06
    assert.equal(jobCondition('matching-visibility-release')({...dispatch,run_attempt:2},inputs),false);
  }
  assert.match(workflowJobs.get('matching-visibility-release'),/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
+});
+
+test('points #4022 permits only the pinned owner-gated upload, once, on main',()=>{
+ const inputs={...authorized,execution_mode:'points-4022-upload',expected_version:'40d363cd-8327-4b91-9ad8-c7756df9a303',expected_deployment:'38e0fec1-6049-41fa-b89b-8ec41008d7fc'};
+ const first={...dispatch,run_attempt:1};
+ const id='points-4022-upload';
+ assert.deepEqual([...workflowJobs.keys()].filter(job=>jobCondition(job)(first,inputs)),['production-approval',id]);
+ for(const change of [{production_approved:false},{approval_ref:''},{approved_sha:'other'},{expected_version:'other'},{expected_deployment:'other'}])
+   assert.equal(jobCondition(id)(first,{...inputs,...change}),false);
+ for(const change of [{run_attempt:2},{ref:'refs/heads/other'},{event_name:'pull_request'}])
+   assert.equal(jobCondition(id)({...first,...change},inputs),false);
+ assert.match(workflowJobs.get(id),/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
+ assert.match(workflowJobs.get(id),/member-pages-points-4022-upload.mjs --upload-approved/);
+ assert.doesNotMatch(workflowJobs.get(id),/--promote|--rollback|wrangler deploy/);
 });
