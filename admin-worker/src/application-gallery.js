@@ -19,6 +19,17 @@ export function applicationStyle(isPrivate) {
 .ap-dark .ap-face .ap-wordmark{aspect-ratio:2;width:100px;max-width:100%;filter:none;margin:-9px 0 -9px -20px}
 .ap-entry .ap-face{grid-template-columns:minmax(0,1fr)}
 .ap-face .ap-id{opacity:.9}
+.ap-dark .ap-face .ap-id{white-space:nowrap;letter-spacing:0;font:clamp(9px,3cqw,11px)/1.45 ui-monospace,monospace;overflow-x:auto}
+@container (max-width:320px){.ap-dark .ap-face{padding-right:42%;padding-left:4%}.ap-dark .ap-shot{width:37%}}
+#detail>.eyebrow{white-space:nowrap;overflow-x:auto;letter-spacing:.03em}
+.drive-match{margin:18px 0;padding:14px;border:1px solid #c5b18b66;border-radius:14px;background:#171719;color:#f2eee4;overflow-wrap:anywhere}
+.drive-match summary{cursor:pointer;color:#ebd2a3;font-weight:600}
+.drive-match input{display:block;box-sizing:border-box;width:100%;font:inherit;padding:10px;margin:10px 0;background:#101012;color:#fff;border:1px solid #78694f;border-radius:8px}
+.drive-match button,.drive-match a{margin:6px 4px 6px 0;min-height:44px}
+.drive-match button.primary{display:block;width:100%;border:0;border-radius:10px;background:#c5b18b;color:#100f0c;cursor:pointer;font:600 15px system-ui}
+.drive-match button:disabled{opacity:.65}
+.drive-match a{color:#f2d9a6;display:inline-flex;align-items:center}
+.drive-match p{font-size:14px;line-height:1.55}
 .ap-entry .ap-shot{position:absolute;right:3%;top:7%;width:40%;height:86%;padding:0;border:1px solid var(--ap-edge)!important;background:var(--ap-base)!important;color:var(--ap-ink)!important;border-radius:12px;overflow:hidden;cursor:zoom-in;opacity:1}
 .ap-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 24%}
 .ap-entry [hidden],.ap-modal [hidden]{display:none!important}
@@ -36,6 +47,7 @@ export function applicationStyle(isPrivate) {
 .ap-modal::backdrop{background:#000c}
 .ap-modal img{display:block;width:100%;height:70dvh;object-fit:contain}
 .ap-modal .ap-nav{justify-content:space-between;margin-top:10px}
+.ap-modal .ap-nav button.ap-close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:auto!important;min-width:78px;white-space:nowrap;padding:0 13px!important;border-radius:22px;font:600 16px/1.2 system-ui}
 .ap-modal button{min-height:44px;cursor:pointer}
 .ap-entry button:focus-visible{outline-offset:-4px}
 }
@@ -100,7 +112,7 @@ function mountApplications(root, rows, read, isPrivate) {
         modal=document.createElement('dialog');
         modal.className='ap-modal';
         modal.setAttribute('aria-label','รูปผู้สมัคร');
-        modal.innerHTML='<img alt="รูปผู้สมัคร"><div class="ap-nav"><button type="button" aria-label="รูปก่อนหน้า">‹</button><output aria-live="polite"></output><button type="button" aria-label="รูปถัดไป">›</button><button type="button">ปิด ×</button></div>';
+        modal.innerHTML='<img alt="รูปผู้สมัคร"><div class="ap-nav"><button type="button" aria-label="รูปก่อนหน้า">‹</button><output aria-live="polite"></output><button type="button" aria-label="รูปถัดไป">›</button><button class="ap-close" type="button">ปิด ×</button></div>';
         const [prev,next,close]=modal.querySelectorAll('button');
         prev.hidden=next.hidden=photos.length<2;
         prev.onclick=move(-1);next.onclick=move(1);close.onclick=()=>modal.close();

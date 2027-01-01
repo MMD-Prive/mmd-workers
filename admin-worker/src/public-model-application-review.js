@@ -289,6 +289,11 @@ async function applyDecision(request, env, actor, applicationId) {
     return json({ ok: false, error: "invalid_json" }, 400);
   }
   const decision = clean(body?.decision).toLowerCase();
+  if (["search_private_drive","match_private_drive"].includes(decision)) {
+    if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
+    const {handlePrivateDriveReview} = await import("./private-model-application-handoff.js");
+    return handlePrivateDriveReview(env,body,applicationId);
+  }
   const policy = DECISIONS[decision];
   if (!policy) return json({ ok: false, error: "invalid_decision" }, 400);
   const note = clean(body?.note).slice(0, 1500);
