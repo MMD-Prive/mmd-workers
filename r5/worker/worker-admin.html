@@ -74,7 +74,17 @@ async function listPending(offset = 0) {
  try {
   const response = await post('pending',{offset});
   if (!response.ok) throw Error();
-  const {items,next} = await response.json();
+  const {items,next,unmatched} = await response.json();
+  if (unmatched) {
+   lookup.hidden = true;
+   for (const item of unmatched) {
+    const line = document.createElement('p');
+    line.textContent = item.label + ' · ' + new Date(item.at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}) + ' · รอตรวจข้อมูลโมเดล';
+    pending.append(line);
+   }
+   queueStatus.textContent = unmatched.length ? 'ชื่อ LINE ยังไม่ยืนยันว่าเป็นโมเดลที่ได้รับมอบหมาย' : 'ยังไม่มีคำขอ';
+   return;
+  }
   for (const reference of items) {
    const button = document.createElement('button');
    button.textContent = 'ตรวจคำขอ · ' + reference.slice(-8);

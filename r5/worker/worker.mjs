@@ -43,6 +43,7 @@ const lineVerifyReasons = new Map([
   ["Invalid IdToken Subject Identifier.", "subject_mismatch"],
 ]);
 
+import { requestLink } from './developing-request.mjs';
 async function exchange(req, env) {
   if (req.headers.get("origin") !== "https://" + host) return json(403, { error: "origin" });
   if (!env.QA_SESSION_KEY) return json(503, { error: "session_unavailable" });
@@ -61,10 +62,11 @@ async function exchange(req, env) {
   const now = Math.floor(Date.now() / 1e3);
   if (v.aud !== "2010864852" || v.iss !== "https://access.line.me" || !Number.isSafeInteger(v.exp) || v.exp <= now || !/^U[0-9a-f]{32}$/.test(v.sub)) return json(401, { error: "invalid_identity" });
   const ref = await mac(env.QA_SESSION_KEY, "QA-account:" + v.sub);
+  const linkRequest = body.requestLink === true ? await requestLink(env, v.name, ref) : null;
   const ttl = Math.min(v.exp - now, 900);
   const payload = ref + "." + (now + ttl);
   const signature = await mac(env.QA_SESSION_KEY, payload);
-  return json(200, { ok: true }, { "Set-Cookie": "__Host-modelqa=" + payload + "." + signature + "; Max-Age=" + ttl + "; Path=/; Secure; HttpOnly; SameSite=Lax" });
+  return json(200, { ok: true, ...(linkRequest ? {linkRequest} : {}) }, { "Set-Cookie": "__Host-modelqa=" + payload + "." + signature + "; Max-Age=" + ttl + "; Path=/; Secure; HttpOnly; SameSite=Lax" });
 }
 __name(exchange, "exchange");
 async function readModelSession(req, env) {
@@ -78,7 +80,7 @@ async function readModelSession(req, env) {
 }
 async function profile(req, env, includePrivate = false) {
   const session = await readModelSession(req,env);
-  if (session.error) return json(session.status,{error:session.error,reference:session.reference});
+  if (session.error) return json(session.status,{error:session.error});
   const {modelId} = session;
   try {
     let jobs = await env.MODEL_JOBS_QA.jobs(modelId);

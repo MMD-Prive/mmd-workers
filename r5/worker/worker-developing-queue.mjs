@@ -1,3 +1,4 @@
+import {intakeEnabled,requestStatus,intakeStorage} from './developing-request.mjs';
 import {developingBindings} from './developing-bindings.mjs';
 import {readAdminWelcomeContext} from './admin-welcome-lane.mjs';
 
@@ -56,6 +57,11 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
         if (adminPath) {
           const actor = await env.VERIFY_FOLD_QA_ADMIN.authorize(new Request(request.url, {headers:request.headers}));
           if (actor?.role !== 'owner' || actor?.environment !== 'developing') return json(403);
+          if (intakeEnabled(env) && !validAssignments(env)) {
+            if (url.pathname === adminRoot && request.method === 'GET') return renderAdmin();
+            if (url.pathname === adminRoot+'/pending' && request.method === 'POST' &&
+                request.headers.get('Origin') === url.origin) return await requestStatus(env);
+          }
           if (!validAssignments(env) || !queueServicesReady(env)) return json(503,{error:'verify_fold_queue_unavailable'});
           if (url.pathname === adminRoot && request.method === 'GET') return renderAdmin();
           if (request.method !== 'POST') return json(405);
@@ -151,10 +157,18 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
 export class VerifyFoldDevelopingQueue {
   constructor(ctx) { this.storage = ctx.storage; }
 
+  async alarm() {
+    await this.storage.transaction(async storage => {
+      await intakeStorage(storage,'/unmatched');
+    });
+  }
+
   async fetch(request) {
     const operation = new URL(request.url).pathname;
     const {accountRef,modelRecordId,reviewId} = await request.json();
     return this.storage.transaction(async storage => {
+      const intake = await intakeStorage(storage,operation,accountRef);
+      if (intake) return intake;
       const rows = await storage.get('claims') ?? [];
       if (operation === '/ensure') {
         if (!accountReferenceShape.test(accountRef ?? '')) return json(400);
