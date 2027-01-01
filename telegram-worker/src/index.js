@@ -144,6 +144,11 @@ export default {
         });
         const body = await safeJson(req);
         if (!body) return json({ ok: false, error: "invalid_json" }, 400);
+        if (body.private_lead === true && (body.chat_id !== "-1003983259792" ||
+            !env.KENJI_PER_CASE_WORKER?.fetch || !env.AUTH_SERVICE_LINE_TO_TELEGRAM ||
+            !timingSafeEqual(req.headers.get("authorization") || "", "Bearer " + env.AUTH_SERVICE_LINE_TO_TELEGRAM))) {
+          return json({ok:false},403);
+        }
         if (body.kenji_per_case === true &&
             (!env.KENJI_PER_CASE_WORKER?.fetch || !isKenjiPerAlertDestination(body.chat_id, body.message_thread_id, env))) {
           return json({ ok: false, error: "kenji_per_case_unavailable" }, 503);
@@ -759,6 +764,26 @@ async function handleKenjiPerCaseCallback(callback, env) {
 async function handleTelegramWebhook(update, env) {
   const callback = update.callback_query || null;
   if (callback && /^fcg\|/.test(clean(callback.data))) return handlePreviewGenderCallback(callback, env);
+  if (callback && /^pl\|/.test(clean(callback.data))) {
+    const m = /^pl\|([a-f0-9]{24})\|([a-f0-9]{32})$/.exec(callback.data);
+    let ok = false;
+    try {
+      if (m && clean(env.TELEGRAM_WEBHOOK_SECRET_TOKEN) && String(callback.message?.chat?.id) === "-1003983259792" &&
+          env.AUTH_SERVICE_LINE_TO_TELEGRAM && (await verifyHypeOwnerTelegram(callback.from?.id,env)).ok) {
+        const res = await env.KENJI_PER_CASE_WORKER.fetch(new Request(
+          "https://member-dashboard-chat-worker.local/__internal/private-lead/ack", {
+          method:"POST", headers:{"content-type":"application/json","x-mmd-service-binding":"telegram-worker",
+            "x-mmd-internal-call":"true", authorization:"Bearer "+env.AUTH_SERVICE_LINE_TO_TELEGRAM},
+          body:JSON.stringify({subject:m[1],token:m[2]}),signal:AbortSignal.timeout(4000)
+        }));
+        ok = res.ok && (await res.json()).ok === true;
+      }
+    } catch {}
+    await callTelegramApiForPreviewIntro("answerCallbackQuery", {
+      callback_query_id:clean(callback.id),text:ok?"รับเรื่องแล้วครับ หยุดเตือนเคสนี้แล้ว":"ยังไม่ได้รับเรื่อง หรือเคสนี้ปิดแล้วครับ"
+    },env).catch(()=>null);
+    return {handled:true,flow:"private_lead"};
+  }
   if (callback && /^kpc\|/.test(clean(callback.data))) return handleKenjiPerCaseCallback(callback, env);
   if (callback && /^pjc\|/i.test(clean(callback.data))) {
     return handlePartnerJobConfirmCallback(callback, env);
