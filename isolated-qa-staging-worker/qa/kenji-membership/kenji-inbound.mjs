@@ -47,15 +47,19 @@ export async function qaReceiptPreview(auth,id,amount,paidAt){
   if(!event)return false;
   const route=classifyPaymentOpsRoute({amount_thb:amount});
   const {inferred_package_code:pkg,inferred_intent:intent}=route.inference??{};
-  let message="อ่านยอดหรือเวลาไม่ครบ หรือราคาไม่ตรงแพ็กเกจ กรุณาตรวจสลิปอีกครั้ง";
-  if(Number.isInteger(amount)&&amount>0&&typeof paidAt==="string"&&/T.*(Z|[+-]\d\d:\d\d)$/.test(paidAt)&&Number.isFinite(Date.parse(paidAt))&&
+  const hasAmount=Number.isFinite(amount)&&amount>0;
+  const hasTime=typeof paidAt==="string"&&/T.*(Z|[+-]\d\d:\d\d)$/.test(paidAt)&&Number.isFinite(Date.parse(paidAt));
+  const time=hasTime?new Intl.DateTimeFormat("th-TH",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Bangkok"}).format(new Date(paidAt)):"";
+  let message=!hasAmount?(hasTime?"อ่านเวลาไทยได้ "+time+" แต่ไม่พบยอดเงิน":"ไม่พบยอดเงินและเวลาโอน"):
+    !hasTime?"อ่านยอดได้ "+amount+" บาท แต่ไม่พบเวลาโอน":"อ่านได้ "+amount+" บาท เวลาไทย "+time+" ราคายังระบุแพ็กเกจไม่ได้";
+  message+=" กรุณาตรวจสลิปอีกครั้ง";
+  if(hasAmount&&Number.isInteger(amount)&&hasTime&&
      ["premium","standard"].includes(pkg)&&["signup","renewal"].includes(intent)){
     const result=await runConciergeCheck();
     const flow=result.cases.find(c=>c.pkg===pkg&&c.intent===intent);
     const steps=flow?.steps.map(s=>s.key??s);
     if(!result.ok||!result.simulation||!["receipt",...(intent==="signup"?["rules","grant-drive","approveChatJoinRequest"]:["new-faces","retain-drive","retain-telegram"])].every(x=>steps?.includes(x)))return false;
-    const time=new Intl.DateTimeFormat("th-TH",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Bangkok"}).format(new Date(paidAt));
-    message="อ่านได้ "+amount+" บาท เวลาไทย "+time+" ราคาตรงกับ "+pkg+" "+(intent==="signup"?"สมัครใหม่":"ต่ออายุ")+" เบื้องต้น\nจำลองใบรับเงินและสิทธิ์ Drive / Telegram ผ่าน";
+    message="อ่านได้ "+amount+" บาท เวลาไทย "+time+" ราคาตรงกับ "+pkg+" "+(intent==="signup"?"สมัครใหม่":"ต่ออายุ")+" เบื้องต้น\nทดสอบขั้นตอนจำลองใบรับเงินและสิทธิ์ Drive / Telegram ผ่าน";
   }
   const res=await fetch(api+"message/reply",{method:"POST",redirect:"manual",headers:{...auth.headers,"Content-Type":"application/json"},
     body:JSON.stringify({replyToken:event.replyToken,messages:[{type:"text",text:"[KenjiQA] "+message+"\nยังไม่ยืนยันเงินเข้า ไม่มีการเปิดสิทธิ์จริง"}]})});

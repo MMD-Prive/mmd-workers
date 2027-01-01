@@ -49,3 +49,24 @@ test("signed verification is independent of bot profile availability",async t=>{
  assert.equal((await verifyQA(env,links,raw,"A".repeat(43)+"=")).status,401);
  assert.equal(spy.mock.calls.length,0);
 });
+
+test("explain incomplete QA OCR without claiming payment, fulfillment or package",async t=>{
+  const messages=[];
+  t.mock.method(globalThis,"fetch",async(url,opt)=>{
+    assert.equal(url,"https://api.line.me/v2/bot/message/reply");
+    messages.push(JSON.parse(opt.body).messages[0].text);
+    return Response.json({});
+  });
+  const at="2027-01-01T05:45:00Z";
+  for(const [amount,time,pattern] of [
+    [2500,"",/2500 บาท แต่ไม่พบเวลาโอน/],[1000,"invalid",/ไม่พบเวลาโอน/],
+    [null,at,/12:45:00 แต่ไม่พบยอดเงิน/],[null,"",/ไม่พบยอดเงินและเวลาโอน/],
+    [5,at,/ราคายังระบุแพ็กเกจไม่ได้/]
+  ]){
+    await qaReceiptPreview({events:[image],headers:{}},image.message.id,amount,time);
+    const message=messages.at(-1);
+    assert.match(message,pattern);
+    assert.match(message,/ยังไม่ยืนยันเงินเข้า ไม่มีการเปิดสิทธิ์จริง/);
+    assert.doesNotMatch(message,/ผ่าน|สมัครใหม่|ต่ออายุ/);
+  }
+});
