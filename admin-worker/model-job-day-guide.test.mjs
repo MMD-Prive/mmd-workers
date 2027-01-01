@@ -182,3 +182,32 @@ test("cross-origin callers outside the configured Model Hub origin are rejected"
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { ok: false, error: "origin_not_allowed" });
 });
+
+test("HITO pages deliver only the permitted guide and never write ACK", async () => {
+  for (const page of ["model", "confirmation"]) {
+    const url = MODEL_JOB_DAY_GUIDE_STATUS_PATH + "/" + page;
+    assert.ok(isModelJobDayGuideRequest(url));
+    assert.equal((await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" + url), env)).status, 401);
+    assert.equal((await handleModelJobDayGuideRequest(request(url, {method:"POST"}), env)).status, 405);
+    for (const [pub, priv, query, expected, status = "active"] of [
+      [true,false,"","CURATED"], [false,true,"","SĪGIL"],
+      [true,false,"?lane=sigil",null], [false,true,"?lane=curated",null],
+      [true,true,"?lane=curated","CURATED"], [true,true,"?lane=sigil","SĪGIL"],
+      [true,true,"?lane=sigil&lane=curated",null], [false,false,"",null],
+      [false,"true","",null], [true,true,"",null,"suspended"], [true,true,"",null,""],
+    ]) {
+      await withMockFetch(async (_,init) => {
+        assert.equal(init?.method || "GET", "GET");
+        return Response.json(modelRecord({status,can_work_public:pub,can_work_private:priv}));
+      }, async () => {
+        const res = await handleModelJobDayGuideRequest(request(url + query), env);
+        assert.equal(res.status, expected ? 200 : 403);
+        assert.match(res.headers.get("cache-control"), /no-store/);
+        const html = await res.text();
+        if (!expected) return assert.doesNotMatch(html, /base64|CURATED|SĪGIL/);
+        assert.ok(html.includes("<title>" + (page === "model" ? "MY MODEL GUIDE" : "Job Confirmation") + " · " + expected + "</title>"));
+        assert.ok(!html.includes(expected === "CURATED" ? "SĪGIL" : "CURATED"));
+      });
+    }
+  }
+});

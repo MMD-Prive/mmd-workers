@@ -1,3 +1,8 @@
+import modelCurated from "./hito-guides/model-curated.js";
+import modelSigil from "./hito-guides/model-sigil.js";
+import jobCurated from "./hito-guides/confirmation-curated.js";
+import jobSigil from "./hito-guides/confirmation-sigil.js";
+
 const STATUS_PATH = "/v1/model/profile/job-day-guide";
 const ACK_PATH = "/v1/model/profile/job-day-guide/ack";
 const COOKIE_NAME = "mmd_model_session_v1";
@@ -12,7 +17,7 @@ export const MODEL_JOB_DAY_GUIDE_VERSION = GUIDE_VERSION;
 
 export function isModelJobDayGuideRequest(path = "") {
   const normalized = normalizePath(path);
-  return normalized === STATUS_PATH || normalized === ACK_PATH;
+  return normalized === STATUS_PATH || normalized === ACK_PATH || isGuidePage(normalized);
 }
 
 export async function handleModelJobDayGuideRequest(request, env = {}) {
@@ -30,7 +35,7 @@ export async function handleModelJobDayGuideRequest(request, env = {}) {
     return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
   }
 
-  if (path === STATUS_PATH && method !== "GET") {
+  if (path !== ACK_PATH && method !== "GET") {
     return json({ ok: false, error: "method_not_allowed" }, 405, request, env);
   }
   if (path === ACK_PATH && method !== "POST") {
@@ -48,6 +53,8 @@ export async function handleModelJobDayGuideRequest(request, env = {}) {
   if (!isActiveModel(model.record?.fields || {}, env)) {
     return json({ ok: false, error: "model_not_active" }, 403, request, env);
   }
+
+  if (isGuidePage(path)) return guidePage(request, path, model.record.fields, env);
 
   const currentAck = readAcknowledgedAt(model.record?.fields || {}, env);
   if (path === STATUS_PATH) {
@@ -278,4 +285,34 @@ function constantTimeEqual(a, b) {
 
 function clean(value) {
   return String(value ?? "").trim();
+}
+
+function isGuidePage(path) {
+  return path === STATUS_PATH + "/model" || path === STATUS_PATH + "/confirmation";
+}
+
+function guidePage(request, path, fields, env) {
+  const status = firstText(fields, [env.AT_MODELS__STATUS, "status", "Status", "model_status", "Model Status"]);
+  const curated = fields.can_work_public === true;
+  const sigil = fields.can_work_private === true;
+  const lanes = new URL(request.url).searchParams.getAll("lane");
+  const lane = lanes.length ? lanes[0] : curated ? "curated" : "sigil";
+  const headers = {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "private, no-store",
+    "vary": "Cookie",
+    "referrer-policy": "no-referrer",
+    "x-robots-tag": "noindex, nofollow",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; img-src data:; font-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  };
+  if (!/^active$/i.test(status) || lanes.length > 1 ||
+      !(lane === "curated" && curated || lane === "sigil" && sigil)) {
+    return new Response('<html lang="th">บัญชีนี้ไม่มีสิทธิ์เปิดคู่มือนี้</html>', { status: 403, headers });
+  }
+  if (!lanes.length && curated && sigil) {
+    return new Response('<!doctype html><html lang="th"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HITO</title><style>body{background:#16191e;color:#fff;text-align:center;padding:15vh 20px;font:16px system-ui}a{display:block;padding:18px;margin:18px auto;border:1px solid;border-radius:14px;color:#bacfea;max-width:320px}a+a{color:#e0c59e}</style><h1>เลือกคู่มือ</h1><a href="?lane=curated">CURATED</a><a href="?lane=sigil">SĪGIL</a></html>', { headers });
+  }
+  const model = path === STATUS_PATH + "/model";
+  return new Response(lane === "curated" ? (model ? modelCurated : jobCurated) : (model ? modelSigil : jobSigil), { headers });
 }
