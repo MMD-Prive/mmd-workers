@@ -53,7 +53,7 @@ test("HEAD bootstrap has no response body", async () => {
 
 function runtime(liff, context = {}, fetch) {
   const html = modelLiffDigitalBootstrapHtml({ ...options, foldAfterVerify: true });
-  const nodes = Object.fromEntries(["status", "session-pill", "fallback", "detail"].map(id => [id, { hidden: true, textContent: "", addEventListener() {} }]));
+  const nodes = Object.fromEntries(["status", "session-pill", "fallback", "detail", "loading-meter", "handoff-help", "handoff-sub"].map(id => [id, { hidden: true, textContent: "", addEventListener() {} }]));
   const timers = new Map();
   const scripts = [];
   const window = { liff, ...context };
@@ -108,7 +108,7 @@ test("SDK network failure and loaded-without-SDK fail visibly", async () => {
   }
 });
 
-test("async SDK load completes before a single init and a bounded Mini App handoff", async () => {
+test("async SDK load completes before a single init and a single Mini App handoff", async () => {
   let calls = 0;
   const r = runtime(undefined, {
     navigator: { userAgent: "Android Line/15" },
@@ -119,10 +119,9 @@ test("async SDK load completes before a single init and a bounded Mini App hando
   r.scripts[0].onload();
   await r.done;
   assert.equal(calls, 1);
-  assert.equal(r.nodes.fallback.hidden, true);
+  assert.equal(r.nodes.fallback.hidden, false);
   assert.equal(r.scripts[0].onload, null);
-  assert.equal(r.timers.size, 1);
-  r.expire();
+  assert.equal(r.timers.size, 0);
 });
 
 test("init timeout cannot resume after late SDK success", async () => {
@@ -173,20 +172,28 @@ function keepMemo({ hash = "", search = "", inClient = false, ua = "iPhone Line/
   return { ...r, redirects, requests };
 }
 
-test("Keep Memo opens the registered Mini App once, with manual fallback if navigation stalls", async () => {
+test("Keep Memo stays neutral after returning from the Mini App, even without visibility events", async () => {
   const storage = new Map();
   const first = keepMemo({ storage, ua: "Mozilla/5.0 (iPhone) Mobile/15E148 Line/15.0" });
   await first.done;
   assert.deepEqual(first.redirects, [options.fallback]);
   assert.deepEqual(first.requests, []);
-  assert.equal(first.nodes.fallback.hidden, true);
-  first.expire();
-  assert.equal(first.nodes.detail.textContent, "line_redirect_timeout");
-  assert.equal(first.nodes.fallback.hidden, false);
+  assert.equal(first.timers.size, 0, "no delayed failure after returning from LINE");
+  assert.doesNotMatch(first.html, /line_redirect_timeout/);
   const again = keepMemo({ storage });
   await again.done;
   assert.deepEqual(again.redirects, []);
-  assert.equal(again.nodes.fallback.hidden, false);
+  for (const r of [first, again]) {
+    assert.equal(r.timers.size, 0);
+    assert.equal(r.nodes.detail.textContent, "");
+    assert.equal(r.nodes["session-pill"].textContent, "MY MODEL");
+    assert.equal(r.nodes["loading-meter"].hidden, true);
+    assert.equal(r.nodes["handoff-sub"].hidden, true);
+    assert.match(r.nodes["handoff-help"].textContent, /ปิดหน้านี้/);
+    assert.equal(r.nodes.fallback.hidden, false);
+    assert.equal(r.nodes.fallback.textContent, "เปิด MY MODEL");
+    assert.deepEqual(r.requests, []);
+  }
 });
 
 test("preserve callbacks, client, external browser and manual fallback when storage is blocked", async () => {
