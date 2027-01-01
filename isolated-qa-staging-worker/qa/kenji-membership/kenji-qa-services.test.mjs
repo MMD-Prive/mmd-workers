@@ -23,3 +23,9 @@ test("service errors retain only the stage and status, not URLs or responses",as
   const r=await inspectQaServices({...env,QA_KENJI_LINE_ACCESS_TOKEN:"fixture",QA_KENJI_DRIVE_READ_TOKEN:"fixture",QA_KENJI_TELEGRAM_TOKEN:"123:fixture"},links);
   assert.deepEqual(r,{ok:false,readOnly:true,line:"line_info_http_401",drive:"drive_root_http_401",telegram:"bot_info_http_401"});
 });
+
+test("network failure strips private details",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>{throw new TypeError("network unavailable sensitive");});
+  const r=await inspectQaServices({...env,QA_KENJI_LINE_ACCESS_TOKEN:"fixture"},links);
+  assert.equal(r.line,"line_info_network");
+});

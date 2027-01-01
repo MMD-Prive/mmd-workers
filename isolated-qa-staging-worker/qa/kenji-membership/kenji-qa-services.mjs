@@ -4,10 +4,14 @@ const folders = {"Standard":"1U7pgSoAi3N09KGgJSp8vr2Rj9CBSV1Kn","Premium":"1WbN8
 const rooms = {Standard:-5512288859, Premium:-5357205266};
 
 async function read(url, token) {
-  const r = await fetch(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(5500),
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),6500);
+  try {
+    const r = await fetch(url,{method:"GET",redirect:"manual",signal:controller.signal,
     headers:token ? {Authorization:"Bearer "+token} : {}});
   if (!r.ok) throw new ServiceStatus(r.status);
-  return r.json();
+    return await r.json();
+  } finally {clearTimeout(timer);}
 }
 class ServiceStatus extends Error {
   constructor(status){super("service_error");this.status=status;}
@@ -21,7 +25,10 @@ async function probe(secret,check) {
     return await check(value,s=>{stage=s;}) ? "matched" : "mismatch";
   } catch(e) {
     const reason=e instanceof ServiceStatus?"http_"+e.status:
-      e?.name==="TimeoutError"?"timeout":e?.name==="SyntaxError"?"non_json":"request_failed";
+      ["TimeoutError","AbortError"].includes(e?.name)?"timeout":e?.name==="SyntaxError"?"non_json":
+      /subrequest/i.test(e?.message)?"subrequest_limit":/blocked|not allowed|forbidden/i.test(e?.message)?"blocked":
+      /network|connection|dns/i.test(e?.message)?"network":/header/i.test(e?.message)?"header":
+      ["TypeError","ReferenceError","Error","RangeError"].includes(e?.name)?e.name:"request_failed";
     return stage+"_"+reason;
   }
 }
