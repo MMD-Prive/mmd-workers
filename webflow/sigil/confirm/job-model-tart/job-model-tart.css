@@ -1,0 +1,45 @@
+/* Job Model · TarT | loaded after compact layout */
+@layer mmdDense {
+html body #mmd-model-confirm-v15#mmd-model-confirm-v15[data-confirm-surface] {
+  --tart-panel:#141519; --tart-edge:#50422e; --tart-accent:#ffd481; --tart-ink:#fff8ed;
+  --tart-muted:#d4cbbf; --tart-canvas:#09090b; --tart-heading:#fffaf2;
+  --tart-photo:linear-gradient(90deg,#09090bd9, #09090b75 48%, transparent 70%),url("./sigil.webp");
+  --tart-gold:linear-gradient(110deg,#ffea91,#ffc224);
+  &[data-confirm-surface="curated"] {
+    --tart-panel:#1c2128; --tart-edge:#414954; --tart-accent:#efd0a2; --tart-ink:#fffaf3;
+    --tart-muted:#d1d6de; --tart-canvas:#14181e; --tart-heading:#151e2c;
+    --tart-photo:linear-gradient(90deg,#f7ead8fa,#f5e6d3f2 46%,#efd8b900 65%),url("./curated.webp");
+    --tart-gold:linear-gradient(112deg,#ffebc2,#e8bc80);
+  }
+  background:var(--tart-canvas)!important;color:var(--tart-ink)!important;
+  & .mm15__wrap {background:none!important;max-width:980px!important}
+  & .mm15__header {border-color:var(--tart-edge)!important}
+  & .mm15__pill {color:var(--tart-ink)!important;font-size:12px!important}
+  & .mm15__pill::before {content:'●';color:var(--tart-accent);margin-right:5px}
+  & .mmd-lang button[aria-pressed=true], & .mm15__primary:enabled:not(:disabled) {
+    background:var(--tart-gold)!important;color:#171819!important;-webkit-text-fill-color:#171819!important;box-shadow:none!important;border-color:var(--tart-accent)!important
+  }
+  & .mm15__intro {
+    background:var(--tart-photo) center 24%/cover no-repeat!important;
+    min-height:clamp(176px,45vw,355px)!important;padding:clamp(14px,4vw,40px)!important;
+    box-shadow:none!important;display:flex!important;flex-direction:column!important;justify-content:center!important;
+    align-items:flex-start!important;text-align:left!important
+  }
+  & .mm15__intro::before,& .mm15__intro::after {content:none!important}
+  & .mm15__intro .curated-confirm-label {display:none!important}
+  & .mm15__intro h1, & .mm15__intro p {
+    color:var(--tart-heading)!important;-webkit-text-fill-color:var(--tart-heading)!important;
+    text-shadow:none!important;max-width:54%!important;text-wrap:pretty
+  }
+  & .mm15__intro h1 {font-size:clamp(21px,5.5vw,40px)!important;line-height:1.22!important;margin:0 0 6px!important}
+  & .mm15__intro h1::before {content:'──  SĪGIL SYSTEM · BANGKOK';display:block;font:700 clamp(9px,1.9vw,13px)/1.45 Arial;letter-spacing:.12em;color:var(--tart-accent);-webkit-text-fill-color:currentColor;margin-bottom:8px}
+  &[data-confirm-surface=curated] .mm15__intro h1::before {content:'──  CURATED';color:#755126}
+  & .mm15__intro p {width:52%!important;font-size:clamp(13px,2.7vw,17px)!important;line-height:1.38!important}
+  & :is(.mm15__intro,.mm15__card,.mm15__confirm){border:1px solid var(--tart-edge)!important;border-radius:14px!important}
+  & :is(.mm15__card,.mm15__confirm,.mm15__success) {background:var(--tart-panel)!important;box-shadow:none!important}
+  & :is(.mm15__payout,.mm15__check,.mm15__rows>div,summary,details) {border-color:var(--tart-edge)!important}
+  & .mm15__payout strong {color:var(--tart-accent)!important}
+  & .mm15__check input {accent-color:var(--tart-accent)!important}
+  & .mm15__primary.mm15__primary:disabled {background:var(--tart-edge)!important;color:var(--tart-muted)!important;opacity:1!important;border-color:transparent!important}
+}
+}
