@@ -79,3 +79,47 @@ test('ambiguous applications cannot be offered a trial',async()=>{
  await requestLink(env,'Hiright','e'.repeat(64));
  assert.equal((await offerTrial(env,entry)).status,409);
 });
+
+const phoneRoute=(env,path,body,who=ref)=>trialRoute(new Request(origin+path,{
+ method:body?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Line/15'},
+ body:body?JSON.stringify(body):undefined}),env,{},async()=>({error:'model_link_pending',accountRef:who}),async(req,env,worker)=>worker.fetch(req));
+test('iPhone gets a fresh reviewed trial after Android, retaining both results on retries',async()=>{
+ const {env,store}=setup();
+ const path='/qa/model/trial',view='/sigil/model/console/fold/job?session_id=';
+ await requestLink(env,'Hiright',ref);
+ const status=async()=>(await (await requestStatus(env)).json()).unmatched[0];
+ const entry=await status();
+ const next={...entry,device:'iphone'};
+ assert.equal((await offerTrial(env,next)).status,409);
+ assert.equal((await offerTrial(env,entry)).status,200);
+ const old=await (await route(env,path)).json();
+ await route(env,path,old);
+ assert.equal((await offerTrial(env,next)).status,409);
+ await route(env,view+old.id);
+ const original=structuredClone(store.get('unmatched')[0].trial);
+ assert.equal((await phoneRoute(env,path)).status,404);
+ assert.equal((await offerTrial(env,next)).status,200);
+ assert.equal((await offerTrial(env,next)).status,409);
+ const job=await (await phoneRoute(env,path)).json();
+ assert.notEqual(job.id,old.id);
+ assert.equal(job.revision,'iphone-v1');
+ assert.equal(job.accepted,false);
+ assert.equal((await phoneRoute(env,path,job,'e'.repeat(64))).status,404);
+ assert.equal((await phoneRoute(env,path,old)).status,409);
+ assert.equal((await route(env,path,job)).status,409);
+ assert.equal((await phoneRoute(env,view+job.id)).status,404);
+ assert.equal((await status()).iphone.requests,0);
+ assert.equal((await phoneRoute(env,path,job)).status,200);
+ const first=(await status()).iphone;
+ assert.ok(first.acceptedAt);
+ assert.equal(first.requests,1);
+ const page=await phoneRoute(env,view+job.id);
+ assert.equal((await page.json()).model.jobs[0].session_id,job.id);
+ const seen=(await status()).iphone.seenAt;
+ assert.ok(seen);
+ await phoneRoute(env,path,job);
+ await phoneRoute(env,view+job.id);
+ assert.deepEqual((await status()).iphone,{...first,requests:2,seenAt:seen});
+ assert.deepEqual(store.get('unmatched')[0].trial,original);
+ assert.equal(store.has('claims'),false);
+});

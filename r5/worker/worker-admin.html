@@ -80,14 +80,23 @@ async function listPending(offset = 0) {
    for (const item of unmatched) {
     const line = document.createElement('p');
     line.textContent = item.label + ' · ' + new Date(item.at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}) + ' · รอตรวจข้อมูลโมเดล';
-    if(item.stage!=='pending') line.textContent=item.label+' · งานจำลอง · '+(item.seenAt?'เปิด Console แล้ว':item.acceptedAt?'รับแล้ว':'รอกดรับงาน');
+    if(item.stage!=='pending') line.textContent=item.label+' · งานจำลอง Android · '+(item.seenAt?'เปิด Console แล้ว':item.acceptedAt?'รับแล้ว':'รอกดรับงาน');
     pending.append(line);
-    if(unmatched.length===1 && item.stage==='pending') {
+    if (item.iphone) {
+      const job=item.iphone;
+      const info=document.createElement('p');
+      const time=at=>new Date(at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'});
+      info.textContent=item.label+' · งานจำลอง iPhone · '+(job.acceptedAt?'รับแล้ว '+time(job.acceptedAt):'รอกดรับงาน')+
+        ' · คำขอรับงาน '+job.requests+' · บันทึก '+(job.acceptedAt?1:0)+(job.seenAt?' · เปิด Console แล้ว '+time(job.seenAt):'');
+      pending.append(info);
+    }
+    if(unmatched.length===1 && (item.stage==='pending' || (item.seenAt && !item.iphone))) {
+      const device=item.seenAt?'iphone':'android';
       const offer=document.createElement('button');
-      offer.textContent='อนุมัติเฉพาะงานจำลอง 1 งานให้คำขอนี้';
+      offer.textContent=device==='iphone'?'เปิดงานจำลอง iPhone แยก 1 งานให้ '+item.label:'อนุมัติเฉพาะงานจำลอง 1 งานให้คำขอนี้';
       offer.onclick=async()=>{
         offer.disabled=true;
-        const res=await post('offer-trial',{at:item.at,review:item.review});
+        const res=await post('offer-trial',{at:item.at,review:item.review,device});
         if (res.ok) await listPending();
         else queueStatus.textContent='เปิดไม่ได้ กรุณาตรวจคิวใหม่';
       };

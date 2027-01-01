@@ -12,7 +12,7 @@
    if (!response.ok) throw Error('trial_unavailable');
    const job=await response.json();
    if (job.accepted) return openTrial(job.id);
-   document.querySelector('#reference-title').textContent='งานทดสอบ · Android';
+   document.querySelector('#reference-title').textContent=job.revision==='iphone-v1'?'งานทดสอบ · iPhone':'งานทดสอบ · Android';
    document.querySelector('#pending-note').textContent='ห้องจำลอง · ค่าตอบแทนจำลอง 5,000 บาท ไม่มีการจ่ายเงินจริง ไม่ต้องเดินทาง เมื่อกดรับจะบันทึกการรับงานทดสอบและเปิด Console';
    retry.hidden=true;
    let accept=document.querySelector('#accept-trial');
@@ -30,7 +30,7 @@
      accept.disabled=true;
      try {
        const result=await fetch('/qa/model/trial',{method:'POST',headers:{'Content-Type':'application/json'},
-         body:JSON.stringify({id:job.id,revision:'android-v1'})});
+         body:JSON.stringify({id:job.id,revision:job.revision})});
        const ack=await result.json();
        if (!result.ok || !ack.accepted || ack.id!==job.id) throw Error('not_confirmed');
        openTrial(job.id);
