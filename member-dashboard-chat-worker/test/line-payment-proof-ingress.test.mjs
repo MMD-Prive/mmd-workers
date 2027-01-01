@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { classifyPaymentOpsRoute } from "../../shared/payment-intelligence.mjs";
 
 import lineIngressWorker, { hasPendingDirectUserPaymentCandidate, LINE_GROUP_INGRESS_INTERNALS, runLineSlipEvidenceMaintenance } from "../src/line-group-ingress-front-gate.js";
 import { handleKenjiSeedLineRequestWithRedeliveryRecovery } from "../src/kenji-line-redelivery-recovery.mjs";
@@ -1461,4 +1462,58 @@ for (const [name, patch] of [
   await h.sweep(h.due);
   assert.equal(reads, 0);
   assert.equal(h.state.proofWrites, 0);
+});
+
+function directPriceEvidence(amount) {
+  return {
+    sourceType: "user", sourceContext: "direct_user_image_without_context", proofId: "line_price_" + amount,
+    analysis: {
+      customer: { status: "matched", display_name: "Test" }, links: { client: "recTest" },
+      extraction: { amount_thb: amount }, classification: { image_class: "bank_transfer_slip" },
+      ops_route: classifyPaymentOpsRoute({ amount_thb: amount }),
+      canonical_payment: { status: "unresolved", reason: "explicit_session_or_exact_duplicate_required" },
+      proof_precheck: { status: "clear" }, job_correlation: { status: "unresolved", candidate_count: 0 },
+      payment_intelligence: { tracking_kind: "unresolved_payment" },
+    },
+  };
+}
+
+test("direct package prices route a single review hint without changing payment truth", async () => {
+  for (const [amount, label, renewal] of [
+    [2999, "SĪGIL Premium"], [1199, "SĪGIL Standard"], [1000, "SĪGIL Standard", true], [2500, "SĪGIL Premium", true],
+    [690, "CURATED MMD Member"], [4990, "CURATED Elite"], [11499, "CURATED Red Card"],
+    [490, "CURATED MMD Member", true], [4490, "CURATED Elite", true], [9499, "CURATED Red Card", true],
+  ]) {
+    const h = telegramHarness({ TELEGRAM_MEMBERSHIP_THREAD_ID: "120" });
+    const evidence = directPriceEvidence(amount);
+    const before = structuredClone(evidence);
+    const result = await notifyPaymentProofOps(h.env, evidence);
+    assert.deepEqual(evidence, before);
+    assert.equal(result.verified, false);
+    assert.equal(h.messages.length, 1);
+    assert.equal(h.messages[0].message_thread_id, 120, String(amount));
+    const { text } = h.messages[0];
+    assert.ok(text.includes(label) && text.includes(renewal ? "ต่ออายุ" : "สมัครใหม่"), text);
+    assert.ok(text.includes(evidence.proofId));
+    assert.match(text, /ยังไม่ยืนยันเงินเข้า/);
+    assert.doesNotMatch(text, /ผูกสลิปกับงาน|explicit_session|ยังระบุลูกค้า/);
+  }
+});
+
+test("package hints yield to payment evidence, conflicts and review holds", async () => {
+  for (const patch of [
+    { sourceType: "group" }, { paymentContextText: "มัดจำ" }, { customer: { status: "ambiguous" } },
+    { links: { client: "recTest", payment: "recPay" } }, { canonical_payment: { status: "exact" } },
+    { job_correlation: { status: "unresolved", candidate_count: 1 } }, { job_correlation: { status: "ambiguous" } },
+    { proof_precheck: { status: "duplicate" } }, { proof_precheck: { status: "needs_review" } },
+    { proof_precheck: { status: "unavailable" } }, { amount: 2999.01 }, { amount: 1234 },
+    { ops_route: classifyPaymentOpsRoute({ amount_thb: 2999, context_text: "ค่าสมาชิก มัดจำ" }) },
+  ]) {
+    const h = telegramHarness();
+    const evidence = directPriceEvidence(patch.amount ?? 2999);
+    Object.assign(patch.sourceType || patch.paymentContextText ? evidence : evidence.analysis, patch);
+    await notifyPaymentProofOps(h.env, evidence);
+    assert.ok(h.messages.length);
+    for (const msg of h.messages) assert.doesNotMatch(msg.text, /ยอดตรงกับ/);
+  }
 });
