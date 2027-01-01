@@ -1260,7 +1260,7 @@ async function fetchUpstream(request, upstreamUrl, { runtime = false } = {}) {
 }
 
 function guideLink(confirmation) {
-  return confirmation ? '<nav style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/confirmation">คู่มือ Job Confirmation ↗</a></nav>' : '<nav style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/model">MY MODEL GUIDE ↗</a></nav>';
+  return confirmation ? '<nav hidden data-model-guide style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/confirmation">คู่มือ Job Confirmation ↗</a></nav><script defer src="/v1/model/profile/job-day-guide/link.js"></script>' : '<nav hidden data-model-guide style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/model">MY MODEL GUIDE ↗</a></nav><script defer src="/v1/model/profile/job-day-guide/link.js"></script>';
 }
 
 function digitalDashboardResponse(request, protectProfile = false) {

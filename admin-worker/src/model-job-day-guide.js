@@ -4,6 +4,7 @@ import jobCurated from "./hito-guides/confirmation-curated.js";
 import jobSigil from "./hito-guides/confirmation-sigil.js";
 
 const STATUS_PATH = "/v1/model/profile/job-day-guide";
+const LINK_SCRIPT = STATUS_PATH + "/link.js";
 const ACK_PATH = "/v1/model/profile/job-day-guide/ack";
 const COOKIE_NAME = "mmd_model_session_v1";
 const MODELS_TABLE_DEFAULT = "Models";
@@ -17,7 +18,7 @@ export const MODEL_JOB_DAY_GUIDE_VERSION = GUIDE_VERSION;
 
 export function isModelJobDayGuideRequest(path = "") {
   const normalized = normalizePath(path);
-  return normalized === STATUS_PATH || normalized === ACK_PATH || isGuidePage(normalized);
+  return normalized === LINK_SCRIPT || normalized === STATUS_PATH || normalized === ACK_PATH || isGuidePage(normalized);
 }
 
 export async function handleModelJobDayGuideRequest(request, env = {}) {
@@ -35,7 +36,14 @@ export async function handleModelJobDayGuideRequest(request, env = {}) {
     return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
   }
 
-  if (path !== ACK_PATH && method !== "GET") {
+  const page = isGuidePage(path);
+  if (path === LINK_SCRIPT && method === "GET") {
+    return new Response(GUIDE_LINK_JS, { headers: {
+      "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store",
+      "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin",
+    } });
+  }
+  if (path !== ACK_PATH && method !== "GET" && !(page && method === "HEAD")) {
     return json({ ok: false, error: "method_not_allowed" }, 405, request, env);
   }
   if (path === ACK_PATH && method !== "POST") {
@@ -43,6 +51,7 @@ export async function handleModelJobDayGuideRequest(request, env = {}) {
   }
 
   const auth = await requireModelSession(request, env);
+  if (page && !auth.ok && [401, 403].includes(auth.status)) return guideNotice(auth.status);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
 
   const model = await airtableGetRecord(env, modelsTable(env), auth.payload.model_record_id);
@@ -51,6 +60,7 @@ export async function handleModelJobDayGuideRequest(request, env = {}) {
     return json({ ok: false, error }, model.status || 503, request, env);
   }
   if (!isActiveModel(model.record?.fields || {}, env)) {
+    if (page) return guideNotice(403);
     return json({ ok: false, error: "model_not_active" }, 403, request, env);
   }
 
@@ -308,11 +318,53 @@ function guidePage(request, path, fields, env) {
   };
   if (!/^active$/i.test(status) || lanes.length > 1 ||
       !(lane === "curated" && curated || lane === "sigil" && sigil)) {
-    return new Response('<html lang="th">บัญชีนี้ไม่มีสิทธิ์เปิดคู่มือนี้</html>', { status: 403, headers });
+    return guideNotice(403);
+  }
+  if (request.method === "HEAD") {
+    return new Response(null, { status: 204, headers: { ...headers, "x-model-guide-access": "allowed" } });
   }
   if (!lanes.length && curated && sigil) {
     return new Response('<!doctype html><html lang="th"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HITO</title><style>body{background:#16191e;color:#fff;text-align:center;padding:15vh 20px;font:16px system-ui}a{display:block;padding:18px;margin:18px auto;border:1px solid;border-radius:14px;color:#bacfea;max-width:320px}a+a{color:#e0c59e}</style><h1>เลือกคู่มือ</h1><a href="?lane=curated">CURATED</a><a href="?lane=sigil">SĪGIL</a></html>', { headers });
   }
   const model = path === STATUS_PATH + "/model";
   return new Response(lane === "curated" ? (model ? modelCurated : jobCurated) : (model ? modelSigil : jobSigil), { headers });
+}
+
+const GUIDE_LINK_JS = `(function bindGuide() {
+  const script = document.currentScript;
+  const nav = script.previousElementSibling;
+  if (!nav?.matches("nav[data-model-guide]")) return;
+  const link = nav.querySelector("a");
+  let generation = 0;
+  function hide() {
+    generation++;
+    nav.hidden = true;
+  }
+  async function refresh() {
+    hide();
+    const current = generation;
+    if (document.hidden || !nav.isConnected) return;
+    try {
+      const response = await fetch(link.href, {
+        method: "HEAD", credentials: "same-origin", cache: "no-store",
+        redirect: "error", mode: "same-origin", referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (generation === current && response.status === 204 &&
+          response.headers.get("x-model-guide-access") === "allowed") nav.hidden = false;
+    } catch { /* Leave hidden on unavailable session or network. */ }
+  }
+  window.addEventListener("pagehide", hide);
+  window.addEventListener("pageshow", refresh);
+  document.addEventListener("visibilitychange", refresh);
+})();`;
+
+function guideNotice(status) {
+  const message = status === 401 ? "เปิด MY MODEL ผ่าน LINE อีกครั้งเพื่อยืนยันตัวตน" :
+    "บัญชีนี้ยังเปิดคู่มือนี้ไม่ได้";
+  return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MY MODEL</title><style>body{margin:0;background:#16191e;color:#fff;font:17px/1.65 system-ui;padding:20vh 24px;text-align:center}h1{font-size:22px;color:#e0c59e}a{display:inline-block;color:#fff;padding:14px}</style><h1>' + message + '</h1><a href="/sigil/model/dashboard">กลับไป MY MODEL</a></html>', {
+    status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store",
+      "x-robots-tag": "noindex", "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" },
+  });
 }
