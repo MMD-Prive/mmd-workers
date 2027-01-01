@@ -8,7 +8,7 @@ export function applicationStyle(isPrivate) {
 @layer adminNight {
 #list:has(.ap-entry){padding:9px;display:grid;grid-auto-rows:max-content;align-content:start;max-height:max(410px,76vh)!important;gap:14px;grid-template-columns:minmax(0,1fr)}
 .ap-entry{container-type:inline-size;min-width:0;padding:0!important;overflow:hidden;border-radius:17px;--ap-ink:#f2f2f3;--ap-base:#19191c;--ap-key:#ddc69a;--ap-edge:#c5b18b66;--ap-btn:#c5b18b;--ap-on:#080809}
-.ap-entry.ap-light{--ap-ink:#203140;--ap-base:#f1ede5;--ap-key:#254451;--ap-edge:#25445144;--ap-btn:#263e52;--ap-on:#fff}
+.ap-entry.ap-light{--ap-ink:#203140;--ap-base:#f1ede5;--ap-key:#254451;--ap-edge:#25445144;--ap-btn:#155363;--ap-on:#fff}
 .ap-entry .ap-face{position:relative;isolation:isolate;display:grid;align-content:start;gap:10px;padding:18px 44% 17px 5%;min-height:clamp(174px,52cqw,250px);background:${background};color:var(--ap-key);overflow-wrap:anywhere}
 .ap-light .ap-face{background-blend-mode:normal,luminosity,normal;color:#fffaf1}
 .ap-light .ap-face:before{content:"";position:absolute;inset:0;z-index:-1;background:url(${arc}) right center/cover;mask-image:linear-gradient(90deg,transparent 22%,black 88%);opacity:.43}
@@ -43,6 +43,11 @@ export function applicationStyle(isPrivate) {
 .ap-entry .ap-tools .ap-open{width:auto!important;display:inline-flex!important;align-items:center;justify-content:center;background:var(--ap-btn)!important;color:var(--ap-on)!important;text-decoration:none;min-height:44px;border:0;border-radius:9px;padding:0 14px!important;font:600 14px system-ui;cursor:pointer}
 .ap-entry:has(.row.active){outline:2px solid var(--ap-btn);outline-offset:-2px}
 .ap-entry .queue-controls{margin:0;padding:8px 5%}
+.ap-entry.ap-light .ap-tools .ap-open:hover{background:#103e4c!important}
+.ap-entry.ap-light .queue-controls{background:var(--ap-base)!important;padding:0 5% 16px}
+.ap-entry.ap-light .queue-controls .btn.reject{background:#f7e9e6!important;color:#812e39!important;-webkit-text-fill-color:currentColor!important;border:1px solid #b9797d!important;border-radius:9px;min-height:44px}
+.ap-entry.ap-light .queue-controls .btn.reject:hover{background:#eed6d4!important;color:#681d2b!important}
+.ap-entry.ap-light :is(.ap-open,.queue-controls .btn):focus-visible{outline:3px solid #126578;outline-offset:2px}
 .ap-modal{width:min(90vw,740px);max-height:95dvh;padding:12px;border:1px solid #514b40;border-radius:16px;background:#19191c;color:white;--ap-key:#ddc69a;--ap-edge:#c5b18b88}
 .ap-modal::backdrop{background:#000c}
 .ap-modal img{display:block;width:100%;height:70dvh;object-fit:contain}

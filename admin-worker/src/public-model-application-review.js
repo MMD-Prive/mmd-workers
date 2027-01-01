@@ -223,7 +223,7 @@ export async function handlePublicModelReviewDurableMutation(env, input) {
     const [, applicationId, action] = match, actor = input.actor;
     if (["delete", "restore", "onboarding", "travel-publication"].includes(action) && !isPerOwner(actor)) return json({ ok: false, error: "owner_required" }, 403);
     if (action === "travel-publication") return await saveTravel(request,env,applicationId);
-    if (action === "decision") return await applyDecision(request, env, actor, applicationId);
+    if (action === "decision") return await applyDecision(request, env, actor, applicationId, input);
     if (action === "role-policy") return await applyRolePolicy(request, env, actor, applicationId);
     if (action === "onboarding") return await preparePublicModelOnboarding(request, env, actor, applicationId);
     return await changeApplicationDeletion(request, env, actor, applicationId, action);
@@ -281,7 +281,7 @@ async function changeApplicationDeletion(request, env, actor, applicationId, act
   return json({ ok: true, application_id: applicationId, deleted, recoverable: true });
 }
 
-async function applyDecision(request, env, actor, applicationId) {
+async function applyDecision(request, env, actor, applicationId, input) {
   let body;
   try {
     body = await request.json();
@@ -291,6 +291,14 @@ async function applyDecision(request, env, actor, applicationId) {
   const decision = clean(body?.decision).toLowerCase();
   if (["search_private_drive","match_private_drive"].includes(decision)) {
     if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
+    // Hold the application queue and serialize competing folder assignments across applications.
+    if (decision === "match_private_drive" && !input.driveQueue) {
+      const ns = env.MODEL_ACTIVATION_COORDINATOR;
+      return ns.get(ns.idFromName("private-drive-matches")).fetch("https://model-activation.internal/public-model-review", {
+        method: "POST", headers: {"content-type":"application/json"},
+        body: JSON.stringify({...input, driveQueue:true}),
+      });
+    }
     const {handlePrivateDriveReview} = await import("./private-model-application-handoff.js");
     return handlePrivateDriveReview(env,body,applicationId);
   }
