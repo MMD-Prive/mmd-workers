@@ -3002,8 +3002,8 @@ async function handleModelSigilAftercare(req, env) {
   } catch (error) { return sigilAftercareError(error); }
 }
 
-async function handleModelSessionCurrent(req, env) {
-  const context = await resolveModelSessionContext(req, env);
+export async function handleModelSessionCurrent(req, env, webJob = null) {
+  const context = await resolveModelSessionContext(req, env, webJob);
   if (!context.ok) return modelSessionJson({ ok: false, error: context.error }, context.status);
 
   const selectedId = new URL(req.url).searchParams.get("session_id");
@@ -3085,7 +3085,7 @@ function modelSessionActionTargetsContext(body, context) {
     && expected === modelSessionResponseSession(context.tables, context.session)?.session_id;
 }
 
-async function handleModelSessionAction(req, env) {
+export async function handleModelSessionAction(req, env) {
   const body = await safeJson(req);
   const authContext = await resolveModelSessionContext(req, env, body);
   if (!authContext.ok) return modelSessionJson({ ok: false, error: authContext.error }, authContext.status);

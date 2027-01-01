@@ -1,3 +1,4 @@
+const WEB_PATH="/v1/model/direct-job-gate/web";
 const STATUS_PATH = "/v1/model/direct-job-gate/status";
 const ACK_PATH = "/v1/model/direct-job-gate/ack";
 const COOKIE_NAME = "mmd_model_session_v1";
@@ -25,7 +26,7 @@ export const MODEL_DIRECT_JOB_GATE_RULES_URL = RULES_URL;
 export function isModelDirectFirstJobGateRequest(path = "", method = "") {
   const normalized = normalizePath(path);
   const verb = String(method || "").toUpperCase();
-  if (![STATUS_PATH, ACK_PATH].includes(normalized)) return false;
+  if (![STATUS_PATH, ACK_PATH, WEB_PATH].includes(normalized)) return false;
   return verb === "POST" || verb === "OPTIONS";
 }
 
@@ -41,6 +42,7 @@ export async function handleModelDirectFirstJobGate(request, env = {}) {
   if (method !== "POST") return json({ ok:false, error:"method_not_allowed" }, 405, request, env);
   if (!isAllowedOrigin(request, env)) return json({ ok:false, error:"origin_not_allowed" }, 403, request, env);
 
+  if(path===WEB_PATH) return webJob(request,env).catch(()=>json({ok:false,error:"job_unavailable"},503,request,env));
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok:false, error:auth.error }, auth.status, request, env);
 
@@ -182,7 +184,7 @@ async function readModelConfirmation(request, env, token) {
   }
   const sessionId = clean(data.session_id, 200);
   if (!sessionId) return { ok:false, status:409, error:"confirmation_session_unresolved" };
-  return { ok:true, status:200, session_id:sessionId };
+  return { ok:true, status:200, session_id:sessionId, details:data };
 }
 
 async function findSession(env, sessionId) {
@@ -386,3 +388,86 @@ function formulaValue(value) {
 function clean(value, max=5000) {
   return String(value ?? "").trim().slice(0,max);
 }
+
+async function webJob(request,env) {
+  const reply=(data,status=200)=>json(data,status,request,env);
+  const deny=(status=403,error="job_access_denied")=>reply({ok:false,error},status);
+  if(!request.headers.get("origin") || !request.headers.get("content-type")?.startsWith("application/json"))return deny();
+  const b=await request.json().catch(()=>null);
+  const id=env.MODEL_JOB_WEB_LIFF_ID;
+  if(!/^\d+-[\w]+$/.test(id||""))return deny(503,"web_login_unavailable");
+  if(b?.op==="config")return reply({ok:true,liffId:id});
+  if(!["open","confirm","current","start_travel","send_eta"].includes(b?.op) ||
+     typeof b.t!=="string" || !b.t || b.t.length>12000 || typeof b.id_token!=="string" || !b.id_token)return deny(401);
+  const channel=id.split("-")[0];
+  const check=await fetch("https://api.line.me/oauth2/v2.1/verify",{
+    method:"POST",redirect:"error",body:new URLSearchParams({client_id:channel,id_token:b.id_token})
+  });
+  const line=await check.json();
+  if(!check.ok||line.iss!=="https://access.line.me"||line.aud!==channel||
+     !(Number(line.exp)>Date.now()/1000)||!/^U[0-9a-f]{32}$/i.test(line.sub))return deny(401);
+  const verified=await readModelConfirmation(request,env,b.t);
+  const d=verified.details;
+  if(!verified.ok||d?.role!=="model"||d.schema!=="confirmation_details_v1")return deny();
+  const found=await findSession(env,d.session_id);
+  if(!found.ok)return deny(found.status);
+  const f=found.record.fields,F=SESSION_FIELDS;
+  const owners=f[F.canonicalModel],job=f[F.jobId],lane=f[F.modelWorkLane];
+  if(f[F.sessionId]!==d.session_id||!job||typeof job!=="string"||
+    (d.job_id!=null&&job!==d.job_id)||!["public_model","private_model"].includes(lane)||
+    d.model_work_lane!==lane||d.confirmation_change_pending||!d.confirmation_revision||
+    !/^(pending|confirmed|in_progress|active)$/i.test(d.session_status||"")||
+    !Array.isArray(owners)||owners.length!==1||!/^rec[a-z0-9]{14}$/i.test(owners[0]))return deny(409);
+  const table=encodeURIComponent(env.AIRTABLE_TABLE_MODELS||"Models");
+  const res=await airtableFetch(env,new Request(AIRTABLE_API+"/"+env.AIRTABLE_BASE_ID+"/"+table+"/"+owners[0],
+      {headers:{authorization:"Bearer "+env.AIRTABLE_API_KEY}}));
+  const model=await res.json(),m=model.fields;
+  if(!res.ok||model.id!==owners[0]||m?.[env.AT_MODELS__LINE_USER_ID||"LINE User ID"]!==line.sub||
+    !/^active$/i.test(m[env.AT_MODELS__STATUS||"status"]||m.Status||""))return deny();
+  if(lane==="private_model"&&!hasText(f[F.partnerIdSnapshot])&&!hasText(f[F.partnerReferralSnapshot])&&!hasPartnerSnapshot(f[F.partnerSnapshotJson])){
+    const rules=await findAck(env,idempotencyKey(model.id));
+    if(!rules.ok||!rules.record)return deny(403,"job_day_rules_required");
+  }
+  const scope={session_id:d.session_id,job_id:job,model_work_lane:lane,confirmation_revision:d.confirmation_revision};
+  if(b.op!=="open"&&Object.keys(scope).some(k=>scope[k]!==b.scope?.[k]))return deny(409);
+  if(b.op==="open"){
+    const view={ok:true,role:"model",...scope};
+    for(const key of ["job_type","client_name","job_date","start_time","end_time","location_name","model_meeting_point","model_remark","model_payout_thb","model_payout_breakdown","vip_detail","model_acknowledged_at","already_confirmed"])view[key]=d[key];
+    return reply(view);
+  }
+  if(b.op==="confirm"){
+    if(b.accepted!==true||!(Number(d.model_payout_thb)>0))return deny(409);
+    if(!d.already_confirmed){
+      const ack=await env.PAYMENTS_WORKER.fetch(new Request("https://sigil.mmdbkk.com/v1/confirm/ack",{
+        method:"POST",headers:{origin:canonicalOrigin(request),"content-type":"application/json"},
+        body:JSON.stringify({t:b.t,expected_role:"model",confirmation_revision:d.confirmation_revision})
+      }));
+      const result=await ack.json();
+      if(!ack.ok||result.ok!==true||result.role!=="model"||result.session_id!==d.session_id||
+        !result.acknowledged_at||(result.receipt&&result.receipt.outcome!=="success"))return deny(409);
+    }
+    return reply({ok:true,...scope});
+  }
+  if(d.already_confirmed!==true||!d.model_acknowledged_at)return deny();
+  // Call existing handlers in-process. No browser cookie or arbitrary request fields.
+  const req=new Request("https://mmdbkk.com/v1/model/session/current?session_id="+encodeURIComponent(d.session_id));
+  const {handleModelSessionCurrent,handleModelSessionAction}=await import("./index.js");
+  const current=await handleModelSessionCurrent(req,env,{t:b.t});
+  const state=await current.json(),s=state.session;
+  if(!current.ok||!state.ok||s?.session_id!==d.session_id||!Array.isArray(s.allowed_actions))return deny(409);
+  const allowed=s.allowed_actions.filter(a=>["start_travel","send_eta"].includes(a));
+  if(b.op==="current")return reply({ok:true,session:{session_id:d.session_id,normalized_state:s.normalized_state||s.state,allowed_actions:allowed}});
+  if(!allowed.includes(b.op))return deny();
+  const action={t:b.t,session_id:d.session_id,action:b.op};
+  if(b.op==="send_eta"){
+    if(!Number.isInteger(b.minutes)||b.minutes<1||b.minutes>240||!(/^[0-9a-f-]{36}$/i.test(b.intent||"")))return deny(400);
+    Object.assign(action,{eta_minutes:b.minutes,intent_key:b.intent,expected_eta_updated_at:null});
+  }
+  const saved=await handleModelSessionAction(new Request("https://mmdbkk.com/v1/model/session/action",{
+    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(action)
+  }),env);
+  const data=await saved.json();
+  if(!saved.ok||!data.ok||data.session?.session_id!==d.session_id)return deny(409);
+  return reply({ok:true,session:{session_id:d.session_id},eta:data.eta,delivery:{delivered:data.delivery?.delivered===true}});
+}
+
