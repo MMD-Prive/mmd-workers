@@ -62,7 +62,7 @@ async function exchange(req, env) {
   const now = Math.floor(Date.now() / 1e3);
   if (v.aud !== "2010864852" || v.iss !== "https://access.line.me" || !Number.isSafeInteger(v.exp) || v.exp <= now || !/^U[0-9a-f]{32}$/.test(v.sub)) return json(401, { error: "invalid_identity" });
   const ref = await mac(env.QA_SESSION_KEY, "QA-account:" + v.sub);
-  const linkRequest = body.requestLink === true ? await requestLink(env, v.name, ref) : null;
+  const linkRequest = body.requestLink === true ? await requestLink(env, v.name, ref, req.headers.get('User-Agent')) : null;
   const ttl = Math.min(v.exp - now, 900);
   const payload = ref + "." + (now + ttl);
   const signature = await mac(env.QA_SESSION_KEY, payload);

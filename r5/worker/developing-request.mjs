@@ -13,11 +13,16 @@ function requestStore(env,operation,body) {
 }
 
 // Called after the existing server-side LINE validation. No client-supplied profile fields.
-export async function requestLink(env, verifiedName, accountRef) {
+const isPhone=ua=>/\biPhone\b/i.test(ua??'');
+const lane=row=>row.device??'android'; // v26 records predate the device field.
+const phoneLabel='Per MMD';
+export async function requestLink(env, verifiedName, accountRef, userAgent) {
+  const device=isPhone(userAgent)?'iphone':'android';
+  const label=device==='iphone'?phoneLabel:env.VERIFY_FOLD_REQUEST_LABEL;
   if (!intakeEnabled(env) || typeof verifiedName !== 'string' ||
-      verifiedName.trim().toLowerCase() !== env.VERIFY_FOLD_REQUEST_LABEL.toLowerCase() ||
+      verifiedName.trim().toLowerCase() !== label.toLowerCase() ||
       !/^[0-9a-f]{64}$/.test(accountRef) || env.QA_MODEL_BY_REF?.[accountRef.slice(0,32)]) return null;
-  const res=await requestStore(env,'request-link',{accountRef});
+  const res=await requestStore(env,'request-link',{accountRef,device});
   if (!res.ok) throw Error('request_unavailable');
   return 'awaiting_match';
 }
@@ -26,7 +31,7 @@ export async function requestStatus(env) {
   const r=await requestStore(env,'unmatched',{});
   if (!r.ok) return reply(503);
   const {requests}=await r.json();
-  return reply(200,{items:[],next:null,unmatched:requests.map(row=>({label:env.VERIFY_FOLD_REQUEST_LABEL,...row}))});
+  return reply(200,{items:[],next:null,unmatched:requests.map(row=>({label:row.device==='iphone'?phoneLabel:env.VERIFY_FOLD_REQUEST_LABEL,...row}))});
 }
 
 // A trial never changes the model directory or the approval of a model claim.
@@ -43,45 +48,42 @@ export async function intakeStorage(storage,operation,accountRef,data={}) {
   const pending=(await storage.get('unmatched')??[]).filter(row=>row.at+lifetime>now);
   if (operation==='/request-link') {
     if (!/^[a-f0-9]{64}$/.test(accountRef??'')) return reply(400);
-    if (!pending.some(r=>r.accountRef===accountRef)) {
+    const device=lane(data);
+    const existing=pending.find(r=>r.accountRef===accountRef);
+    if (existing && lane(existing)!==device) return reply(409);
+    if (!existing) {
       if (pending.length>=5) return reply(409);
-      pending.push({accountRef,at:now});
+      pending.push({accountRef,at:now,device});
     }
   }
   let result={queued:true};
   if (operation==='/unmatched') {
     result={requests:pending.map(row=>{
       if (!row.review) row.review=crypto.randomUUID();
-      return {at:row.at,review:row.review,stage:row.trial?.acceptedAt?'accepted':row.trial?'offered':'pending',
+      return {device:lane(row),at:row.at,review:row.review,stage:row.trial?.acceptedAt?'accepted':row.trial?'offered':'pending',
         acceptedAt:row.trial?.acceptedAt,openedAt:row.trial?.openedAt,seenAt:row.trial?.seenAt,
-        iphone:row.iphone && {openedAt:row.iphone.openedAt,acceptedAt:row.iphone.acceptedAt,
-          seenAt:row.iphone.seenAt,requests:row.iphone.requests}};
+        requests:row.trial?.requests};
     })};
   }
   if (operation==='/offer-trial') {
-    if (pending.length!==1 || pending[0].at!==data.at || !pending[0].review ||
-        data.review!==pending[0].review) return reply(409);
-    const row=pending[0];
-    if (data.device==='iphone') {
-      if (!row.trial?.seenAt || row.iphone) return reply(409);
-      row.iphone={id:'qa_trial_'+crypto.randomUUID(),openedAt:now,requests:0};
-    } else {
-      if (row.trial) return reply(409);
-      row.trial={id:'qa_trial_'+crypto.randomUUID(),openedAt:now};
-    }
+    const matches=pending.filter(row=>lane(row)===lane(data));
+    const [row]=matches;
+    if (matches.length!==1 || row.at!==data.at || !row.review ||
+        data.review!==row.review || row.trial) return reply(409);
+    row.trial={id:'qa_trial_'+crypto.randomUUID(),openedAt:now,requests:0};
     result={offered:true};
   }
   if (operation==='/my-trial' || operation==='/accept-trial') {
     if (!/^[a-f0-9]{64}$/.test(accountRef??'')) return reply(403);
     const row=pending.find(r=>r.accountRef===accountRef);
     const iphone=data.device==='iphone';
-    const trial=iphone?row?.iphone:row?.trial;
+    const trial=row && lane(row)===lane(data)?row.trial:null;
     if (!trial) return reply(404);
     const revision=iphone?'iphone-v1':'android-v1';
     if (operation==='/accept-trial') {
       if (data.id!==trial.id || data.revision!==revision) return reply(409);
       // Count matching submissions, including retries, separately from the single acceptance.
-      if (iphone) trial.requests++;
+      if (trial.requests!==undefined) trial.requests++;
       if (!trial.acceptedAt) {
         trial.acceptedAt=now;
         trial.revision=data.revision;
@@ -110,7 +112,7 @@ export async function trialRoute(request,env,ctx,readSession,foldJobPage) {
       !/^[0-9a-f]{64}$/.test(session.accountRef??'')) return reply(401);
   const accountRef=session.accountRef;
   // Device selects a fixture only. The verified LINE account still owns the offer.
-  const device=/\biPhone\b/i.test(request.headers.get('User-Agent')??'')?'iphone':'android';
+  const device=isPhone(request.headers.get('User-Agent'))?'iphone':'android';
   const input=accept?await request.json().catch(()=>null):null;
   const res=await requestStore(env,accept?'accept-trial':'my-trial',{accountRef,device,id:input?.id,revision:input?.revision});
   if (!consoleView || !res.ok) return res;

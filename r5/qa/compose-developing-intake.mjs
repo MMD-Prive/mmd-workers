@@ -7,7 +7,7 @@ export function composeIntake(main,release) {
   };
   main=once(main,'async function exchange(req, env) {',`import { requestLink } from './developing-request.mjs';
 async function exchange(req, env) {`);
-  main=once(main,'  const ttl = Math.min(v.exp - now, 900);',`  const linkRequest = body.requestLink === true ? await requestLink(env, v.name, ref) : null;
+  main=once(main,'  const ttl = Math.min(v.exp - now, 900);',`  const linkRequest = body.requestLink === true ? await requestLink(env, v.name, ref, req.headers.get('User-Agent')) : null;
   const ttl = Math.min(v.exp - now, 900);`);
   main=once(main,'return json(200, { ok: true }, { "Set-Cookie":','return json(200, { ok: true, ...(linkRequest ? {linkRequest} : {}) }, { "Set-Cookie":');
   main=once(main,'return json(session.status,{error:session.error,reference:session.reference});','return json(session.status,{error:session.error});');
