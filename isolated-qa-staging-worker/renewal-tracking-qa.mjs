@@ -41,9 +41,13 @@ export function withRenewalTracking(entry, readFixture) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
+      // V Final serves HTML at the pinned target, after a 303 from Home.
+      const release = env.MY_MMD_VFINAL_STAGING_RELEASE;
+      const finalHome = /^[a-f0-9]{64}$/.test(release ?? '') &&
+        url.pathname === '/my-mmd/_vfinal/' + release + '/_home';
       const tracker = url.pathname === tracking;
       if (typeof readFixture !== 'function' || url.origin !== origin || env.QA_ENABLED !== 'true'
-        || (!tracker && (url.pathname !== home || request.method !== 'GET' || url.search))) {
+        || (!tracker && ((url.pathname !== home && !finalHome) || request.method !== 'GET' || url.search))) {
         return entry.fetch(request, env, ctx);
       }
       const send = (body, status, extra = {}) => new Response(request.method === 'HEAD' ? null : body, {
