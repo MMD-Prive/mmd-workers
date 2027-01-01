@@ -1,0 +1,63 @@
+// Owner diagnostic only. No user-supplied URLs, recipients, permissions or outbound messages.
+const root = "1kUIClLTvn07t9U3mg7nbSSRbzSnfg033";
+const folders = {"Standard":"1U7pgSoAi3N09KGgJSp8vr2Rj9CBSV1Kn","Premium":"1WbN8VvgWKAAVxSEJecZaTPP1gWWVkS3w"};
+const rooms = {Standard:-5512288859, Premium:-5357205266};
+
+async function read(url, token) {
+  const r = await fetch(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(5500),
+    headers:token ? {Authorization:"Bearer "+token} : {}});
+  if (!r.ok) throw Error("read_failed");
+  return r.json();
+}
+async function probe(secret,check) {
+  if (!secret) return "not_configured";
+  try { return await check(secret) ? "matched" : "mismatch"; }
+  catch { return "unavailable"; }
+}
+
+export async function inspectQaServices(env,links) {
+  if(env.QA_ENABLED!=="true" || env.QA_LINE_CHANNEL_ID!=="2012247942" ||
+    env.QA_LIFF_ID!=="2012247942-w3oDpgpB" || links.length!==2 ||
+    links[0][1]!=="qa-private-line-fixture" || links[0][0]!==env.QA_LINE_SUBJECT ||
+    links[1][1]!=="qa-private-line-second-fixture" || links[0][0]===links[1][0] ||
+    !/^U[a-f0-9]{32}$/i.test(links[1][0]))return {ok:false,reason:"identity"};
+  const id=links[1][0];
+  const account=await env.QA_STANDARD_READER.isolatedStatus(id,id,"premium-display").catch(()=>null);
+  if(account?.state!=="active" || account.tier!=="Premium" || account.payment_enabled!==false)
+    return {ok:false,reason:"registry"};
+  const line=await probe(env.QA_KENJI_LINE_ACCESS_TOKEN,async token=>{
+    const info=await read("https://api.line.me/v2/bot/info",token);
+    if(info.basicId!=="@009aubub" || info.displayName!=="KenjiQA")return false;
+    return (await read("https://api.line.me/v2/bot/profile/"+id,token)).userId===id;
+  });
+  const drive=await probe(env.QA_KENJI_DRIVE_READ_TOKEN,async token=>{
+    for (const [name,key] of Object.entries({root,...folders})){
+      const f=await read("https://www.googleapis.com/drive/v3/files/"+key+"?fields=id,name,parents,mimeType,shared,trashed,permissions(type,role)",token);
+      if(f.id!==key||f.mimeType!=="application/vnd.google-apps.folder"||f.shared!==false||f.trashed!==false||
+          f.permissions?.length!==1||f.permissions[0].type!=="user"||f.permissions[0].role!=="owner"||
+          (key!==root && (f.name!==name||f.parents?.length!==1||f.parents[0]!==root)))return false;
+    }
+    return true;
+  });
+  const telegram=await probe(env.QA_KENJI_TELEGRAM_TOKEN,async token=>{
+    const bot=async method=>(await read("https://api.telegram.org/bot"+token+"/"+method)).result;
+    const me=await bot("getMe");
+    if(me?.username!=="mmd_kenji_staging_bot"||me.id!==9093618323)return false;
+    for(const [tier,room] of Object.entries(rooms)){
+      const chat=await bot("getChat?chat_id="+room);
+      if(chat?.id!==room||chat.title!=="KenjiQA · "+tier||chat.username||chat.type!=="group")return false;
+      const admins=await bot("getChatAdministrators?chat_id="+room);
+      if(!admins.some(a=>a.status==="creator"&&a.user.username==="mmdprive"))return false;
+      if(await bot("getChatMemberCount?chat_id="+room)!==2)return false;
+    }
+    return true;
+  });
+  return {ok:[line,drive,telegram].every(s=>s==="matched"),line,drive,telegram,readOnly:true};
+}
+
+export function composeQaProbe(source) {
+  const anchor="  if(!check)return u.searchParams.get('kenji_check')==='status'?renderStatus(id):render(id);";
+  if(source.split(anchor).length!==2||!source.includes("if(!await authorizeEnrollmentOwner(r,e))return reply(404);"))throw Error("gateway changed");
+  return "import {inspectQaServices} from './kenji-qa-services.mjs';\n"+source.replace(anchor,
+    "  if(!check && u.search==='?kenji_check=status&services=4035')return reply(200,await inspectQaServices(e,qaCustomerLinks(e)));\n"+anchor);
+}
