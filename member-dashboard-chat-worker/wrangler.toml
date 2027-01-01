@@ -490,6 +490,7 @@ zone_name = "mmdbkk.com"
 # Releases must preserve the owner-approved auto-reply setting.
 # --keep-vars does not override explicit values specified here.
 [vars]
+PRIVATE_LEAD_ENABLED = "true"
 MY_MMD_VFINAL_PREVIEW_RELEASE = "d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45"
 MY_MMD_PRODUCTION_NEXT_LV_ENABLED = "true"
 LINE_MEMBER_REPLY_SNAPSHOT_ENABLED = "true"

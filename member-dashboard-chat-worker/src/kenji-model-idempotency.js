@@ -1,3 +1,4 @@
+import { change, ring } from "./private-lead.mjs";
 import { runKenjiPerCaseAlarm, updateKenjiPerCase } from "./kenji-per-case.mjs";
 
 import {coordinateReply} from "./kenji-public-session.mjs";
@@ -198,6 +199,7 @@ export class KenjiModelIdempotency {
     }
 
     const path = new URL(request.url).pathname;
+    if (path === "/private-lead") return json(await change(this.state.storage,input));
     if (path === "/qa-reply") return json(await coordinateReply(this.state, input, CLAIM_TTL_MS));
     if (path === "/kenji-per-case") return json(await updateKenjiPerCase(this.state.storage, input || {}));
     if (path === "/line-turn-buffer") {
@@ -815,6 +817,7 @@ export class KenjiModelIdempotency {
   }
 
   async alarm() {
+    if (await ring(this.state.storage,this.env)) return;
     if (await runKenjiPerCaseAlarm(this.state, this.env)) return;
     const ingress = await this.state.storage.get(CAMPAIGN_INGRESS_KEY);
     if (ingress?.status === "pending" && Number(ingress.next_attempt_at) <= Date.now()) await this.processCampaignIngress();

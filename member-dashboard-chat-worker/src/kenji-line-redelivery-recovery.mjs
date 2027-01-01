@@ -1,3 +1,5 @@
+import { observe } from "./private-lead.mjs";
+import { sha256Hex } from "./index.js";
 import { deliveryReceiptQaRequested, handleKenjiDeliveryReceiptQaEvents } from "../../shared/kenji-delivery-receipt-qa.mjs";
 import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import { isKenjiAdultReviewEvent } from "./kenji-line-per-voice-cases.mjs";
@@ -283,6 +285,9 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   }
 
   const events = Array.isArray(body?.events) ? body.events : [];
+  if (env.PRIVATE_LEAD_ENABLED === "true" && ctx?.waitUntil && !deliveryReceiptQaRequested(env)) {
+    ctx.waitUntil(observe(env, events, sha256Hex).catch(() => console.warn("private_lead_observe_failed")));
+  }
   if (deliveryReceiptQaRequested(env)) return handleKenjiDeliveryReceiptQaEvents(env,events);
   if (restrictedReplyCategories(env)) {
     try { await revokeOtherMenu(env, events); }

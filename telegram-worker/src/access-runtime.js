@@ -7,11 +7,54 @@ export { HypeProtectedRoomState } from "./protected-room-lifecycle.js";
 
 const PATH = "/telegram/internal/access/reconcile";
 const KNOWN_ROOMS = ["black", "svip"];
+const OWNER_DAILY = "-1003983259792";
+
+async function privateLeadCallback(callback, env) {
+  const match = /^pl\|([a-f0-9]{24})\|([a-f0-9]{32})$/.exec(callback.data);
+  const ops = env.TELEGRAM_CHAT_ID || env.TELEGRAM_OPS_CHAT_ID || env.HYPE_CHAT_ID;
+  const user = callback.from?.id;
+  let ok = false;
+  if (match && String(callback.message?.chat?.id) === OWNER_DAILY && ops &&
+      Number.isSafeInteger(user) && env.AUTH_SERVICE_LINE_TO_TELEGRAM) {
+    const owner = await callProtectedRoomBot(env, "getChatMember", {chat_id:ops,user_id:user});
+    if (owner.ok && owner.result?.status === "creator") {
+      try {
+        const res = await env.KENJI_PER_CASE_WORKER.fetch(new Request(
+          "https://member-dashboard-chat-worker.local/__internal/private-lead/ack", {
+            method:"POST", headers:{"content-type":"application/json","x-mmd-service-binding":"telegram-worker",
+              "x-mmd-internal-call":"true", authorization:"Bearer "+env.AUTH_SERVICE_LINE_TO_TELEGRAM},
+            body:JSON.stringify({subject:match[1],token:match[2]}),signal:AbortSignal.timeout(4000)
+          }));
+        ok = res.ok && (await res.json()).ok === true;
+      } catch { console.warn("private_lead_ack_failed"); }
+    }
+  }
+  await callProtectedRoomBot(env, "answerCallbackQuery", {
+    callback_query_id:callback.id,text:ok?"รับเรื่องแล้วครับ หยุดเตือนเคสนี้แล้ว":"ยังไม่ได้รับเรื่อง หรือเคสนี้ปิดแล้วครับ"
+  });
+  return json({ok:true,received:true,flow:"private_lead"});
+}
 
 export default {
   async fetch(request, env, ctx) {
     let url;
     try { url = new URL(request.url); } catch { return worker.fetch(request, env, ctx); }
+    if (request.method === "POST" && ["/telegram/webhook","/v1/webhook"].includes(url.pathname)) {
+      const callback = (await request.clone().json().catch(() => null))?.callback_query;
+      if (callback?.data?.startsWith?.("pl|")) {
+        const secret = env.TELEGRAM_WEBHOOK_SECRET_TOKEN;
+        if (!secret || !timingSafeEqual(request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "", secret))
+          return json({ok:false},401);
+        return privateLeadCallback(callback, env);
+      }
+    }
+    if (request.method === "POST" && ["/telegram/internal/send","/v1/internal/send","/v1/send"].includes(url.pathname)) {
+      const body = await request.clone().json().catch(() => null);
+      if (body?.private_lead === true && (body.chat_id !== OWNER_DAILY ||
+          !env.KENJI_PER_CASE_WORKER?.fetch || !env.AUTH_SERVICE_LINE_TO_TELEGRAM ||
+          !timingSafeEqual(request.headers.get("authorization") || "", "Bearer " + env.AUTH_SERVICE_LINE_TO_TELEGRAM)))
+        return json({ok:false},403);
+    }
     if (url.pathname === "/hype/entitlement-changed") return airtableProtectedRoomChange(request, env);
     if (url.pathname === CONTROL_PATH) return protectedRoomControl(request, env);
     if (request.method !== "POST" || url.pathname !== PATH) return worker.fetch(request, env, ctx);
