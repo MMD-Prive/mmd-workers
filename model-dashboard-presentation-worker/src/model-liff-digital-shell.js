@@ -239,6 +239,9 @@ export function modelLiffDigitalBootstrapHtml({
       ? "ข้อมูลและรูปใช้ประกอบการพิจารณางาน ไม่ได้เปิดเป็นโปรไฟล์สาธารณะ"
       : "กำลังเตรียมงานและโปรไฟล์ของคุณ";
   const pageTitle = selectedJobMode ? "MY MODEL · งานที่เลือกคุณ" : publicJobApplicant ? "MY MODEL · พี่เปอร์ดูแลงานให้" : "MY MODEL";
+  // Only the plain R5 dashboard may hand off. Never replay a callback or job URL.
+  const allowLineHandoff = primary && foldAfterVerify && !photos && !returnTo && !jobBoard && !selectedSessionId
+    && fallback === "https://miniapp.line.me/" + liffId;
   const initOptions = primary ? `{liffId:${safeId}}` : `{liffId:${safeId},withLoginOnExternalBrowser:true}`;
 
   return `<!doctype html>
@@ -327,11 +330,30 @@ export function modelLiffDigitalBootstrapHtml({
 
 ${MODEL_JSON_DEADLINE_RUNTIME}
 
+  ${allowLineHandoff ? `
+  // Capture before init: the SDK can remove callback parameters.
+  var plainLineEntry=window.location && window.location.pathname==="/sigil/model/dashboard"
+    && !window.location.search && !window.location.hash
+    && /\\bLine[/]/i.test(window.navigator && window.navigator.userAgent || "");
+  function openRegisteredMiniApp(){
+    try{
+      if(!plainLineEntry || typeof window.liff.isInClient!=="function" || window.liff.isInClient()!==false)return false;
+      var key="my-model:line-handoff:v1";
+      var now=Date.now();
+      if(now-Number(window.sessionStorage.getItem(key)||0)<120000)return false;
+      window.sessionStorage.setItem(key,String(now));
+      window.location.replace(${safeFallback});
+      setTimeout(function(){showFailure("line_redirect_timeout");},12000);
+      return true;
+    }catch(_){return false;}
+  }` : ""}
   async function continueIntoApp(){
     try{
       fallback.hidden=true;
       if(meter)meter.hidden=false;
+      ${allowLineHandoff ? "var initializing=true;" : ""}
       await initializeLine();
+      ${allowLineHandoff ? "initializing=false;" : ""}
       pill.textContent=${JSON.stringify(readyPill)};
       status.textContent=${JSON.stringify(success)};
       ${jobBoardScript}
@@ -347,6 +369,7 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
     }catch(error){
       // Never echo SDK errors: they can include credential-bearing URLs.
       var code=String(error&&error.message||"");
+      ${allowLineHandoff ? 'if((code==="id_token_missing" || (initializing && code!=="line_init_timeout" && !code.startsWith("line_sdk_"))) && openRegisteredMiniApp())return;' : ""}
       var safeCode=code==="identity_review_required"?code:/^line_(sdk_timeout|sdk_unavailable|init_timeout)$/.test(code)?code:code==="model_job_request_timeout"?code:code==="selected_job_owner_confirmation_timeout"?code:"line_connection_failed";
       showFailure(safeCode);
       if(${JSON.stringify(preserveJob)}){
