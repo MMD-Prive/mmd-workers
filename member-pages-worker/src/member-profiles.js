@@ -1,6 +1,8 @@
+import { profilesPanel } from "./member-profiles-panel.js";
 import {shortlistGallery,checkedPreview} from "../../shared/shortlist-publication.mjs";
 import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
 const PREFIX = "/member/api/liff/profiles";
+export const MEMBER_PROFILES_PANEL_PATH = PREFIX + "/panel";
 const APPLICATIONS = "tblwUa8ySWln8OfaJ";
 const ASSETS = "tblEhg3dsFzPERpNQ";
 const F = {category:"fldmyDPx9LMyg4yxt",type:"fld3KMefCywUTNIoQ",review:"fldInXMklAz53CiCq",intake:"fldHk2h9Rf6g5UlZw",payload:"fldJ9ldETtMF2Qbqf",name:"fldUIqNSM6Z9dK8Tj",application:"fldE5jq01JlYtvSP7",model:"fldBPLNmVfbfjsNeN"};
@@ -28,6 +30,13 @@ export async function handleMemberProfiles(request,env,{readSession,readEntitlem
   if (!["GET","HEAD"].includes(request.method)) return error("METHOD_NOT_ALLOWED",405);
   if (url.search || (request.headers.get("origin") && request.headers.get("origin") !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site") return error("REQUEST_NOT_ALLOWED",403);
   try {
+    // Serve only the shell to guests, without loading lists, media or entitlements.
+    // The existing list and photo routes below remain independently protected.
+    if (path === MEMBER_PROFILES_PANEL_PATH) {
+      if (url.origin !== "https://mmdbkk.com") return error("NOT_FOUND",404);
+      const session = await readSession(request,env);
+      return profilesPanel(request, Boolean(session?.lineUserId));
+    }
     const identity = await readSession(request,env);
     if (!identity?.lineUserId) return error("MEMBER_SESSION_REQUIRED",401);
     const entitlement = await readEntitlement(env,{line_user_id:identity.lineUserId});
