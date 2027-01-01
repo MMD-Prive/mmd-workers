@@ -50,6 +50,11 @@ jobs:
     - name: Test the profiles upload and promotion gates (offline)
       if: matrix.node-version == '22.x'
       run: node --test scripts/member-pages-profiles-4030-upload.test.mjs scripts/member-pages-profiles-4030-promote.test.mjs
+    - name: Test Recovery #4040 release and exact Status22 regression
+      if: matrix.node-version == '22.x'
+      run: |
+        node --test scripts/member-pages-recovery-4040-release.test.mjs
+        node --test --test-name-pattern='recovery accepts 1–3 populated fields' scripts/liff-2027-production-rc/signup22.test.mjs
     - name: Check member-pages owner approval and credential-free boundary contracts (mock only)
       run: node --experimental-global-webcrypto --test scripts/member-pages-owner-approval.test.mjs scripts/member-pages-code-only-release.test.mjs scripts/member-pages-uploaded-recovery.test.mjs scripts/member-pages-promotion-only-recovery.test.mjs scripts/member-pages-recovery-adapter.test.mjs scripts/member-pages-artifact-delta.test.mjs scripts/member-pages-renewal-artifact.test.mjs scripts/member-pages-renewal-activation.test.mjs
     - name: Check Kenji P4 canonical identity and Memory independence

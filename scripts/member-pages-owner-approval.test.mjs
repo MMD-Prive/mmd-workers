@@ -207,7 +207,8 @@ test('approval-only execution surface has no write credential, release command, 
  assert.deepEqual([...job.matchAll(/^          ([A-Z_]+):/gm)].map(match=>match[1]),['GH_TOKEN','APPROVAL_REF','APPROVED_SHA']);
  const header=workflow.split('\njobs:')[0];
  assert.doesNotMatch(header,/secrets\.|^env:|: write|id-token/);
- assert.equal((workflow.match(/secrets\./g)||[]).length,22);
+ assert.equal((workflow.match(/secrets\./g)||[]).length,23);
+ assert.deepEqual([...workflowJobs.get('recovery-4040-release').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.deepEqual([...workflowJobs.get('profiles-4030-upload').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.deepEqual([...workflowJobs.get('profiles-4030-promote').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.deepEqual([...workflowJobs.get('points-4022-upload').matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
@@ -436,4 +437,14 @@ test('profiles #4030 permits only the pinned owner-gated promotion, once, on mai
  assert.match(workflowJobs.get(id),/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
  assert.match(workflowJobs.get(id),/member-pages-profiles-4030-promote.mjs --promote-approved/);
  assert.doesNotMatch(workflowJobs.get(id),/--upload|--rollback|wrangler deploy/);
+});
+
+ test('recovery #4040 selects only the exact owner-gated release mode',()=>{
+ const id='recovery-4040-release';
+ const inputs={...authorized,execution_mode:id,expected_version:'8ab294d4-6860-4885-bacc-be19486266eb',expected_deployment:'141fe125-fc09-4b7e-a584-ee48b4a7c257',uploaded_version:''};
+ const first={...dispatch,run_attempt:1};
+ assert.deepEqual([...workflowJobs.keys()].filter(job=>jobCondition(job)(first,inputs)),['production-approval',id]);
+ for(const override of [{expected_version:'other'},{expected_deployment:'other'},{uploaded_version:'other'}])assert.equal(jobCondition(id)(first,{...inputs,...override}),false);
+ assert.equal(jobCondition(id)({...first,run_attempt:2},inputs),false);
+ assert.match(workflowJobs.get(id),/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
 });

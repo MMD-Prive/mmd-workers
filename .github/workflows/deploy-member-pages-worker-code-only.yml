@@ -29,6 +29,7 @@ on:
           - drive-guard-3864
           - eta-reader
           - choose-once
+          - recovery-4040-release
           - profiles-4030-upload
           - profiles-4030-promote
           - points-4022-upload
@@ -100,7 +101,7 @@ concurrency:
 
 jobs:
   production-approval:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'profiles-4030-upload' || inputs.execution_mode == 'profiles-4030-promote' || inputs.execution_mode == 'points-4022-promote' || inputs.execution_mode == 'points-4022-upload' || inputs.execution_mode == 'matching-visibility-upload' || inputs.execution_mode == 'matching-visibility-promote' || inputs.execution_mode == 'matching-visibility-rollback' || inputs.execution_mode == 'choose-once' || inputs.execution_mode == 'eta-reader' || inputs.execution_mode == 'drive-guard-3864' || inputs.execution_mode == 'job-board-owner-request' || inputs.execution_mode == 'renewal-bonus' || inputs.execution_mode == 'cta-3359' || inputs.execution_mode == 'my-status-3337' || inputs.execution_mode == 'private-liff-signup-delta' || inputs.execution_mode == 'my-mmd-home-delta' || inputs.execution_mode == 'approval_boundary_only' || inputs.execution_mode == 'release' || inputs.execution_mode == 'recovery-artifact' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact' || inputs.execution_mode == 'promote-existing' || inputs.execution_mode == 'renewal-activation' || inputs.execution_mode == 'lv15-artifact' || inputs.execution_mode == 'nightline-artifact' || (inputs.execution_mode == 'care-back-november' || inputs.execution_mode == 'care-back-november-resume'))
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'recovery-4040-release' || inputs.execution_mode == 'profiles-4030-upload' || inputs.execution_mode == 'profiles-4030-promote' || inputs.execution_mode == 'points-4022-promote' || inputs.execution_mode == 'points-4022-upload' || inputs.execution_mode == 'matching-visibility-upload' || inputs.execution_mode == 'matching-visibility-promote' || inputs.execution_mode == 'matching-visibility-rollback' || inputs.execution_mode == 'choose-once' || inputs.execution_mode == 'eta-reader' || inputs.execution_mode == 'drive-guard-3864' || inputs.execution_mode == 'job-board-owner-request' || inputs.execution_mode == 'renewal-bonus' || inputs.execution_mode == 'cta-3359' || inputs.execution_mode == 'my-status-3337' || inputs.execution_mode == 'private-liff-signup-delta' || inputs.execution_mode == 'my-mmd-home-delta' || inputs.execution_mode == 'approval_boundary_only' || inputs.execution_mode == 'release' || inputs.execution_mode == 'recovery-artifact' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact' || inputs.execution_mode == 'promote-existing' || inputs.execution_mode == 'renewal-activation' || inputs.execution_mode == 'lv15-artifact' || inputs.execution_mode == 'nightline-artifact' || (inputs.execution_mode == 'care-back-november' || inputs.execution_mode == 'care-back-november-resume'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -1034,5 +1035,45 @@ jobs:
         with:
           name: member-pages-points-4022-promote-${{ github.run_id }}
           path: ${{ runner.temp }}/member-pages-points-4022-promote-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  recovery-4040-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'recovery-4040-release' && inputs.uploaded_version == '' && inputs.expected_version == '8ab294d4-6860-4885-bacc-be19486266eb' && inputs.expected_deployment == '141fe125-fc09-4b7e-a584-ee48b4a7c257'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify the reviewed recovery and approval contract
+        run: node --test scripts/member-pages-recovery-4040-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Upload and promote only the reviewed recovery modules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-recovery-4040-release.mjs --execute-approved
+      - name: Save sanitized recovery-4040 release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-recovery-4040-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-recovery-4040-receipt.json
           if-no-files-found: ignore
           retention-days: 14
