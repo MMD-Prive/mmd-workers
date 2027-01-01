@@ -1657,6 +1657,7 @@ test("HYPE /case refreshes exact owned Shop truth instead of presenting a stale 
   };
 
   try {
+    const requestedAt = Date.now();
     const response = await handleHypeHandoffStatusRpc(internalRequest(HYPE_HANDOFF_STATUS_PATH, {
       operation: "read",
       telegram_user_id: "111111",
@@ -1702,7 +1703,10 @@ test("HYPE /case refreshes exact owned Shop truth instead of presenting a stale 
     assert.equal(body.recovery_correlation.fulfillment_state, "shipped");
     assert.equal(body.recovery_correlation.tracking_number, "TRACK123");
     assert.equal(body.recovery_correlation.live_refresh_status, "fresh");
-    assert.match(body.recovery_correlation.refreshed_at, /^2026-/);
+    const refreshedAt = Date.parse(body.recovery_correlation.refreshed_at);
+    assert.ok(Number.isFinite(refreshedAt), "refresh must have a timestamp");
+    assert.equal(body.recovery_correlation.refreshed_at, new Date(refreshedAt).toISOString());
+    assert.ok(refreshedAt >= requestedAt && refreshedAt <= Date.now(), "must reflect this read, not the old snapshot");
     assert.deepEqual(shopReadBody, {
       line_user_id: "U0123456789abcdef0123456789abcdef",
       order_id: "MMD-ORDER-001",

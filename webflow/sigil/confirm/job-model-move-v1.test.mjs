@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-// sha256 of the original Webflow inline blocks (taken before the move)
+// Original Webflow CSS/head prefixes and complete TH/EN TarT footer blocks, in load order.
 const EXPECT = {
  "css": {
   "mmd-model-confirm-logo-v2": "0575a203920845ca40613888f2a1b0d7297a3bd7bdc9e0bdf60c4dc1e4d54a6f",
@@ -27,20 +27,20 @@ const EXPECT = {
  ],
  "js_foot": [
   [
-   7515,
-   "4259fb231ee37914467df5082f79d1cd271679d46350dace444c8dfbc108f0cb"
+   8393,
+   "312231b397782b766dad2bb29a13e9ef8fbc2115f6d8df5179e0778dd401f338"
   ],
   [
-   27841,
-   "39eaaef21a3ffa290f586c601fd10cd09cb1f36b96f87816c787af060d1acda7"
+   29374,
+   "cc447d8a57e319d9ea5cf99b1cc66fbb53709d807b18b0a80d08ec3216a20e6a"
   ],
   [
-   975,
-   "27613933e6bdbc8a23edbb2481ab89e7d91058f610cc354cb5ca50e0a8190f63"
+   1366,
+   "3d840e31f29be858fe994fc304b39333f4aa2bf43628ddaea770aa04181f3aae"
   ],
   [
-   3282,
-   "a892d0576e9cf6d35ee735e23b3af9930e2995fd87739ebd4cac041cbf73db6a"
+   16554,
+   "27e6e866a16181e88ae5bee65d87cb40b45f9b7bebd7dcd5b67cab076991e417"
   ]
  ]
 };
@@ -65,7 +65,7 @@ test('head file compiles and injects the original CSS unchanged, in order', () =
   assert.deepEqual(styles.map((s) => s.id), Object.keys(EXPECT.css));
 });
 
-test('head and runtime files contain every original inline script unchanged and in order', () => {
+test('head preserves original scripts and the full TH/EN runtime matches the reviewed blocks in order', () => {
   for (const [file, key] of [['job-model-head-v1.js', 'js_head'], ['job-model-runtime-v1.js', 'js_foot']]) {
     const src = read(file);
     new vm.Script(src);
@@ -73,6 +73,7 @@ test('head and runtime files contain every original inline script unchanged and 
     assert.equal(segs.length, EXPECT[key].length, file);
     segs.forEach((seg, i) => {
       const [len, hash] = EXPECT[key][i];
+      if (key === "js_foot") assert.equal(seg.length, len, file + " script length #" + i);
       assert.equal(sha(seg.slice(0, len)), hash, file + ' script #' + i);
     });
   }
