@@ -299,7 +299,7 @@ const PAGE = `<!doctype html>
     if(boundJob(r)&&r.context_issues?.includes('canonical_payment_context_missing'))
       return {kind:'issue',label:'รอตรวจเงินเข้า'};
     if(r.customer_display_state!=='matched'||!r.client_record_id||!r.payment_ref||r.context_loaded!==true||
-       r.can_approve!==true||!Array.isArray(r.context_issues)||r.context_issues.length||r.pending_member_profile||!r.paid_at||
+       r.can_approve!==true||!Array.isArray(r.context_issues)||r.context_issues.length||r.pending_member_profile||!check.transferAt||
        !(Number(r.expected_amount_thb)>0)||Number(r.expected_amount_thb)!==check.amount)
       return {kind:'issue',label:'ข้อมูลหรือยอดอ้างอิงยังไม่ตรงครบ'};
     return {kind:'matched',label:'ลูกค้าและยอดตรง · ยังไม่พบสลิปซ้ำ · รอยืนยันเงินเข้า'};
@@ -320,9 +320,18 @@ const PAGE = `<!doctype html>
     if(data.amount_matches_record===false||Number(amountOf(r))>0&&amount!==Number(amountOf(r)))
       return {issue:'ยอดที่อ่านได้ '+money(amount)+' ไม่ตรงกับรายการ'};
     if(data.amount_matches_record!==true||!Number(amountOf(r)))return {amount,issue:'อ่านได้ '+money(amount)+' · ยังไม่มียอดยืนยันในระบบ'};
-    if(!Number.isFinite(Date.parse(read.paid_at))||Date.parse(read.paid_at)!==Date.parse(r.paid_at))
+    // The extractor returns a validated timestamp. A web form may only record the Bangkok day.
+    const ms=Date.parse(read.paid_at);
+    if(!Number.isFinite(ms)||!/[T].*(Z|[+-][0-9]{2}:[0-9]{2})$/.test(read.paid_at))
       return {amount,issue:'ตรวจวันและเวลาโอน'};
-    return {amount};
+    const web=['web','web_pay','web_upload'].includes(r.channel)||['mmd_web_payment_proof_v1','mmd_shop_payment_proof_v1'].includes(r.source_context);
+    const dayOnly=/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.paid_at);
+    const missing=r.paid_at==null||r.paid_at==='';
+    const matches=missing ? web : dayOnly
+      ? web && new Date(ms+7*3600000).toISOString().slice(0,10)===r.paid_at
+      : Date.parse(r.paid_at)===ms;
+    if(!matches)return {amount,issue:'ตรวจวันและเวลาโอน'};
+    return {amount,transferAt:missing?read.paid_at:r.paid_at};
   }
   function pendingScans(){
     return records.filter(r=>!fixedIssue(r)&&!scans.has(proofKey(r)));
@@ -409,9 +418,11 @@ const PAGE = `<!doctype html>
     return pick(r,['client_display','per_rename','remembered_name','client_name','customer_name'])||'ยังไม่ผูกลูกค้า';
   }
   function transferTime(r){
-    if(/^\\d{4}-\\d{2}-\\d{2}$/.test(r.paid_at||''))return 'วันที่โอน '+new Date(r.paid_at).toLocaleDateString('th-TH');const when=r.paid_at||r.received_at||r.created_at;
+    if(/^\\d{4}-\\d{2}-\\d{2}$/.test(r.paid_at||''))return 'วันที่โอน '+new Date(r.paid_at).toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'});
+    const fromImage=scans.get(proofKey(r))?.transferAt;
+    const when=r.paid_at||fromImage||r.received_at||r.created_at;
     if(!when||!Number.isFinite(Date.parse(when)))return '';
-    return (r.paid_at?'โอน ':'รับสลิป ')+new Date(when).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    return (r.paid_at?'โอน ':fromImage?'โอนตามรูป ':'รับสลิป ')+new Date(when).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   }
   function row(r){const a=href(r);if(!a)return null;const e=node('a','q-row');e.href=a;const who=node('span','q-person');who.append(node('strong','',customerDisplay(r)));who.append(node('b','',[channel(r),bindingLabel(r)||(r.slip_category&&categoryOf(r)!=='other'?labels[categoryOf(r)]:stageLabel(r.payment_stage)),jobText(r)].filter(Boolean).join(' · ')));
     if(!sessionFocus&&!proofFocus){

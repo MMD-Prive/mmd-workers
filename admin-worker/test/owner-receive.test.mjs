@@ -215,3 +215,27 @@ test("conflicting links, group evidence without direction and unavailable lookup
     assert.deepEqual([...f.writes,...f.payments],[]);
   }
 });
+
+test('web slip extraction verifies stored bytes before reading and never settles',async()=>{
+  const f=fixture(), bytes=Buffer.from('synthetic-slip');
+  const hash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+  const key='web-payment-proofs/2026/12/webproof_'+'a'.repeat(24)+'/original.jpg';
+  const envelope='schema=mmd_web_payment_proof_v1; r2_key='+key;
+  let reads=0;
+  f.proof.fields.channel='web_pay';
+  f.env.LINE_SLIP_EVIDENCE.get=async()=>({body:bytes,httpMetadata:{contentType:'image/jpeg'}});
+  f.env.SLIP_EXTRACTOR={fetch:async()=>{reads++;return Response.json({amount_thb:4000,paid_at:'2026-12-01T00:00:00Z'})}};
+  for(const suffix of ['', '; evidence_sha256=bad','; evidence_sha256='+'0'.repeat(64),
+    '; evidence_sha256='+hash+'; evidence_sha256='+hash]){
+    f.proof.fields.note=envelope+suffix;
+    assert.equal((await f.call('extract_evidence')).ok,false);
+  }
+  assert.equal(reads,0);
+  f.proof.fields.note=envelope+'; evidence_sha256='+hash;
+  const result=await f.call('extract_evidence');
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.equal(result.result.amount_thb,4000);
+  assert.equal(reads,1);
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.payments,[]);
+});

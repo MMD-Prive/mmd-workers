@@ -1622,7 +1622,13 @@ function parseNote(value) {
   if (!/^schema=mmd_(?:web|shop)_payment_proof_v1(?:;|$)/.test(raw)) return {};
   const note = {};
   for (const part of raw.split(";")) {
-    const match = /^\s*(schema|r2_key|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    const match = /^\s*(schema|r2_key|evidence_sha256|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    if (match?.[1] === "evidence_sha256") {
+      // Ambiguous or malformed metadata must never authorize extraction.
+      note.evidence_sha256 = !Object.hasOwn(note, "evidence_sha256") && /^[a-f0-9]{64}$/i.test(match[2])
+        ? match[2].toLowerCase() : "";
+      continue;
+    }
     if (!match || Object.hasOwn(note, match[1])) continue;
     note[match[1]] = match[2];
   }

@@ -405,3 +405,20 @@ test("Money Control owner receipt needs one exact proof_id, a confirm step and a
   assert.match(html, /wanted!==got/);
   assert.match(html, /ไม่ตรงกับที่ตรวจ/);
 });
+
+test('web scans compare Bangkok days and use image time only for absent dates',async()=>{
+  const dates=['2026-12-20',null,'2026-12-19','2026-12-20T00:01:00+07:00','invalid'];
+  const items=dates.map((paid_at,i)=>({...pendingSlip(String(i)),channel:'web_pay',paid_at,pending_cents:150000}));
+  const {elements}=await sessionUI({ok:true,items},200,'',b=>scanResponse(b,{
+    extraction:{amount_thb:1500,paid_at:'2026-12-19T17:00:00Z'}}));
+  assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 2/);
+  assert.match(contentOf(elements.get('q-list')),/โอนตามรูป/);
+  assert.equal(items[1].paid_at,null);
+  assert.match(contentOf(elements.get('slip-totals')),/3,000[.]00 บาท.*ไม่รวมยอด 3 ใบ/);
+});
+test('missing image timestamp and undated LINE slips remain under review',async()=>{
+  const items=[{...pendingSlip('web'),channel:'web_pay',paid_at:null},{...pendingSlip('line'),paid_at:null}];
+  const {elements}=await sessionUI({ok:true,items},200,'',b=>scanResponse(b,b.proof_id==='web'
+    ?{extraction:{amount_thb:1500,paid_at:''}}:{}));
+  assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 0/);
+});
