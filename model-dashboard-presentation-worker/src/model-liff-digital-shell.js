@@ -264,13 +264,13 @@ export function modelLiffDigitalBootstrapHtml({
     ${publicJobApplicant ? '<div class="mmd-welcome-art"><img src="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6abe018f9cd0657b75e96242_Bangkok%2027-p-800.webp" alt="" width="500" height="281" decoding="async"/><span>MY MODEL</span></div>' : ""}
     <p class="mmd-digital-kicker">${kicker}</p>
     <h1 class="mmd-digital-title">${title}</h1>
-    <p class="mmd-digital-sub">${copy}</p>
+    <p class="mmd-digital-sub" id="handoff-sub">${copy}</p>
     ${publicJobApplicant ? '<ol class="mmd-welcome-steps" aria-label="ขั้นตอนเริ่มต้น"><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>ส่งข้อมูล</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>เปอร์ดูให้</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3"/></svg><span>คุยต่อ</span></li></ol>' : ''}
     <section class="mmd-digital-card" aria-live="polite">
       <div class="mmd-digital-row">
         <span class="mmd-digital-orb" aria-hidden="true"></span>
         <div>
-          <strong id="status">${statusLead}</strong>\n          <p>${statusHelp}</p>
+          <strong id="status">${statusLead}</strong>\n          <p id="handoff-help">${statusHelp}</p>
         </div>
       </div>
       <div class="mmd-digital-meter" id="loading-meter" aria-hidden="true"><span></span></div>
@@ -340,10 +340,21 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
       if(!plainLineEntry || typeof window.liff.isInClient!=="function" || window.liff.isInClient()!==false)return false;
       var key="my-model:line-handoff:v1";
       var now=Date.now();
-      if(now-Number(window.sessionStorage.getItem(key)||0)<120000)return false;
-      window.sessionStorage.setItem(key,String(now));
-      window.location.replace(${safeFallback});
-      setTimeout(function(){showFailure("line_redirect_timeout");},12000);
+      var recent=now-Number(window.sessionStorage.getItem(key)||0)<120000;
+      if(!recent){
+        window.sessionStorage.setItem(key,String(now));
+        window.location.replace(${safeFallback});
+      }
+      // LINE can keep this webview alive under the Mini App. Elapsed time
+      // tells us nothing about the result. Leave a manual link on return.
+      if(meter)meter.hidden=true;
+      pill.textContent="MY MODEL";
+      document.getElementById("handoff-sub").hidden=true;
+      status.textContent="ถ้าแอปยังไม่เปิด ให้กดปุ่มด้านล่าง";
+      document.getElementById("handoff-help").textContent="ถ้าใช้งานเสร็จแล้ว ปิดหน้านี้ได้เลยครับ";
+      detail.textContent="";
+      fallback.textContent="เปิด MY MODEL";
+      fallback.hidden=false;
       return true;
     }catch(_){return false;}
   }` : ""}
