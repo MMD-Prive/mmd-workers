@@ -1,6 +1,7 @@
 import currentWorker from "./front-gate-index.js";
 import { isMarkedApplyProfileImage } from "./kenji-line-intake-commands.mjs";
 export { KenjiModelIdempotency } from "./front-gate-index.js";
+import { memberWorldForPackage } from "../../shared/member-worlds.mjs";
 import { classifyPaymentOpsRoute, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
 import { bindLineJobEvidence } from "./line-job-evidence-binding.mjs";
 import { analyzeProductionPaymentProof } from "./payment-proof-intelligence.mjs";
@@ -688,6 +689,26 @@ function webTwinOpsText(evidence, result, summary, customer, twin) {
   ].join("\n");
 }
 
+// Route a price match for human review only. Never change proof classification or settlement.
+function membershipReviewHint(evidence, route, result) {
+  const a = evidence.analysis;
+  const job = a?.job_correlation;
+  if (evidence.sourceType !== "user" || evidence.sourceContext !== "direct_user_image_without_context"
+    || asString(evidence.paymentContextText) || result.deduped || a?.web_slip_twin
+    || route.should_alert !== false || route.reason !== "amount_matches_membership_but_context_unconfirmed"
+    || a?.classification?.image_class !== "bank_transfer_slip" || a.proof_precheck?.status !== "clear"
+    || a.customer?.status !== "matched" || !(a.links?.client || a.links?.member)
+    || a.links.session || a.links.payment || a.links.renewal || a.session_binding?.session_id
+    || a.canonical_payment?.status !== "unresolved" || a.canonical_payment.reason !== "explicit_session_or_exact_duplicate_required"
+    || a.payment_intelligence?.tracking_kind !== "unresolved_payment"
+    || job?.status !== "unresolved" || job.candidate_count !== 0 || job.selected || job.candidates?.length
+    || !Number.isInteger(Number(a.extraction?.amount_thb))) return "";
+  const tier = memberWorldForPackage(route.inference?.inferred_package_code);
+  if (!tier) return "";
+  const intent = route.inference.inferred_intent === "renewal" ? "ต่ออายุ" : "สมัครใหม่";
+  return `${tier[0] === "public" ? "CURATED" : "SĪGIL"} ${tier[1]} · ราคาสำหรับ${intent}`;
+}
+
 async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   if (result?.deduped === true && !result?.proofId && evidence.analysis?.proof_precheck?.status !== "duplicate") return { skipped: true, reason: "deduped" };
   const chatId = paymentOpsChatId(env);
@@ -697,8 +718,9 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   const analysis = evidence.analysis || {};
   const route = analysis.ops_route || evidence.paymentOpsRoute || classifyPaymentOpsRoute({ source_context: evidence.sourceContext, context_text: evidence.paymentContextText });
   const extraction = analysis.extraction || {};
-  const isMembership = route.should_alert !== true
-    && (route.topic === "membership" || hasMembershipPaymentContext(evidence.paymentContextText));
+  const hint = membershipReviewHint(evidence, route, result);
+  const isMembership = Boolean(hint) || (route.should_alert !== true
+    && (route.topic === "membership" || hasMembershipPaymentContext(evidence.paymentContextText)));
   const threadId = isMembership ? membershipOpsThreadId(env) : paymentOpsThreadId(env);
   const purpose = asString(analysis.payment_intelligence?.inferred_label) || membershipInferenceLabel(route.inference) || (isMembership ? "Membership / Renewal" : "Payment / Service");
   const summary = paymentProofOpsSummary({ customer: { display_name: evidence.payerName, ...analysis.customer }, extraction, intelligence: analysis.payment_intelligence, copy: PAYMENT_PROOF_OPS_COPY_TH });
@@ -731,26 +753,28 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   const directionUnknown = evidence.sourceType === "group" && route.should_alert !== true && !twin
     && analysis.classification?.image_class === "bank_transfer_slip" && unresolved && analysis.proof_precheck?.status !== "duplicate";
   if (directionUnknown) nextStep = "ดูว่าเป็นเงินลูกค้าเข้า หรือเงินจ่ายโมเดล ถ้าเป็นเงินจ่ายโมเดล อย่ากดยืนยันเงินเข้า";
+  if (hint) nextStep = "ตรวจแชตและประวัติสมาชิก หากตรงกันให้เลือก «ค่าสมาชิก» ใน Admin แล้วตรวจผู้ชำระ แพ็กเกจ และยอดเข้าธนาคาร หากไม่ชัดเจนให้ถามลูกค้าก่อน";
   const text = twin ? webTwinOpsText(evidence, result, summary, customer, twin) : [
+    hint ? "🧾 พบลูกค้าแล้ว · รอตรวจค่าสมาชิก" :
     analysis.classification?.image_class === "bank_transfer_slip"
       ? (directionUnknown ? "↔️ สลิปจากกลุ่ม LINE · ยังไม่รู้ว่าเงินเข้าหรือจ่ายโมเดล" : unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
     `ลูกค้า: ${customer}`,
     ...(membershipDetails ? [`ชื่อ LINE: ${membershipDetails.line_display_name || "ยังไม่พบ"}`] : []),
     `ยอด: ${summary.amount}`,
     `สถานะเงิน: ${summary.bankStatus}`,
-    ...(isMembership ? [
+    ...(hint ? [`ยอดตรงกับ ${hint}`, "คาดจากยอดเท่านั้น · ยังไม่เปิดสิทธิ์"] : isMembership ? [
       `แพ็กเกจตามข้อมูลสลิป: ${({ standard: "Standard", premium: "Premium" })[membershipDetails?.package_code] || "รอตรวจสอบ"}`,
       `ประเภทเงิน: ${unresolved ? "รอตรวจสอบ" : category}`,
     ] : []),
-    "ได้รับสลิปแล้ว · รอเช็กยอด",
+    !hint && "ได้รับสลิปแล้ว · รอเช็กยอด",
     `ขั้นต่อไป: ${nextStep}`,
     `เปิดรายการในหลังบ้าน: ${analysis.proof_precheck?.review_url || paymentProofReviewUrl(result.proofId || evidence.proofId)}`,
     ...proofPrecheckLines(analysis.proof_precheck),
-    `ประเภท: ${category}`,
+    !hint && `ประเภท: ${category}`,
     ...(!isMembership ? paymentJobCorrelationLines(analysis) : []),
     `ที่มา: ${evidence.sourceType === "user" ? "แชต LINE OA" : "กลุ่มชำระเงิน LINE"}`,
     `รหัสหลักฐาน: ${evidence.proofId}`,
-    unresolved ? `เบาะแสเท่านั้น: ${purpose}` : `ผลจัดประเภท: ${purpose} (${route.reason})`,
+    hint ? "" : unresolved ? `เบาะแสเท่านั้น: ${purpose}` : `ผลจัดประเภท: ${purpose} (${route.reason})`,
   ].filter(Boolean).join("\n");
   const notificationPurpose = paymentNotificationPurpose({ isMembership, settlementStatus: settlement?.status });
   const main = await sendOpsMessage(env, { chatId, threadId, flow: isMembership ? "membership" : "payment_proof", text, eventKey: evidence.proofId, purpose: notificationPurpose });
