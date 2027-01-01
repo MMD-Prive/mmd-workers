@@ -299,3 +299,48 @@ test("LINE IDs, timestamps and links cannot become spend or points",()=>{
   assert.equal(read("งาน 25,000 บาท ref 6746855").service_amount_thb,25000);
   assert.equal(read("งาน ฿47,500.50").service_amount_thb,47500.5);
 });
+
+test("repeat login preserves a reversed history lot while its source review remains approved", async () => {
+  const db = new FakeDb();
+  const wallet = { member_id: "MMD-FIXTURE" };
+  db.rows("tblVv58TCbwh5j1fS").push({ id: CLIENT_ID, fields: { line_user_id: LINE_ID } });
+  db.rows("tblgWc5VRon5o8Mhk").push({ id: "recMemberFixture", fields: wallet });
+  const inbox = {
+    id: "recInboxFixture",
+    fields: { intent: "service", payload_json: JSON.stringify({ source_message_id: "63187141234567890" }) },
+  };
+  db.rows("tblFHmfpB2TTrzO2e").push(inbox);
+  const [candidate] = await __test.normalizeAndDedupeCandidates([consoleInboxCandidate(inbox, CLIENT_ID, LINE_ID)]);
+  const review = { id: "recReviewFixture", fields: {
+    history_review_id: candidate.history_review_id, review_status: "approved",
+    approved_points_eligible_amount_thb: 6318714,
+  } };
+  db.rows("tblnpDFQMpo8AmNQv").push(review);
+  const ledger = db.rows("tbl5dfnwjUFMLbnWL");
+  ledger.push({ id: "recReversed", fields: { ...wallet, points: 63187, eligible_amount_thb: 6318714,
+    idempotency_key: `historical_note_total_v2:${CLIENT_ID}`, transaction_status: "reversed",
+    reversed_at: "2026-09-10T00:00:00Z", posted_at: "2026-09-01T00:00:00Z", expires_at: "2027-09-01T00:00:00Z",
+  } });
+  ledger.push({ id: "recOther", fields: { ...wallet, points: 24, transaction_status: "posted" } });
+  const before = structuredClone(ledger);
+  for (const day of ["14", "15"]) {
+    const result = await runMemberHistoryRecovery({
+      store: db, lineUserId: LINE_ID, memberId: wallet.member_id, now: new Date(`2026-09-${day}T08:00:00Z`),
+    });
+    assert.equal(result.trigger, "login");
+    assert.equal(result.current_points_total, 24);
+    assert.deepEqual(ledger, before);
+    assert.equal(result.historical_points_added, 0);
+    assert.equal(db.rows("tblnpDFQMpo8AmNQv").length, 1);
+    assert.equal(review.fields.review_status, "approved");
+  }
+});
+
+test("explicit zero and malformed structured amounts cannot award fallback points", () => {
+  for (const amount of [0, "ref6318714"]) {
+    const candidate = consoleInboxCandidate({ fields: {
+      intent: "service", service_amount_thb: amount, note: "งาน 4,500 บาท",
+    } }, CLIENT_ID, LINE_ID);
+    assert.equal(candidate.points_eligible_amount_thb, 0);
+  }
+});

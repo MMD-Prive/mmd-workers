@@ -435,6 +435,18 @@ async function reconcileHistoricalPointsTotal({ db, wallet, clientId, pointsTarg
     formula: walletFormula(wallet),
     maxRecords: 2000,
   });
+  const existing = rows.find((row) => clean(row?.fields?.idempotency_key) === aggregateKey) || null;
+  if (existing && (clean(existing.fields.reversed_at)
+      || selectName(existing.fields.transaction_status || existing.fields.status).toLowerCase() === "reversed")) {
+    // A login may refresh source reviews, but it cannot reopen a reversed ledger key.
+    return {
+      ok: true,
+      desired_points: pointsTarget.points,
+      desired_eligible_amount_thb: pointsTarget.eligible_amount_thb,
+      historical_points_added: 0,
+      current_points_total: Math.max(0, rows.reduce((sum, row) => sum + activePostedPoints(row.fields, now), 0)),
+    };
+  }
   const otherHistorical = rows.filter((row) => {
     const fields = row?.fields || {};
     const key = clean(fields.idempotency_key);
@@ -447,7 +459,6 @@ async function reconcileHistoricalPointsTotal({ db, wallet, clientId, pointsTarg
   const otherHistoricalSpend = otherHistorical.reduce((sum, row) => sum + historicalEligibleSpend(row?.fields), 0);
   const aggregatePoints = Math.max(0, pointsTarget.points - Math.max(0, otherHistoricalPoints));
   const aggregateSpend = Math.max(0, roundMoney(pointsTarget.eligible_amount_thb - Math.max(0, otherHistoricalSpend)));
-  const existing = rows.find((row) => clean(row?.fields?.idempotency_key) === aggregateKey) || null;
   const previousPoints = existing ? Number(existing.fields?.points || 0) : 0;
   const unchanged = existing && previousPoints === aggregatePoints && Number(existing.fields?.eligible_amount_thb || 0) === aggregateSpend;
   const fields = compact({
@@ -630,10 +641,11 @@ export function consoleInboxCandidate(record, clientId, lineUserId = "") {
   if (!rawNote && !intent) return null;
   const cancellationText = `${intent}\n${rawNote}\n${fields.status || payload.status || ""}`;
   const cancelled = detectExplicitCancellation(cancellationText);
-  const amount = money(
-    fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
-      ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb,
-  ) || extractAmount(rawNote);
+  const structuredAmount = fields.service_amount_thb ?? fields.points_eligible_amount_thb ?? fields.amount_thb
+    ?? payload.service_amount_thb ?? payload.points_eligible_amount_thb ?? payload.amount_thb;
+  const amount = structuredAmount == null || structuredAmount === ""
+    ? extractAmount(rawNote)
+    : structuredHistoryAmount(structuredAmount);
   const explicitDate = yyyyMmDd(fields.service_date || fields.job_date || payload.service_date || payload.job_date || extractDate(rawNote));
   const likelyJob = isLikelyJobNote(rawNote, intent, amount, explicitDate);
   if (!likelyJob && !cancelled) return null;
@@ -669,6 +681,14 @@ function isLikelyJobNote(rawNote, intent, amount, date) {
   if (date && amount > 0) return true;
   if (amount > 0 && /(?:งาน|บริการ|ใช้บริการ|คิว|นัด|จอง|session|booking|job|service|completed|เสร็จ|เรียบร้อย)/i.test(rawNote)) return true;
   return /(?:งานเสร็จ|ใช้บริการแล้ว|บริการเรียบร้อย|ปิดงาน|completed service)/i.test(rawNote);
+}
+
+function structuredHistoryAmount(value) {
+  if (typeof value !== "string" && typeof value !== "number") return 0;
+  const token = String(value).trim();
+  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(token)) return 0;
+  const amount = Number(token.replace(/,/g, ""));
+  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : 0;
 }
 
 function extractAmount(value) {
