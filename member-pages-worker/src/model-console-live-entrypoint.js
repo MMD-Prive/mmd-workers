@@ -1,3 +1,5 @@
+import { withAccountEpoch } from '../../member-dashboard-chat-worker/src/my-mmd-session-epoch.mjs';
+import { handleMemberProfiles, MEMBER_PROFILES_PANEL_PATH } from './member-profiles.js';
 import { withMembershipOffers } from './membership-promotions-client.js';
 import { handleMemberEmailRecovery } from './member-email-recovery.js';
 import {memberJobHistory} from './owned-job-history.js';
@@ -35,6 +37,9 @@ const pages = {
   ...live,
   async fetch(request,env={},ctx) {
     const url=new URL(request.url);
+    // Only the apex shell is new. Keep the deployed list and photo authorization paths.
+    if (url.pathname.replace(/\/+$/, '') === MEMBER_PROFILES_PANEL_PATH)
+      return handleMemberProfiles(request,env,{readSession:readMemberAppSession});
     // Dispatch the reviewed guard before the frozen live baseline.
     if(isDriveReconcileRequest(request))return handleDriveReconcile(request,env);
     if(isTmibReaderPath(url.pathname))return handleTmibReader(request,env,readMemberAppSession,readCanonicalMemberProfile);
@@ -120,10 +125,11 @@ const pages = {
   },
 };
 
-export default {
+// Signal actual session changes, including login and logout served by the live baseline.
+export default withAccountEpoch({
   ...pages,
   fetch: (request,env={},ctx) => withMembershipOffers(request,env,() => pages.fetch(request,env,ctx)),
-};
+});
 
 // Private RPC for the staging gateway. Only a display summary crosses the binding.
 import {WorkerEntrypoint} from 'cloudflare:workers';

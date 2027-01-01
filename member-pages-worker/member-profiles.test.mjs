@@ -41,3 +41,29 @@ test('reject browser identity claims, cross-site requests and unsupported method
   const s=setup();for(const r of [req('?tier=premium'),req('',{headers:{origin:'https://evil.example'}}),req('/big/photo',{headers:{'sec-fetch-site':'cross-site'}})])assert.equal((await handleMemberProfiles(r,s.env,s.deps)).status,403);
   assert.equal((await handleMemberProfiles(req('',{method:'POST'}),s.env,s.deps)).status,405);assert.deepEqual(s.counts(),{reads:0,bytes:0});assert.equal(isMemberProfilesRequest(req('/big/photo')),true);
 });
+
+test('the isolated apex panel is a no-store shell and never includes profile data',async()=>{
+  const s=setup();
+  for(const lineUserId of [line,null]){
+    const res=await handleMemberProfiles(req('/panel'),s.env,{readSession:async()=>lineUserId?{lineUserId}:null});
+    assert.equal(res.status,200);
+    assert.match(res.headers.get('content-type'),/^text\/html/);
+    assert.match(res.headers.get('cache-control'),/no-store/);
+    assert.match(res.headers.get('content-security-policy'),/frame-ancestors https:\/\/www\.mmdbkk\.com;/);
+    assert.equal(res.headers.get('access-control-allow-origin'),null);
+    const html=await res.text();
+    assert.ok(!html.includes(line));
+    assert.doesNotMatch(html,/Big|pmua_TestAsset|__Host-mmd_liff_session/);
+    assert.match(html,lineUserId?/resume = true;/:/resume = false;/);
+  }
+  assert.deepEqual(s.counts(),{reads:0,bytes:0});
+  const wrong=new Request('https://www.mmdbkk.com/member/api/liff/profiles/panel');
+  assert.equal((await handleMemberProfiles(wrong,s.env,s.deps)).status,404);
+  for(const path of ['/panel','','/big/photo']){
+    const cross=req(path,{headers:{origin:'https://www.mmdbkk.com'}});
+    assert.equal((await handleMemberProfiles(cross,s.env,s.deps)).status,403);
+    const denied=req(path,{headers:{'sec-fetch-site':'cross-site'}});
+    assert.equal((await handleMemberProfiles(denied,s.env,s.deps)).status,403);
+  }
+  assert.deepEqual(s.counts(),{reads:0,bytes:0});
+});
