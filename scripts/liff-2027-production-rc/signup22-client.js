@@ -324,7 +324,7 @@ function statusRecovery(data) {
   const allowed = data?.member_resolved === false && screen?.key === 'status_unresolved' &&
     typeof binding === 'string' && binding.trim() && Array.isArray(screen.actions) &&
     screen.actions.some(a => a?.id === 'recovery_evidence' && a.method === 'POST' && a.endpoint === endpoint);
-  page(6, allowed ? 'กรอกข้อมูลที่เคยใช้สมัคร 1–2 อย่าง เพื่อให้เปอร์ตรวจบัญชีเดิมครับ ไม่ต้องสมัครหรือชำระเงินซ้ำ'
+  page(6, allowed ? 'กรอกข้อมูลที่เคยใช้สมัครอย่างน้อย 1 ช่อง (กรอกได้ครบทั้ง 3 ช่อง) เพื่อให้เปอร์ตรวจบัญชีเดิมครับ ไม่ต้องสมัครหรือชำระเงินซ้ำ'
     : 'ยังตรวจสอบสิทธิ์ไม่ได้ครับ กรุณายืนยัน LINE อีกครั้ง ไม่ต้องสมัครหรือชำระเงินซ้ำ');
   const heroPhoto = document.querySelector('#art .hero img'), oldPhoto = heroPhoto.src;
   heroPhoto.onerror = () => { heroPhoto.onerror = null; heroPhoto.style.objectPosition = ''; heroPhoto.src = oldPhoto };
@@ -357,8 +357,8 @@ function statusRecovery(data) {
     event.preventDefault();
     if (busy || !form.isConnected) return;
     const evidence = fields.map(input => [input.name, input.value.trim()]).filter(([, value]) => value);
-    if (evidence.length < 1 || evidence.length > 2) {
-      note.textContent = 'กรุณากรอกข้อมูลเดิม 1–2 อย่างครับ';
+    if (evidence.length < 1) {
+      note.textContent = 'กรุณากรอกข้อมูลเดิมอย่างน้อย 1 ช่องครับ';
       return;
     }
     busy = send.disabled = back.disabled = true;

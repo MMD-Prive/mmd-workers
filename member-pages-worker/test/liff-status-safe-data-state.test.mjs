@@ -13,7 +13,7 @@ function jsonResponse(payload, status = 200) {
 const RECOVERY_REQUIRED_FIELDS = ["email", "phone", "nickname"];
 const COMPACT_COPY = [
   "ยืนยัน LINE สำเร็จแล้ว",
-  "กรอก 1–2 อย่างที่เคยให้ไว้: อีเมล / เบอร์ / ชื่อเล่นหรือนามแฝง แล้วกด Verify",
+  "กรอกอย่างน้อย 1 ช่องที่เคยให้ไว้ (กรอกได้ครบทั้ง 3 ช่อง): อีเมล / เบอร์ / ชื่อเล่นหรือนามแฝง แล้วกด Verify",
 ];
 
 test("unmatched LINE-verified MY MMD status returns safe pending state with compact recovery copy", async () => {
