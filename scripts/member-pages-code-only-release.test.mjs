@@ -568,7 +568,7 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   const profiles=source.match(/^  profiles-4030-upload:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
   assert.ok(profiles, 'missing profiles upload job');
   const shaChecks=text=>(text.match(/inputs\.approved_sha == github\.sha/g)||[]).length;
-  assert.equal(shaChecks(source),20);
+  assert.equal(shaChecks(source),21);
   assert.equal(shaChecks(profiles),1);
   const promotion=source.match(/^  profiles-4030-promote:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
   assert.ok(promotion);
@@ -585,8 +585,12 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   assert.match(source,/EXPECTED_VERSION: \$\{\{ inputs\.expected_version \}\}/);
   assert.match(source,/EXPECTED_DEPLOYMENT: \$\{\{ inputs\.expected_deployment \}\}/);
   const credentials=text=>[...text.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]);
-  assert.deepEqual(credentials(source),Array(22).fill('CLOUDFLARE_API_TOKEN'));
+  assert.deepEqual(credentials(source),Array(23).fill('CLOUDFLARE_API_TOKEN'));
   assert.deepEqual(credentials(profiles),['CLOUDFLARE_API_TOKEN']);
+  const recovery=source.slice(source.indexOf('  recovery-4040-release:'));
+  assert.deepEqual(credentials(recovery),['CLOUDFLARE_API_TOKEN']);
+  assert.match(recovery,/needs: \[production-approval\]\s+environment: member-pages-code-only-owner/);
+  assert.match(recovery,/inputs\.execution_mode == 'recovery-4040-release'/);
   assert.deepEqual(credentials(promotion),['CLOUDFLARE_API_TOKEN']);
   assert.deepEqual(promotion.split(/^      - /m).filter(step=>credentials(step).length).map(step=>step.split('\n')[0]),
     ['name: Verify both versions and promote the reviewed profiles patch']);
