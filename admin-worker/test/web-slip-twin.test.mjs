@@ -96,3 +96,37 @@ test("the Telegram alert says it is the website slip and links to it", async () 
   await LINE_GROUP_INGRESS_INTERNALS.notifyPaymentProofOps(env, { ...evidence(undefined), sourceType: "group" }, {});
   assert.match(messages[2].text, /ยังไม่รู้ว่าเงินเข้าหรือจ่ายโมเดล/); assert.match(messages[2].text, /อย่ากดยืนยันเงินเข้า/);
 });
+
+test("Telegram distinguishes pending and verified web twins without requesting a second receipt", async () => {
+  const messages = [];
+  const env = {
+    AUTH_SERVICE_LINE_TO_TELEGRAM: "t", TELEGRAM_OPS_CHAT_ID: "-1",
+    TELEGRAM_WORKER: { async fetch(request) {
+      messages.push((await request.json()).text);
+      return Response.json({ ok: true });
+    } },
+  };
+  for (const status of ["pending", "verified"]) {
+    const twin = findWebTwin(lineSlip(line()), [web({ status })]);
+    await LINE_GROUP_INGRESS_INTERNALS.notifyPaymentProofOps(env, {
+      proofId: close.proof_id, sourceType: "user", payerName: "Sample Oat",
+      analysis: {
+        classification: { image_class: "bank_transfer_slip" },
+        extraction: { amount_thb: 2999 }, web_slip_twin: twin,
+        customer: { status: "matched", display_name: "Sample Oat" },
+        links: { client: "recClient00000001" },
+      },
+    }, {});
+  }
+  assert.equal(messages.length, 2);
+  for (const text of messages) {
+    assert.match(text, /ยอด: 2,999 บาท · อย่านับซ้ำ/);
+    assert.ok(text.includes("เลขอ้างอิงบิล: pay_1"));
+    assert.match(text, new RegExp("เปิดใบเว็บ: .*proof_id=" + close.web_proof_id));
+    assert.match(text, new RegExp("เปิดใบ LINE: .*proof_id=" + close.proof_id));
+    assert.doesNotMatch(text, /evidence_sha256|r2_key/);
+  }
+  assert.match(messages[0], /รอยืนยันเงินเข้า[\s\S]*ยืนยันเงินเข้าที่ใบเว็บใบเดียว/);
+  assert.match(messages[1], /ยืนยันเงินเข้าแล้ว[\s\S]*ขั้นต่อไป: ปิดใบ LINE นี้ว่าซ้ำ/);
+  assert.doesNotMatch(messages[1], /ยืนยันเงินเข้าที่ใบเว็บใบเดียว/);
+});
