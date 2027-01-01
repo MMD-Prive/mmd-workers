@@ -362,9 +362,32 @@ export async function handleStagingIntake(request, env) {
   return json({ ok: true, accepted: true, state: "queued", proof_id: proofId, run_id: runId }, 202);
 }
 
+async function qaWebhook(request,env,ctx){
+  const bridge=env.KENJI_QA;
+  if(env.MMD_RUNTIME_SCOPE!=="staging"||!bridge||!ctx)return json({ok:false},503);
+  if(!request.headers.get("content-type")?.startsWith("application/json")||Number(request.headers.get("content-length"))>65536)return json({ok:false},400);
+  const raw=await request.arrayBuffer(),sig=request.headers.get("x-line-signature")||"";
+  if(raw.byteLength>65536)return json({ok:false},413);
+  const {status,ids}=await bridge.check(raw,sig);
+  if(status!==200)return json({ok:false},status);
+  for(const id of ids)ctx.waitUntil((async()=>{
+    const media=await bridge.image(raw,sig,id);
+    let extraction={};
+    if(media){
+      const job={mime_type:media.type,byte_size:media.bytes.byteLength,run_id:crypto.randomUUID()};
+      const ocr=await callExtractor(env,"/v1/extract/ocr",media.bytes,job);
+      if(ocr.ok)extraction=normalizedExtraction(ocr.result,"ocr");
+    }
+    return bridge.preview(raw,sig,id,extraction.amount_thb??null,extraction.paid_at??"");
+  })().catch(()=>false));
+  return json({ok:true});
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.origin==="https://mmd-line-slip-intake-staging.malemodel-bkk.workers.dev"&&url.pathname==="/v1/staging/kenji-line"&&request.method==="POST")
+      return qaWebhook(request,env,ctx).catch(()=>json({ok:false},503));
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, worker: WORKER_NAME, runtime_scope: clean(env.MMD_RUNTIME_SCOPE) || "unknown" });
     }
