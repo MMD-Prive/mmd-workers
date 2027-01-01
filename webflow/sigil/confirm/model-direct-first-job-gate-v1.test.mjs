@@ -1,4 +1,5 @@
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -47,4 +48,41 @@ test("job-model return_to carries only the signed token so MY MODEL accepts it",
   assert.match(confirm, /function modelReturnTo\(token\) \{\s*return "\/sigil\/confirm\/job-model\?t=" \+ encodeURIComponent\(token\);\s*\}/);
   assert.match(runtime, /function b\(e\)\{return"\/sigil\/confirm\/job-model\?t="\+encodeURIComponent\(e\)\}/);
   assert.doesNotMatch(runtime, /function b\(e\)\{[^}]*lang/);
+});
+
+test("an expired model session offers LINE verification with a valid return target in both languages", async () => {
+  const runtime = readFileSync(new URL("./job-model-runtime-v1.js", import.meta.url), "utf8");
+  const gate = runtime.split(/\/\* script: [^*]+ \*\/\n/)[1];
+  const worker = readFileSync(new URL("../../../model-dashboard-presentation-worker/src/index.js", import.meta.url), "utf8");
+  const normalize = runInNewContext("(" + worker.match(/function normalizeModelConfirmationReturnTo[\s\S]*?\n}\n/)[0] + ")", { URL });
+  for (const lang of ["th", "en"]) {
+    const token = "fixture_" + lang + ".test";
+    const location = new URL("https://qa.test/sigil/confirm/job-model?t=" + token + "&lang=" + lang);
+    const links = [], requests = [];
+    const document = {
+      getElementById: () => ({}), querySelector: () => null,
+      body: { appendChild() {} },
+      createElement(tag) {
+        const node = { style: {}, append() {}, appendChild() {}, prepend() {}, setAttribute() {}, replaceChildren() {} };
+        if (tag === "a") links.push(node);
+        return node;
+      },
+    };
+    const window = { fetch: async url => {
+      requests.push(new URL(url).pathname);
+      return Response.json({ error: "model_session_expired" }, { status: 401 });
+    } };
+    runInNewContext(gate, { location, window, document, URL, Request, setTimeout, clearTimeout });
+    await assert.rejects(window.fetch("https://qa.test/v1/confirm/details", {
+      method: "POST", body: JSON.stringify({ expected_role: "model", t: token }),
+    }), /model_session_expired/);
+    assert.deepEqual(requests, ["/v1/model/direct-job-gate/status"]);
+    const login = new URL(links.find(a => a.href.startsWith("https://miniapp.line.me/")).href);
+    assert.equal(login.searchParams.get("handoff"), "job-confirmed");
+    assert.equal(login.searchParams.get("lang"), lang);
+    const back = login.searchParams.get("return_to");
+    assert.equal(back, "/sigil/confirm/job-model?t=" + token);
+    assert.equal(normalize(back), back);
+    assert.equal(normalize(back + "&lang=" + lang), "");
+  }
 });
