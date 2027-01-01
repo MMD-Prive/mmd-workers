@@ -10,14 +10,18 @@ export async function verifyQA(env,links,raw,sig){
     links[1][1]!=="qa-private-line-second-fixture"||!validId(links[1][0])||links[0][0].toLowerCase()===links[1][0].toLowerCase())return {status:503};
   if(!(raw instanceof ArrayBuffer)||raw.byteLength===0||raw.byteLength>65536)return {status:400};
   if(typeof sig!=="string"||!/^[A-Za-z0-9+/]{43}=$/.test(sig))return {status:400};
-  if(secret===env.QA_KENJI_LINE_ACCESS_TOKEN.trim()||/\s/.test(secret))return {status:503};
+  if(secret===env.QA_KENJI_LINE_ACCESS_TOKEN.trim()||/\s/.test(secret))return {status:500};
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
   if(!await crypto.subtle.verify("HMAC",key,Uint8Array.from(atob(sig),x=>x.charCodeAt(0)),raw))return {status:401};
   const data=JSON.parse(new TextDecoder().decode(raw)),id=links[1][0];
   if(!Array.isArray(data.events)||!validId(data.destination))return {status:400};
+  // Signed LINE verification has no events. Do not wait for secondary API calls.
+  if(data.events.length===0)return {status:200,ids:[]};
   const headers={Authorization:"Bearer "+env.QA_KENJI_LINE_ACCESS_TOKEN.trim().replace(/^Bearer +/i,"")};
-  const get=async url=>fetch(url,{headers,redirect:"error"});
-  const info=await (await get(api+"info")).json();
+  const get=async url=>fetch(url,{headers,redirect:"manual"});
+  const botResponse=await get(api+"info");
+  if(!botResponse.ok)return {status:502};
+  const info=await botResponse.json();
   if(info.userId!==data.destination||info.basicId!=="@009aubub"||info.displayName!=="KenjiQA")return {status:403};
   const events=data.events.filter(e=>e?.mode==="active"&&e.type==="message"&&e.source?.type==="user"&&e.source.userId===id&&
     e.message?.type==="image"&&e.message.contentProvider?.type==="line"&&/^\d{1,30}$/.test(e.message.id)&&
@@ -53,7 +57,7 @@ export async function qaReceiptPreview(auth,id,amount,paidAt){
     const time=new Intl.DateTimeFormat("th-TH",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Bangkok"}).format(new Date(paidAt));
     message="อ่านได้ "+amount+" บาท เวลาไทย "+time+" ราคาตรงกับ "+pkg+" "+(intent==="signup"?"สมัครใหม่":"ต่ออายุ")+" เบื้องต้น\nจำลองใบรับเงินและสิทธิ์ Drive / Telegram ผ่าน";
   }
-  const res=await fetch(api+"message/reply",{method:"POST",redirect:"error",headers:{...auth.headers,"Content-Type":"application/json"},
+  const res=await fetch(api+"message/reply",{method:"POST",redirect:"manual",headers:{...auth.headers,"Content-Type":"application/json"},
     body:JSON.stringify({replyToken:event.replyToken,messages:[{type:"text",text:"[KenjiQA] "+message+"\nยังไม่ยืนยันเงินเข้า ไม่มีการเปิดสิทธิ์จริง"}]})});
   return res.ok;
 }

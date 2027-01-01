@@ -41,3 +41,11 @@ test("only private fresh Hiright images reach staging OCR and reply",async t=>{
  }
  assert.equal(messages.length,5);
 });
+
+test("signed verification is independent of bot profile availability",async t=>{
+ const spy=t.mock.method(globalThis,"fetch",async()=>{throw Error("unavailable")});
+ const [raw,sig]=await sign([]);
+ assert.deepEqual(await verifyQA(env,links,raw,sig),{status:200,ids:[]});
+ assert.equal((await verifyQA(env,links,raw,"A".repeat(43)+"=")).status,401);
+ assert.equal(spy.mock.calls.length,0);
+});
