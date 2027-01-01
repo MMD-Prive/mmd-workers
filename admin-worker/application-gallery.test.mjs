@@ -62,3 +62,27 @@ test('preview accepts only reviewable photos belonging to this application in up
   nav.firstElementChild.onclick();
   assert.equal(current.url,photo(6).url);
 });
+
+test('Drive picker is limited to eligible private reviews and the credential owner', () => {
+  const visible = (owner,a) => {
+    const html = renderPrivateReviewPage(owner);
+    const start = html.indexOf('const ready=a.review_status');
+    const end = html.indexOf('var model=a.canonical_model',start);
+    assert.ok(start>0 && end>start);
+    return Boolean(new Script(html.slice(start,end)+';picker').runInNewContext({a}));
+  };
+  const ready = {review_status:'accepted',handoff_status:'ready',canonical_model:{line_linked:false}};
+  assert.ok(visible(true,ready));
+  assert.ok(!visible(false,ready));
+  assert.ok(!visible(true,{...ready,canonical_model:null}));
+  assert.ok(!visible(true,{...ready,canonical_model:{line_linked:true}}));
+  assert.ok(!visible(true,{...ready,handoff_status:'linked'}));
+  assert.ok(visible(true,{review_status:'pending_review',handoff_status:'not_started'}));
+});
+
+test('Curated review and removal use distinct colors, leaving the private palette intact', () => {
+  const html = renderPrivateReviewPage();
+  assert.match(html,/\.ap-entry\.ap-light\{[^}]*--ap-btn:#155363/);
+  assert.match(html,/\.ap-entry\.ap-light \.queue-controls \.btn\.reject\{background:#f7e9e6!important;color:#812e39/);
+  assert.match(html,/\.ap-entry\{[^}]*--ap-btn:#c5b18b/);
+});

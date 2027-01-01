@@ -548,19 +548,23 @@ ${applicationStyle(true)}
       results.textContent='กำลังค้นหา…';
       try{
         const data=await request({decision:'search_private_drive',query:query.value});
-        results.textContent=data.items.length?'ตรวจชื่อและรูปในโฟลเดอร์ก่อนจับคู่':'ไม่พบโฟลเดอร์ที่อนุมัติ';
+        results.textContent=data.items.length?'ตรวจชื่อและรูปในโฟลเดอร์ก่อนจับคู่':'ไม่พบโฟลเดอร์ที่อนุมัติ ลองใช้ชื่อที่ใช้ทำงานใน Drive';
         for(const item of data.items){
           const row=document.createElement('p'), link=document.createElement('a'), button=document.createElement('button');
           link.href='https://drive.google.com/drive/folders/'+encodeURIComponent(item.id);
-          link.target='_blank';link.rel='noopener noreferrer';link.textContent=item.name+' · '+item.lane+' ↗';
-          button.textContent='จับคู่กับใบสมัครนี้';button.className='primary';
+          link.target='_blank';link.rel='noopener noreferrer';link.textContent=(item.path||item.name)+' · '+item.lane+
+            (item.priority==='primary'?' · หลัก':item.priority==='fallback'?' · สำรอง':'')+' ↗';
+          button.textContent=data.model?'ผูกโฟลเดอร์กับโปรไฟล์เดิม':'จับคู่กับใบสมัครนี้';button.className='primary';
           row.append(link,document.createElement('br'),button);results.append(row);
           button.onclick=async()=>{
-            if(selected!==a.application_id || !confirm('จับคู่ '+a.nickname+' กับ '+item.name+' โดยไม่อนุมัติหรือส่งลิงก์ LINE ใช่ไหม'))return;
+            if(selected!==a.application_id || !confirm('จับคู่ '+a.nickname+' กับ '+link.textContent+' โดยคงสถานะและไม่ส่ง LINE ใช่ไหม'))return;
             results.textContent='กำลังตรวจสอบ…';
             try{
-              await request({decision:'match_private_drive',folder:item.id,name:item.name,confirm:true});
-              if(panel.isConnected && selected===a.application_id)select(selected,list.querySelector('.row.active'));
+              await request({decision:'match_private_drive',folder:item.id,name:item.name,path:item.path,model:data.model,confirm:true});
+              if(panel.isConnected && selected===a.application_id){
+                if(data.model)results.textContent='ผูกโฟลเดอร์กับโปรไฟล์เดิมแล้ว';
+                else select(selected,list.querySelector('.row.active'));
+              }
             }catch(e){results.textContent=e.message}
           };
         }
@@ -568,8 +572,10 @@ ${applicationStyle(true)}
     };
   }
   function render(d){var a=d.application||{};if(a.application_id!==selected)return;
-    const picker=${canMatch} && !a.canonical_model && !['accepted','rejected'].includes(a.review_status) && !['ready','linked'].includes(a.handoff_status)
-      ? '<details class="drive-match" id="drivePicker"><summary>จับคู่กับโปรไฟล์เดิมใน Drive</summary><p>จับคู่เฉพาะโปรไฟล์ที่มีอยู่แล้ว โดยยังไม่อนุมัติหรือส่งลิงก์ LINE</p><input aria-label="ชื่อหรือชื่อโฟลเดอร์" maxlength="100"><button class="primary">ค้นหาใน Drive</button><p role="status"></p></details>' : '';
+    const ready=a.review_status==='accepted' && a.handoff_status==='ready' && a.canonical_model && !a.canonical_model.line_linked;
+    const pending=!a.canonical_model && !['accepted','rejected'].includes(a.review_status) && !['ready','linked'].includes(a.handoff_status);
+    const picker=${canMatch} && (ready || pending)
+      ? '<details class="drive-match" id="drivePicker"><summary>จับคู่กับโปรไฟล์เดิมใน Drive</summary><p>ค้นด้วยชื่อใน Drive หรือชื่อที่ใช้ทำงาน ซึ่งอาจต่างจากชื่อในใบสมัคร การจับคู่จะไม่เปลี่ยนสถานะหรือส่ง LINE</p><input aria-label="ชื่อหรือชื่อโฟลเดอร์" maxlength="100"><button class="primary">ค้นหาใน Drive</button><p role="status"></p></details>' : '';
     var model=a.canonical_model||null;var assets=(a.assets||[]).filter(function(x){return x.reviewable});detail.innerHTML='<div class="eyebrow">'+esc(a.application_id)+'</div><h2>'+esc(a.nickname||'Private Model')+'</h2><div>'+chip(a.status)+chip(a.review_status)+chip(a.handoff_status)+'</div><h3>APPLICATION</h3><div class="facts">'+field('Age',a.age)+field('Height / Weight',(a.height_cm||'—')+' / '+(a.weight_kg||'—'))+field('Occupation',a.occupation)+field('Location',a.location)+field('Phone',a.phone)+field('LINE',a.line_id)+field('Instagram',a.instagram)+field('MMD MODEL',model?(model.working_name+(model.line_linked?' · LINE linked':' · waiting LINE')):'ยังไม่ได้จับคู่')+'</div>'+picker+'<h3>PROFILE</h3><div class="copy">'+esc([a.intro,a.experience,a.skills,a.strengths].filter(Boolean).join('\n\n')||'—')+'</div><h3>FILES</h3><div class="assets">'+(assets.length?assets.map(function(x){return '<a class="asset" target="_blank" rel="noopener" href="'+esc(x.url)+'"><b>'+esc(x.role||x.kind||'file')+'</b><div class="small">'+esc(x.file_name||'open')+'</div></a>'}).join(''):'<div class="small">ไม่มีไฟล์ที่พร้อม review</div>')+'</div><h3>OWNER DECISION</h3><textarea class="note" id="note" placeholder="Internal note (optional)"></textarea><div class="actions"><button class="primary" data-decision="approve">Approve → MMD MODEL + LINE Published</button><button data-decision="screening">Keep in screening</button><button class="danger" data-decision="reject">Reject</button></div><div id="result"></div>';drivePicker(a);Array.prototype.forEach.call(detail.querySelectorAll('[data-decision]'),function(b){b.onclick=function(){decide(b.getAttribute('data-decision'),b)}})}
   function decide(decision,btn){if(!selected)return;var note=document.getElementById('note');var result=document.getElementById('result');btn.disabled=true;result.innerHTML='<div class="result">กำลังดำเนินการ…</div>';fetchJson('/v1/admin/model-applications/'+encodeURIComponent(selected)+'/decision',{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({decision:decision,note:note?note.value:''})}).then(function(d){var html='<div class="result"><b>'+esc(d.decision||'done')+'</b><div class="small">handoff: '+esc(d.handoff_status||'—')+' · next: '+esc(d.next_step||'—')+'</div>';if(d.activation_url){html+='<p><a id="activation" href="'+esc(d.activation_url)+'" target="_blank" rel="noopener" style="color:#d9c29a">LINE Published activation link ↗</a></p><button class="copybtn" id="copy">Copy activation link</button><div class="small">expires '+esc(d.expires_at||'')+'</div>'}html+='</div>';result.innerHTML=html;var copy=document.getElementById('copy');if(copy){copy.onclick=function(){navigator.clipboard.writeText(d.activation_url).then(function(){copy.textContent='Copied'})}}load()}).catch(function(e){result.innerHTML='<div class="result">'+esc(e.message)+'</div>'}).finally(function(){btn.disabled=false})}
   load();
@@ -676,11 +682,27 @@ export async function handlePrivateDriveReview(env, body, applicationId) {
   const { reviewDrive } = await import("./private-drive-review.js");
   return reviewDrive(env, body, applicationId, {
     find: findApplicationById, fields: PRIVATE_MODEL_HANDOFF_FIELDS, patch: patchApplication, appendNote,
-    async lookup(env, folder) {
+    async readModel(env, id) {
+      const record = await airtableGetRecord(env, modelsTable(env), id);
+      return record?.id === id && record.fields && !record.fields[PRIVATE_MODEL_CANONICAL_MODEL_FIELDS.lineUserId];
+    },
+    async attach(env, id, fields) {
+      const url = airtableUrl(env, modelsTable(env) + "/" + id);
+      const result = await airtableRequest(env, url.toString(), {
+        method: "PATCH", headers: {"content-type":"application/json"}, body: JSON.stringify({fields}),
+      });
+      return result?.id === id && result.fields?.drive_folder_id === fields.drive_folder_id;
+    },
+    async lookup(env, folder, model) {
       const url = airtableUrl(env, modelsTable(env));
-      url.searchParams.set("filterByFormula", '{drive_folder_id}="' + folder + '"');
+      const conditions = [`{drive_folder_id}="${folder}"`, `{folder_scope_key}="private:drive:${folder}"`,
+        `{folder_scope_key}="exclusive:drive:${folder}"`, `{unique_key}="drive:${folder}"`];
+      if (model) conditions.push(`RECORD_ID()="${model}"`);
+      url.searchParams.set("filterByFormula", "OR(" + conditions.join(",") + ")");
       url.searchParams.set("maxRecords", "2");
-      url.searchParams.set("fields[]", "drive_folder_id");
+      for (const field of ["drive_folder_id","folder_scope_key","unique_key","drive_folder_url","source_folder","folder_name"]) {
+        url.searchParams.append("fields[]", field);
+      }
       return (await airtableRequest(env,url.toString(),{method:"GET"})).records;
     },
   });
