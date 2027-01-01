@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {verifyQA,qaMedia,qaReceiptPreview} from "./kenji-inbound.mjs";
 import worker from "../../../services/mmd-line-slip-intake/cloudflare/worker.mjs";
 const id="U"+"a".repeat(32),dest="U"+"b".repeat(32),links=[["first","qa-private-line-fixture"],[id,"qa-private-line-second-fixture"]];
-const env={QA_ENABLED:"true",QA_LIFF_ID:"2012247942-w3oDpgpB",QA_LINE_SUBJECT:"first",QA_KENJI_LINE_CHANNEL_SECRET:"fixture",QA_KENJI_LINE_ACCESS_TOKEN:"fixture"};
+const env={QA_ENABLED:"true",QA_LIFF_ID:"2012247942-w3oDpgpB",QA_LINE_SUBJECT:"first",QA_KENJI_LINE_CHANNEL_SECRET:"fixture",QA_KENJI_LINE_ACCESS_TOKEN:"test-access"};
 const image={mode:"active",timestamp:Date.now(),type:"message",source:{type:"user",userId:id},message:{type:"image",contentProvider:{type:"line"},id:"12"},deliveryContext:{isRedelivery:false},replyToken:"fixture"};
 async function sign(events){
  const raw=new TextEncoder().encode(JSON.stringify({events,destination:dest})).buffer;
@@ -12,7 +12,7 @@ async function sign(events){
 }
 test("signature required before opening events",async()=>{
  const [raw,sig]=await sign([image]);
- assert.equal((await verifyQA(env,links,raw,"")).status,401);
+ assert.equal((await verifyQA(env,links,raw,"")).status,400);
  assert.equal((await verifyQA(env,links,new ArrayBuffer(1),sig)).status,401);
  assert.equal((await verifyQA({...env,QA_ENABLED:"false"},links,raw,sig)).status,503);
 });

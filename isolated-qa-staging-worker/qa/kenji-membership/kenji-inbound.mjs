@@ -8,7 +8,9 @@ export async function verifyQA(env,links,raw,sig){
   if(env.QA_ENABLED!=="true"||env.QA_LIFF_ID!=="2012247942-w3oDpgpB"||!secret||!env.QA_KENJI_LINE_ACCESS_TOKEN||
     links.length!==2||links[0][0]!==env.QA_LINE_SUBJECT||links[0][1]!=="qa-private-line-fixture"||
     links[1][1]!=="qa-private-line-second-fixture"||!validId(links[1][0])||links[0][0].toLowerCase()===links[1][0].toLowerCase())return {status:503};
-  if(!/^[A-Za-z0-9+/]{43}=$/.test(sig)||raw.byteLength>65536)return {status:401};
+  if(!(raw instanceof ArrayBuffer)||raw.byteLength===0||raw.byteLength>65536)return {status:400};
+  if(typeof sig!=="string"||!/^[A-Za-z0-9+/]{43}=$/.test(sig))return {status:400};
+  if(secret===env.QA_KENJI_LINE_ACCESS_TOKEN.trim()||/\s/.test(secret))return {status:503};
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
   if(!await crypto.subtle.verify("HMAC",key,Uint8Array.from(atob(sig),x=>x.charCodeAt(0)),raw))return {status:401};
   const data=JSON.parse(new TextDecoder().decode(raw)),id=links[1][0];
