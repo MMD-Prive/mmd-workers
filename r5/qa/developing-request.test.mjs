@@ -82,7 +82,7 @@ test('ambiguous applications cannot be offered a trial',async()=>{
 
 const phoneRoute=(env,path,body,who=ref)=>trialRoute(new Request(origin+path,{
  method:body?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Line/15'},
- body:body?JSON.stringify(body):undefined}),env,{},async()=>({error:'model_link_pending',accountRef:who}),async(req,env,worker)=>worker.fetch(req));
+ body:body?JSON.stringify(body):undefined}),env,{},async()=>({modelId:'qa',accountRef:who}),async(req,env,worker)=>worker.fetch(req));
 const per='b'.repeat(64);
 test('independent iPhone request, review and results leave the existing Android trial intact',async()=>{
  const {env,store}=setup();
@@ -98,9 +98,11 @@ test('independent iPhone request, review and results leave the existing Android 
  delete android.device;
  delete android.trial.requests;
  const original=structuredClone(android);
+ assert.equal(await requestLink(env,'Per MMD',per,'iPhone'),null);
+ env.QA_MODEL_BY_REF={[per.slice(0,32)]:'qa'};
  assert.equal(await requestLink(env,'Hiright',ref,'iPhone'),null);
  assert.equal(await requestLink(env,'Per MMD',per,'Android'),null);
- for(let n=0;n<2;n++)assert.equal(await requestLink(env,'Per MMD',per,'iPhone'),'awaiting_match');
+ for(let n=0;n<2;n++)assert.equal(await requestLink(env,'Per MMD',per,'iPhone'),'linked_trial');
  const list=await status();
  assert.deepEqual(list.map(r=>[r.label,r.device]),[['Hiright','android'],['Per MMD','iphone']]);
  assert.equal((await offerTrial(env,{...entry,device:'iphone'})).status,409);
@@ -111,7 +113,7 @@ test('independent iPhone request, review and results leave the existing Android 
  assert.notEqual(job.id,old.id);
  assert.equal(job.revision,'iphone-v1');
  assert.equal(job.accepted,false);
- assert.equal((await phoneRoute(env,path,job,ref)).status,404);
+ assert.equal((await phoneRoute(env,path,job,ref)).status,401);
  assert.equal((await phone(path,old)).status,409);
  assert.equal((await route(env,path,job,per)).status,404);
  assert.equal((await phone(view+job.id)).status,404);
@@ -130,11 +132,16 @@ test('independent iPhone request, review and results leave the existing Android 
  assert.deepEqual(store.get('unmatched')[0],original);
  assert.equal(store.has('claims'),false);
 });
-test('two same-name iPhone requests block offering, even with a previous selection',async()=>{
+test('iPhone ignores name-only matches and fails closed on a changed or ambiguous directory',async()=>{
  const {env}=setup();
- await requestLink(env,'Per MMD',per,'iPhone');
+ env.QA_MODEL_BY_REF={[per.slice(0,32)]:'qa'};
+ assert.equal(await requestLink(env,'Per MMD',ref,'iPhone'),null);
+ assert.equal(await requestLink(env,'Per MMD',per,'iPhone'),'linked_trial');
  const [entry]=(await (await requestStatus(env)).json()).unmatched;
- await requestLink(env,'Per MMD','e'.repeat(64),'iPhone');
- assert.equal((await offerTrial(env,entry)).status,409);
- await assert.rejects(requestLink(env,'Hiright',per,'Android'));
+ assert.equal((await offerTrial(env,entry)).status,200);
+ env.QA_MODEL_BY_REF[ref.slice(0,32)]='other';
+ assert.equal(await requestLink(env,'Per MMD',per,'iPhone'),null);
+ assert.equal((await phoneRoute(env,'/qa/model/trial',null,per)).status,401);
+ env.QA_MODEL_BY_REF={[per.slice(0,32)]:'other'};
+ assert.equal((await phoneRoute(env,'/qa/model/trial',null,per)).status,401);
 });

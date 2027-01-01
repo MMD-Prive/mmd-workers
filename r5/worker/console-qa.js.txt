@@ -191,6 +191,15 @@
     const history = document.createElement('p');
     history.textContent = 'ประวัติงาน · ยังไม่พร้อมบน QA';
     details.append(history);
+    if (receipt.linkRequest==='linked_trial') {
+     // Keep the verified dashboard available. This panel has no real job actions.
+     details.insertBefore(box,heading.nextSibling);
+     box.hidden=false;
+     nextFocus=document.querySelector('#reference-title');
+     nextFocus.textContent='งานทดสอบ · iPhone';
+     document.querySelector('#pending-note').textContent='ส่งคำขอแล้ว เมื่อเปิดงานจำลองให้กดเช็กสถานะ';
+     try { await showTrial(); } catch { retry.hidden=false; }
+    }
     details.hidden = false;
     document.querySelector('#mmd-model-welcome-v2').hidden = true;
     status.textContent = 'เข้าสู่ MY MODEL แล้ว';
@@ -217,7 +226,13 @@
    if (age >= 0 && age < 600000 && liff.isLoggedIn()) return verifyAccount(false);
   } catch { /* Manual sign-in remains available. */ }
  });
- retry.addEventListener('click', () => verifyAccount(false));
+ retry.addEventListener('click', async() => {
+  if (!details.contains(box)) return verifyAccount(false);
+  retry.disabled=true;
+  try { await showTrial(); }
+  catch { document.querySelector('#pending-note').textContent='เปิดลิงก์ QA อีกครั้งเพื่อเช็กสถานะ'; }
+  finally { retry.disabled=false; }
+ });
  window.addEventListener('pagehide', () => {
   leaving = true;
   box.hidden = true;

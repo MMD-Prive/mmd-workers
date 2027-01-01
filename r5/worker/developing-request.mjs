@@ -16,15 +16,24 @@ function requestStore(env,operation,body) {
 const isPhone=ua=>/\biPhone\b/i.test(ua??'');
 const lane=row=>row.device??'android'; // v26 records predate the device field.
 const phoneLabel='Per MMD';
+// The iPhone reviewer is the only prelinked tester in this isolated QA directory.
+// Refuse ambiguity or a missing mapping. A display name cannot select an account.
+function phoneModel(env,accountRef) {
+  const map=env.QA_MODEL_BY_REF??{};
+  const id=map[accountRef.slice(0,32)];
+  return Object.keys(map).length===1 && typeof id==='string' && id ? id : null;
+}
 export async function requestLink(env, verifiedName, accountRef, userAgent) {
   const device=isPhone(userAgent)?'iphone':'android';
-  const label=device==='iphone'?phoneLabel:env.VERIFY_FOLD_REQUEST_LABEL;
-  if (!intakeEnabled(env) || typeof verifiedName !== 'string' ||
-      verifiedName.trim().toLowerCase() !== label.toLowerCase() ||
-      !/^[0-9a-f]{64}$/.test(accountRef) || env.QA_MODEL_BY_REF?.[accountRef.slice(0,32)]) return null;
+  if (!intakeEnabled(env) || !/^[0-9a-f]{64}$/.test(accountRef)) return null;
+  if (device==='iphone') {
+    if (!phoneModel(env,accountRef)) return null;
+  } else if (typeof verifiedName!=='string' ||
+      verifiedName.trim().toLowerCase()!==env.VERIFY_FOLD_REQUEST_LABEL.toLowerCase() ||
+      env.QA_MODEL_BY_REF?.[accountRef.slice(0,32)]) return null;
   const res=await requestStore(env,'request-link',{accountRef,device});
   if (!res.ok) throw Error('request_unavailable');
-  return 'awaiting_match';
+  return device==='iphone'?'linked_trial':'awaiting_match';
 }
 
 export async function requestStatus(env) {
@@ -108,11 +117,12 @@ export async function trialRoute(request,env,ctx,readSession,foldJobPage) {
   if (accept && (request.headers.get('Origin')!==url.origin ||
       request.headers.get('Content-Type')?.split(';')[0]!=='application/json')) return reply(403);
   const session=await readSession(request,env);
-  if (session?.error!=='model_link_pending' || session.modelId ||
-      !/^[0-9a-f]{64}$/.test(session.accountRef??'')) return reply(401);
+  if (!/^[0-9a-f]{64}$/.test(session?.accountRef??'')) return reply(401);
   const accountRef=session.accountRef;
-  // Device selects a fixture only. The verified LINE account still owns the offer.
   const device=isPhone(request.headers.get('User-Agent'))?'iphone':'android';
+  if (device==='iphone') {
+    if (session.error || !session.modelId || phoneModel(env,accountRef)!==session.modelId) return reply(401);
+  } else if (session.error!=='model_link_pending' || session.modelId) return reply(401);
   const input=accept?await request.json().catch(()=>null):null;
   const res=await requestStore(env,accept?'accept-trial':'my-trial',{accountRef,device,id:input?.id,revision:input?.revision});
   if (!consoleView || !res.ok) return res;
