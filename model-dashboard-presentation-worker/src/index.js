@@ -1259,6 +1259,10 @@ async function fetchUpstream(request, upstreamUrl, { runtime = false } = {}) {
   return globalThis.fetch(new Request(upstreamUrl, init));
 }
 
+function guideLink(confirmation) {
+  return confirmation ? '<nav style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/confirmation">คู่มือ Job Confirmation ↗</a></nav>' : '<nav style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/model">MY MODEL GUIDE ↗</a></nav>';
+}
+
 function digitalDashboardResponse(request, protectProfile = false) {
   const method = request.method.toUpperCase();
   if (!new Set(["GET", "HEAD"]).has(method)) {
@@ -1272,7 +1276,7 @@ function digitalDashboardResponse(request, protectProfile = false) {
     mediaJsPath: MODEL_MEDIA_UPLOAD_JS_PATH,
     miniAppUrl: MODEL_LIFF_URL,
   });
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : protectProfile ? attachModelProfileReadiness(html) : html, {
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : (protectProfile ? attachModelProfileReadiness(html) : html).replace(/<body\b[^>]*>/i, tag => tag + guideLink(false)), {
     status: 200,
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -1351,9 +1355,16 @@ async function proxyWebflowModelDocument(request, pagePath, pageName) {
   headers.set("x-mmd-ui-source", pageName === "model-dashboard" ? "webflow-dashboard-proxy" : "webflow-model-entry-proxy");
   headers.set("x-mmd-page", pageName);
   headers.set("x-mmd-page-source", `${WISH_PRESENTATION_ORIGIN}${pagePath}`);
-  return new Response(method === "HEAD" ? null : upstream.body, {
+  const response = new Response(method === "HEAD" ? null : upstream.body, {
     status: upstream.status, statusText: upstream.statusText, headers,
   });
+  if (pageName === "model-login" || method !== "GET" || upstream.status !== 200 ||
+      !headers.get("content-type")?.includes("text/html") || typeof HTMLRewriter === "undefined") return response;
+  response.headers.delete("content-length");
+  response.headers.delete("etag");
+  return new HTMLRewriter().on("body", {
+    element(el) { el.prepend(guideLink(pageName === "model-confirmation"), { html: true }); },
+  }).transform(response);
 }
 
 async function proxyModelWishPage(request) {
