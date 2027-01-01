@@ -229,3 +229,53 @@ test("HITO access probes cannot enable links anonymously or update ACK", async (
   assert.match(script.headers.get("content-type"), /javascript/);
   assert.doesNotMatch(await script.text(), /CURATED|SĪGIL|base64/);
 });
+
+test("R5 mounts the guide after the shell is replaced and drops stale grants", async () => {
+  const response = await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" +
+    MODEL_JOB_DAY_GUIDE_STATUS_PATH + "/link.js"), env);
+  const { runInNewContext } = await import("node:vm");
+  const events = {}, pending = [], shell = { isConnected: true };
+  let visible = false, rendered = false, onRender;
+  const link = { href: MODEL_JOB_DAY_GUIDE_STATUS_PATH + "/model",
+    removeAttribute() {}, remove() { visible = false; } };
+  const nav = { hidden: true, matches: () => true, querySelector: () => link };
+  const history = { isConnected: true, after(a) { assert.equal(a, link); visible = true; } };
+  const listen = (name, fn) => { events[name] = fn; };
+  const document = {
+    currentScript: { previousElementSibling: nav }, addEventListener: listen,
+    querySelector: selector => selector === "[data-r5-fold-shell]" ? shell :
+      selector === "a[data-r5-history-link]" && rendered ? history : null,
+  };
+  runInNewContext(await response.text(), {
+    document, window: { addEventListener: listen }, AbortSignal,
+    MutationObserver: class { constructor(fn) { onRender = fn; } observe() {} disconnect() {} },
+    fetch(url, options) {
+      assert.equal(url, link.href);
+      assert.equal(options.method, "HEAD");
+      return new Promise(resolve => pending.push(resolve));
+    },
+  });
+  const answer = async (status, grant) => {
+    pending.shift()(new Response(null, {status, headers: {"x-model-guide-access": grant}}));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await events.pageshow();
+  assert.equal(pending.length, 0);
+  shell.isConnected = false;
+  rendered = true;
+  onRender();
+  assert.equal(visible, false);
+  await answer(204, "allowed");
+  assert.equal(visible, true);
+  events.pagehide();
+  assert.equal(visible, false);
+  events.pageshow();
+  events.visibilitychange();
+  await answer(204, "allowed");
+  assert.equal(visible, false);
+  await answer(403, "");
+  assert.equal(visible, false);
+  events.pageshow();
+  await answer(204, "");
+  assert.equal(visible, false);
+});
