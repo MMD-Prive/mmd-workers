@@ -25,6 +25,8 @@ test("what the customer wrote must agree with the numbers", () => {
   assert.equal(infer(3000, {}, "จอง").inferred_stage, "deposit");
   assert.equal(infer(3000, {}, "โอนจบแล้ว"), null);
   assert.equal(infer(10000, { balance_due_calc: null }, "จบ").inferred_stage, "full");
+  assert.equal(infer(10000, { paid_received_sum: 0 }, "โอนเต็มจำนวนแล้ว").session_id, "sess_sample", "nothing paid yet: the balance is the full price");
+  assert.equal(infer(3000, {}, "เต็มจำนวน"), null);
 });
 
 async function analyze(contextText, { amount = 2500, sessions = [], member = true } = {}) {

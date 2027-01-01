@@ -236,8 +236,8 @@ function rankedServicePaymentCandidates({ amount_thb, sessions = [], context_tex
   const [stated, other] = slipStages(context_text);
   return sessions
     .map((record) => ({ record, score: scoreSession(record, amount_thb, explicitTip) }))
-    // A customer who pays everything on meeting may still call it จบ.
-    .filter((item) => item.score && (!stated || other || explicitTip || item.score.stage === stated || stated === "final" && item.score.stage === "full"))
+    // On a job with nothing paid yet the balance is the full price, so จบ and เต็มจำนวน name the same money.
+    .filter((item) => item.score && (!stated || other || explicitTip || item.score.stage === stated || stated !== "deposit" && item.score.stage !== "deposit"))
     .sort((a, b) => b.score.confidence - a.score.confidence);
 }
 
