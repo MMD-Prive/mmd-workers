@@ -1,0 +1,12 @@
+{
+  "worker": "my-model-developing-console-qa",
+  "binding": {
+    "name": "VERIFY_FOLD_DEVELOPING_QUEUE",
+    "type": "durable_object_namespace",
+    "class_name": "VerifyFoldDevelopingQueue"
+  },
+  "migrations": {
+    "new_tag": "verify-fold-developing-v1",
+    "new_sqlite_classes": ["VerifyFoldDevelopingQueue"]
+  }
+}

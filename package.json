@@ -89,5 +89,8 @@
     "esbuild": "0.28.1",
     "jsdom": "24.1.3",
     "terser": "5.44.0"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
   }
 }

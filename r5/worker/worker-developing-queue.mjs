@@ -1,3 +1,4 @@
+import {developingBindings} from './developing-bindings.mjs';
 import {readAdminWelcomeContext} from './admin-welcome-lane.mjs';
 
 const profilePath = '/v1/model/profile';
@@ -51,6 +52,7 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
       }
 
       try {
+        env = developingBindings(env);
         if (adminPath) {
           const actor = await env.VERIFY_FOLD_QA_ADMIN.authorize(new Request(request.url, {headers:request.headers}));
           if (actor?.role !== 'owner' || actor?.environment !== 'developing') return json(403);
@@ -106,6 +108,11 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
           return json(503,{error:'verify_fold_queue_unavailable'});
         }
         if (!isAssigned(env,session?.accountRef)) {
+          // An assigned model requires its complete verified LINE account reference.
+          if (accountReferenceShape.test(session?.accountRef ?? '') &&
+              env.VERIFY_FOLD_QA_ASSIGNED_REFS.some(ref => ref.slice(0,32) === session.accountRef.slice(0,32))) {
+            return json(403,{error:'model_link_pending',queued:false});
+          }
           return base.fetch(request, env, ctx);
         }
         if (!queueServicesReady(env)) return json(503,{error:'verify_fold_queue_unavailable'});
@@ -178,6 +185,7 @@ export class VerifyFoldDevelopingQueue {
         await storage.delete('review');
         return json(409);
       }
+      await storage.delete('review');
       await storage.put('claims',[{accountRef,state:'approved',modelRecordId}]);
       return json(200,{state:'approved'});
     });
