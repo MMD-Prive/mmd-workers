@@ -105,7 +105,7 @@ const authorized={production_approved:true,approval_ref:'fixture',approved_sha:s
 
 test('approval-only is the explicit safe default; missing or invalid modes never release',()=>{
  assert.match(workflow,/execution_mode:[\s\S]*?type: choice\s+required: true\s+default: approval_boundary_only/);
- assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','choose-once-release','matching-visibility-release','profiles-4030-upload','profiles-4030-promote','points-4022-upload','points-4022-promote']);
+ assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','choose-once-release','matching-visibility-release','profiles-4030-upload','profiles-4030-promote','points-4022-upload','points-4022-promote','recovery-4040-release']);
  for(const execution_mode of [undefined,'','invalid',true,false]) {
    for(const id of workflowJobs.keys()) assert.equal(jobCondition(id)(dispatch,{...authorized,execution_mode}),false);
  }
