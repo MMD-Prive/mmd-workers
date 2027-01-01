@@ -565,7 +565,7 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   const source=readFileSync(new URL('../.github/workflows/deploy-member-pages-worker-code-only.yml',import.meta.url),'utf8');
   assert.match(source,/^  workflow_dispatch:/m);
   assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run):/m);
-  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,17);
+  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,18);
   assert.match(source,/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
   const preflight = source.slice(source.indexOf('  production-approval:'), source.indexOf('  release:'));
   assert.match(preflight, /permissions:\s+contents: read\s+actions: read/);
@@ -575,7 +575,7 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
 
   assert.match(source,/EXPECTED_VERSION: \$\{\{ inputs\.expected_version \}\}/);
   assert.match(source,/EXPECTED_DEPLOYMENT: \$\{\{ inputs\.expected_deployment \}\}/);
-  assert.deepEqual([...source.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]),Array(19).fill('CLOUDFLARE_API_TOKEN'));
+  assert.deepEqual([...source.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]),Array(20).fill('CLOUDFLARE_API_TOKEN'));
   const guard=source.slice(source.indexOf('  drive-guard-3864-release:'),source.indexOf('  eta-reader-contracts:'));
   assert.deepEqual([...guard.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
   assert.match(guard,/needs: \[production-approval\]/);
