@@ -83,8 +83,12 @@ test('activation workflow keeps owner approval, exact SHA and default mode prote
  const profiles=text.match(/^  profiles-4030-upload:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
  assert.ok(profiles, 'missing profiles upload job');
  const credentials=source=>[...source.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]);
- assert.deepEqual(credentials(text),Array(21).fill('CLOUDFLARE_API_TOKEN'));
+ assert.deepEqual(credentials(text),Array(22).fill('CLOUDFLARE_API_TOKEN'));
  assert.deepEqual(credentials(profiles),['CLOUDFLARE_API_TOKEN']);
+ const promotion=text.match(/^  profiles-4030-promote:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
+ assert.ok(promotion);
+ assert.deepEqual(credentials(promotion),['CLOUDFLARE_API_TOKEN']);
+ assert.doesNotMatch(promotion,/renewal-activation|--execute-approved|--upload-approved|rollback/i);
  assert.doesNotMatch(profiles,/renewal-activation|--execute-approved|promote|rollback/i);
  const home=text.slice(text.indexOf('  my-mmd-home-release:'),text.indexOf('  private-liff-signup-release:'));
  assert.deepEqual([...home.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
