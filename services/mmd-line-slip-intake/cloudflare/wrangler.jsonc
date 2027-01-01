@@ -36,6 +36,7 @@
     ]
   },
   "services": [
+    {"binding":"KENJI_QA","service":"mmd-isolated-qa-staging","entrypoint":"KenjiInboundQA"},
     {
       "binding": "SLIP_EXTRACTOR",
       "service": "mmd-slip-extractor-staging"
