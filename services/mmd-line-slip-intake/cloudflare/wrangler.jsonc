@@ -9,10 +9,7 @@
     "MMD_RUNTIME_SCOPE": "staging",
     "LINE_SLIP_MAX_BYTES": "4194304",
     "AIRTABLE_BASE_ID": "appsV1ILPRfIjkaYg",
-    "AIRTABLE_PAYMENT_PROOFS_STAGING_TABLE_ID": "tbl9Y6IMM4EWYjIBJ",
-    "TELEGRAM_OPS_CHAT_ID": "-1003546439681",
-    "TG_THREAD_PAYMENTS_CONFIRM": "22",
-    "TG_THREAD_PAYMENT": "22"
+    "AIRTABLE_PAYMENT_PROOFS_STAGING_TABLE_ID": "tbl9Y6IMM4EWYjIBJ"
   },
   "r2_buckets": [
     {
@@ -42,10 +39,6 @@
     {
       "binding": "SLIP_EXTRACTOR",
       "service": "mmd-slip-extractor-staging"
-    },
-    {
-      "binding": "TELEGRAM_WORKER",
-      "service": "telegram-worker"
     }
   ]
 }
