@@ -1,4 +1,6 @@
 import { classifyPaymentOpsRoute, inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
+import { saysPayout, slipStages } from "../../shared/slip-words.mjs";
 
 const clean = (value) => String(value ?? "").trim();
 const numberOrNull = (value) => {
@@ -198,8 +200,10 @@ export function paymentTrackingKind(intelligence = {}) {
 
 function sessionAmounts(record) {
   const f = record?.fields || {};
+  // final_price_thb is a formula that reads 0 on jobs without a base price. A zero is not a price.
+  const prices = [f["Total Amount"], f.amount_thb, f.final_price_thb, f.total_amount_thb].map(numberOrNull);
   return {
-    total: numberOrNull(f["Total Amount"] ?? f.final_price_thb ?? f.amount_thb ?? f.total_amount_thb),
+    total: prices.find(price => price > 0) ?? null,
     balance: numberOrNull(f.balance_due_calc ?? f.customer_amount_due_thb ?? f["Remain to Pay"] ?? f.balance_due),
     received: numberOrNull(f.paid_received_sum ?? f.paid_total ?? f["Paid Total"]) || 0,
   };
@@ -219,6 +223,9 @@ function scoreSession(record, amountThb, explicitTip) {
   if (total != null && total > 0 && near(amount, total) && received <= 0.01) return { stage: "full", label: "จ่ายเต็ม", confidence: Math.min(0.985, 0.955 + boost), basis: "amount_matches_session_total", session_id: sessionId, job_id: jobId };
   if (total != null && total > 0 && received <= 0.01) {
     const ratio = amount / total;
+    // Curated jobs may be sold with a smaller deposit. Only the exact agreed amount counts below 30%.
+    const agreed = jobDepositStandard(total, f.note, f.notes);
+    if (ratio < 0.3 && near(amount, agreed.minimum_thb)) return { stage: "deposit", label: "ค่าจอง / มัดจำ", confidence: Math.min(0.94, 0.89 + boost), basis: "amount_matches_agreed_deposit", session_id: sessionId, job_id: jobId };
     if (ratio >= 0.3 && ratio < 1) return { stage: "deposit", label: "ค่าจอง / มัดจำ", confidence: Math.min(0.94, 0.89 + boost), basis: `deposit_ratio_${Math.round(ratio * 100)}`, session_id: sessionId, job_id: jobId };
   }
   return null;
@@ -226,9 +233,11 @@ function scoreSession(record, amountThb, explicitTip) {
 
 function rankedServicePaymentCandidates({ amount_thb, sessions = [], context_text = "" } = {}) {
   const explicitTip = /(\btip\b|\btips\b|ทิป|ค่าทิป)/i.test(clean(context_text));
+  const [stated, other] = slipStages(context_text);
   return sessions
     .map((record) => ({ record, score: scoreSession(record, amount_thb, explicitTip) }))
-    .filter((item) => item.score)
+    // A customer who pays everything on meeting may still call it จบ.
+    .filter((item) => item.score && (!stated || other || explicitTip || item.score.stage === stated || stated === "final" && item.score.stage === "full"))
     .sort((a, b) => b.score.confidence - a.score.confidence);
 }
 
@@ -282,13 +291,19 @@ export function inferServicePaymentPurpose({ amount_thb, sessions = [], context_
   return { inferred_stage: top.score.stage, inferred_label: top.score.label, confidence: top.score.confidence, ambiguous: false, match_basis: top.score.basis, session_record_id: top.record.id, session_id: top.score.session_id || null, job_id: top.score.job_id || null };
 }
 
+const STAGE_LABELS = { deposit: "ค่าจอง / มัดจำ", final: "ค่าจบงาน / ยอดคงเหลือ", full: "จ่ายเต็ม" };
+
 function choosePurpose({ membership, service, contextText, renewal }) {
   const membershipText = /(?:ค่าสมาชิก|ต่ออายุ(?:สมาชิก)?|สมัคร(?:สมาชิก)?|membership|renewal|renew\b|mmd\s*member|elite|red\s*card|private\s*(?:standard|premium))/i.test(clean(contextText));
-  const serviceText = /(?:มัดจำ|ยอดคงเหลือ|ค่าบริการ|ค่างาน|ค่าจบ|deposit|balance|service\s*fee|booking|final\s*payment|tips?)/i.test(clean(contextText));
+  const serviceText = slipStages(contextText).length > 0 || /(?:ค่าบริการ|ค่างาน|service\s*fee|booking|tips?)/i.test(clean(contextText));
+  const stages = slipStages(contextText);
+  if (saysPayout(contextText)) return { inferred_stage: "unknown", inferred_label: "น่าจะเป็นเงินจ่ายโมเดล · ตรวจทิศทางเงิน", confidence: 0.6, ambiguous: true, match_basis: "payout_words" };
   if (service?.ambiguous) return service;
   if (service && membership && membershipText && serviceText) return { inferred_stage: "unknown", inferred_label: "ต้องตรวจประเภทเงิน", confidence: 0.65, ambiguous: true, match_basis: "membership_service_context_collision" };
   if (membership && (membershipText || renewal?.id) && !serviceText) return { ...membership, inferred_label: membershipInferenceLabel(membership), ambiguous: false, match_basis: renewal?.id ? "renewal_record_match" : "explicit_membership_context" };
   if (service && service.confidence >= 0.9) return service;
+  // จอง or จบ without a job whose numbers fit: say what the customer wrote and let the reviewer pick the job.
+  if (!service && !membershipText && stages.length === 1) return { inferred_stage: stages[0], inferred_label: STAGE_LABELS[stages[0]], confidence: 0.7, ambiguous: false, match_basis: "stage_words_without_job" };
   if (membership && membership.confidence >= 0.9) return { ...membership, inferred_label: membershipInferenceLabel(membership), ambiguous: false, match_basis: "membership_amount_identity_match" };
   // A price alone is only a candidate signal. Do not turn a generic service/MMS
   // slip into membership truth merely because its amount matches a member price.

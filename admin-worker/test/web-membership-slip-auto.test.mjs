@@ -52,3 +52,12 @@ test("a bill this gate did not write gets no automatic type or customer", async 
   assert.equal(webMembershipEmail(session, "customer_email=person@example.com"), "");
   assert.equal(webMembershipEmail("sess_1", notes), "");
 });
+
+test("a MY MMD bill also fixes the type, without claiming a name or a customer", async () => {
+  const sid = "0f7ec23c-dce9-4777-8f8a-000000000000", liff = intent => `source=line_liff;intent=${intent};requested_stage=membership`;
+  const row = await run({ sid, note: liff("signup") });
+  assert.equal(row.slip_category, "signup"); assert.equal(row.customer_display_state, "missing");
+  assert.equal(row.claimed_customer, undefined); assert.equal(row.membership_bill, undefined); assert.equal(row.client_record_id, null);
+  assert.equal((await run({ sid, note: liff("renew") })).slip_category, "renewal");
+  assert.equal((await run({ sid, note: "x " + liff("signup") })).slip_category, "unresolved");
+});

@@ -208,7 +208,9 @@ async function separatePayoutProofs(env, proofs) {
     const hash = safeText(note.evidence_sha256 || f.evidence_sha256 || f.image_sha256, 65).toLowerCase();
     const hits = new Map([...(keys.get("id:" + id) || []), ...(keys.get("hash:" + hash) || [])]);
     const group = note.source_type === "group" || note.source_context === "allowlisted_payment_group";
-    if (!unavailable && !hits.size && !group) continue;
+    // จ่าย on the proof itself is the owner saying this is money out.
+    const markedOut = f["ประเภทหลักฐาน"] === "จ่าย";
+    if (!unavailable && !hits.size && !group && !markedOut) continue;
     const [entry] = hits.values();
     const amount = positiveAmount(f.amount_thb ?? note.extraction?.amount_thb);
     const payout = positiveAmount(entry?.amount);

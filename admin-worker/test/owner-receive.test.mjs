@@ -185,6 +185,16 @@ test("payout original, second upload and exact file hash stay out of receipts an
   }
 });
 
+test("a proof marked จ่าย waits for a direction check and cannot be received as income",async()=>{
+  const f=directionFixture([]);
+  f.proof.fields["ประเภทหลักฐาน"]="จ่าย";
+  const data=await f.get();
+  assert.equal(data.items.length,0);
+  assert.equal(data.separated_proofs[0].direction,"review");
+  assert.equal((await f.call()).error,"payment_direction_review_required");
+  assert.deepEqual([...f.writes,...f.payments],[]);
+});
+
 test("same amount and similar identifiers do not classify a customer receipt as payout",async()=>{
   const f=directionFixture(["Original proof_id: line_synthetic_extra"]);
   const result=await f.get();
