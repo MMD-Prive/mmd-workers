@@ -25,12 +25,18 @@ export async function requestLink(env, verifiedName, accountRef) {
 export async function requestStatus(env) {
   const r=await requestStore(env,'unmatched',{});
   if (!r.ok) return reply(503);
-  const {times}=await r.json();
-  return reply(200,{items:[],next:null,unmatched:times.map(at=>({label:env.VERIFY_FOLD_REQUEST_LABEL,at}))});
+  const {requests}=await r.json();
+  return reply(200,{items:[],next:null,unmatched:requests.map(row=>({label:env.VERIFY_FOLD_REQUEST_LABEL,...row}))});
 }
 
-export async function intakeStorage(storage,operation,accountRef) {
-  if (operation !== '/request-link' && operation !== '/unmatched') return null;
+// A trial never changes the model directory or the approval of a model claim.
+export async function offerTrial(env, selection) {
+  if (!intakeEnabled(env) || !Number.isSafeInteger(selection?.at) || typeof selection.review!=='string') return reply(400);
+  return requestStore(env,'offer-trial',{at:selection.at,review:selection.review});
+}
+
+export async function intakeStorage(storage,operation,accountRef,data={}) {
+  if (!['/request-link','/unmatched','/offer-trial','/my-trial','/accept-trial'].includes(operation)) return null;
   const now=Date.now();
   const pending=(await storage.get('unmatched')??[]).filter(row=>row.at+lifetime>now);
   if (operation==='/request-link') {
@@ -40,7 +46,64 @@ export async function intakeStorage(storage,operation,accountRef) {
       pending.push({accountRef,at:now});
     }
   }
+  let result={queued:true};
+  if (operation==='/unmatched') {
+    result={requests:pending.map(row=>{
+      if (!row.review) row.review=crypto.randomUUID();
+      return {at:row.at,review:row.review,stage:row.trial?.acceptedAt?'accepted':row.trial?'offered':'pending',
+        acceptedAt:row.trial?.acceptedAt,openedAt:row.trial?.openedAt,seenAt:row.trial?.seenAt};
+    })};
+  }
+  if (operation==='/offer-trial') {
+    if (pending.length!==1 || pending[0].at!==data.at || !pending[0].review ||
+        data.review!==pending[0].review || pending[0].trial) return reply(409);
+    pending[0].trial={id:'qa_trial_'+crypto.randomUUID(),openedAt:now};
+    result={offered:true};
+  }
+  if (operation==='/my-trial' || operation==='/accept-trial') {
+    if (!/^[a-f0-9]{64}$/.test(accountRef??'')) return reply(403);
+    const row=pending.find(r=>r.accountRef===accountRef);
+    if (!row?.trial) return reply(404);
+    const trial=row.trial;
+    if (operation==='/accept-trial') {
+      if (data.id!==trial.id || data.revision!=='android-v1') return reply(409);
+      if (!trial.acceptedAt) {
+        trial.acceptedAt=now;
+        trial.revision=data.revision;
+      }
+    }
+    if (data.seen===trial.id && trial.acceptedAt && !trial.seenAt) trial.seenAt=now;
+    result={id:trial.id,accepted:!!trial.acceptedAt,openedAt:trial.openedAt};
+  }
   await storage.put('unmatched',pending);
   if (pending.length && storage.setAlarm) await storage.setAlarm(pending[0].at+lifetime);
-  return reply(200,operation==='/unmatched'?{times:pending.map(row=>row.at)}:{queued:true});
+  return reply(200,result);
+}
+
+const consolePath='/sigil/model/console/fold/job';
+export async function trialRoute(request,env,ctx,readSession,foldJobPage) {
+  const url=new URL(request.url);
+  const consoleView=url.pathname===consolePath && url.searchParams.get('session_id')?.startsWith('qa_trial_');
+  if (!consoleView && url.pathname!=='/qa/model/trial') return null;
+  if (!intakeEnabled(env) || url.origin!=='https://my-model-developing-console-qa.malemodel-bkk.workers.dev') return reply(404);
+  const accept=request.method==='POST' && !consoleView;
+  if (!accept && request.method!=='GET') return reply(405);
+  if (accept && (request.headers.get('Origin')!==url.origin ||
+      request.headers.get('Content-Type')?.split(';')[0]!=='application/json')) return reply(403);
+  const session=await readSession(request,env);
+  if (session?.error!=='model_link_pending' || session.modelId ||
+      !/^[0-9a-f]{64}$/.test(session.accountRef??'')) return reply(401);
+  const accountRef=session.accountRef;
+  const input=accept?await request.json().catch(()=>null):null;
+  const res=await requestStore(env,accept?'accept-trial':'my-trial',{accountRef,id:input?.id,revision:input?.revision});
+  if (!consoleView || !res.ok) return res;
+  const trial=await res.json();
+  if (!trial.accepted || url.searchParams.getAll('session_id').length!==1 ||
+      trial.id!==url.searchParams.get('session_id')) return reply(404);
+  // Feed only a synthetic job to the existing R5 renderer. Never call a real job service.
+  const job={session_id:trial.id,model_work_lane:'private_model',status:'confirmed',job_type:'QA · งานทดสอบเท่านั้น',
+    location_name:'ห้องจำลอง · ไม่ต้องเดินทาง',client_name:'ผู้ทดสอบ',pay_model_thb:5000,allowed_actions:[]};
+  const page=await foldJobPage(request,env,{fetch:async()=>reply(200,{ok:true,model:{jobs:[job]}})},ctx);
+  if (page?.ok) await requestStore(env,'my-trial',{accountRef,seen:trial.id});
+  return page??reply(404);
 }

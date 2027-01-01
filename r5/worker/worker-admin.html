@@ -80,9 +80,21 @@ async function listPending(offset = 0) {
    for (const item of unmatched) {
     const line = document.createElement('p');
     line.textContent = item.label + ' · ' + new Date(item.at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}) + ' · รอตรวจข้อมูลโมเดล';
+    if(item.stage!=='pending') line.textContent=item.label+' · งานจำลอง · '+(item.seenAt?'เปิด Console แล้ว':item.acceptedAt?'รับแล้ว':'รอกดรับงาน');
     pending.append(line);
+    if(unmatched.length===1 && item.stage==='pending') {
+      const offer=document.createElement('button');
+      offer.textContent='อนุมัติเฉพาะงานจำลอง 1 งานให้คำขอนี้';
+      offer.onclick=async()=>{
+        offer.disabled=true;
+        const res=await post('offer-trial',{at:item.at,review:item.review});
+        if (res.ok) await listPending();
+        else queueStatus.textContent='เปิดไม่ได้ กรุณาตรวจคิวใหม่';
+      };
+      pending.append(offer);
+    }
    }
-   queueStatus.textContent = unmatched.length ? 'ชื่อ LINE ยังไม่ยืนยันว่าเป็นโมเดลที่ได้รับมอบหมาย' : 'ยังไม่มีคำขอ';
+   queueStatus.textContent = unmatched.length ? 'เฉพาะ QA · ไม่มีการผูกกับโมเดลหรือเปิดสิทธิ์งานจริง' : 'ยังไม่มีคำขอ';
    return;
   }
   for (const reference of items) {

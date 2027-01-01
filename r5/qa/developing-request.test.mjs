@@ -37,3 +37,45 @@ test('no false receipt when storage unavailable',async()=>{
  delete env.VERIFY_FOLD_DEVELOPING_QUEUE;
  await assert.rejects(requestLink(env,'Hiright',ref));
 });
+
+import {offerTrial,trialRoute} from '../worker/developing-request.mjs';
+const origin='https://my-model-developing-console-qa.malemodel-bkk.workers.dev';
+const route=(env,path,body,who=ref,source=origin)=>trialRoute(new Request(origin+path,body?{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),env,{},
+ async()=>({error:'model_link_pending',accountRef:who}),async(req,env,worker)=>worker.fetch(req));
+test('owner-selected trial is scoped to one applicant and does not create a model claim',async()=>{
+ const {env,store}=setup();
+ await requestLink(env,'Hiright',ref);
+ const path='/qa/model/trial';
+ assert.equal((await route(env,path)).status,404);
+ const [entry]=(await (await requestStatus(env)).json()).unmatched;
+ assert.equal((await offerTrial(env,{...entry,review:'stale'})).status,409);
+ assert.equal((await offerTrial(env,entry)).status,200);
+ assert.equal((await offerTrial(env,entry)).status,409);
+ const {id,accepted}=await (await route(env,path)).json();
+ assert.equal(accepted,false);
+ const view='/sigil/model/console/fold/job?session_id='+id;
+ assert.equal((await route(env,view)).status,404);
+ const data={id,revision:'android-v1'};
+ assert.equal((await route(env,path,data,'e'.repeat(64))).status,404);
+ assert.equal((await route(env,path,data,ref,'https://example.invalid')).status,403);
+ assert.equal((await route(env,path,{id,revision:'old'})).status,409);
+ const ack=await route(env,path,data);
+ assert.equal((await ack.json()).accepted,true);
+ const first=store.get('unmatched')[0].trial.acceptedAt;
+ await route(env,path,data);
+ assert.equal(store.get('unmatched')[0].trial.acceptedAt,first);
+ const profile=await (await route(env,view)).json();
+ assert.equal(profile.model.jobs.length,1);
+ assert.equal(profile.model.jobs[0].session_id,id);
+ assert.equal((await route(env,view,null,'e'.repeat(64))).status,404);
+ assert.equal(store.has('claims'),false);
+ store.get('unmatched')[0].at=0;
+ assert.equal((await route(env,view)).status,404);
+});
+test('ambiguous applications cannot be offered a trial',async()=>{
+ const {env}=setup();
+ await requestLink(env,'Hiright',ref);
+ const [entry]=(await (await requestStatus(env)).json()).unmatched;
+ await requestLink(env,'Hiright','e'.repeat(64));
+ assert.equal((await offerTrial(env,entry)).status,409);
+});

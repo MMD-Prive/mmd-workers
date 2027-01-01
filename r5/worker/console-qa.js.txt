@@ -5,6 +5,42 @@
  const box = document.querySelector('#reference-box');
  const retry = document.querySelector('#retry');
  const details = document.querySelector('#details');
+ const openTrial = id => location.assign('/sigil/model/console/fold/job?session_id='+encodeURIComponent(id));
+ async function showTrial() {
+   const response=await fetch('/qa/model/trial',{cache:'no-store'});
+   if (response.status===404) return;
+   if (!response.ok) throw Error('trial_unavailable');
+   const job=await response.json();
+   if (job.accepted) return openTrial(job.id);
+   document.querySelector('#reference-title').textContent='งานทดสอบ · Android';
+   document.querySelector('#pending-note').textContent='ห้องจำลอง · ค่าตอบแทนจำลอง 5,000 บาท ไม่มีการจ่ายเงินจริง ไม่ต้องเดินทาง เมื่อกดรับจะบันทึกการรับงานทดสอบและเปิด Console';
+   retry.hidden=true;
+   let accept=document.querySelector('#accept-trial');
+   if (!accept) {
+     accept=document.createElement('button');
+     accept.id='accept-trial';
+     accept.type='button';
+     box.append(accept);
+   }
+   accept.hidden=false;
+   accept.disabled=false;
+   accept.textContent='รับงานทดสอบ';
+   accept.onclick=async()=>{
+     if (accept.disabled) return;
+     accept.disabled=true;
+     try {
+       const result=await fetch('/qa/model/trial',{method:'POST',headers:{'Content-Type':'application/json'},
+         body:JSON.stringify({id:job.id,revision:'android-v1'})});
+       const ack=await result.json();
+       if (!result.ok || !ack.accepted || ack.id!==job.id) throw Error('not_confirmed');
+       openTrial(job.id);
+     } catch {
+       accept.hidden=true;
+       retry.hidden=false;
+       status.textContent='ตรวจสถานะก่อนดำเนินการต่อ';
+     }
+   };
+ }
  async function initialize() {
   verify.disabled = true;
   try {
@@ -99,6 +135,7 @@
     intro.hidden = true;
     verify.hidden = true;
     status.textContent = '';
+    try { await showTrial(); } catch { status.textContent='กรุณาเช็กสถานะอีกครั้ง'; }
     return;
    }
    const response = await fetch('/v1/model/profile', {cache:'no-store'});

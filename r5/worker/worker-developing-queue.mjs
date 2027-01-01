@@ -1,4 +1,4 @@
-import {intakeEnabled,requestStatus,intakeStorage} from './developing-request.mjs';
+import {intakeEnabled,requestStatus,intakeStorage,offerTrial} from './developing-request.mjs';
 import {developingBindings} from './developing-bindings.mjs';
 import {readAdminWelcomeContext} from './admin-welcome-lane.mjs';
 
@@ -59,6 +59,9 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
           if (actor?.role !== 'owner' || actor?.environment !== 'developing') return json(403);
           if (intakeEnabled(env) && !validAssignments(env)) {
             if (url.pathname === adminRoot && request.method === 'GET') return renderAdmin();
+            if (url.pathname === adminRoot+'/offer-trial' && request.method === 'POST' &&
+                request.headers.get('Origin') === url.origin && request.headers.get('Content-Type')==='application/json')
+              return await offerTrial(env,await request.json().catch(()=>null));
             if (url.pathname === adminRoot+'/pending' && request.method === 'POST' &&
                 request.headers.get('Origin') === url.origin) return await requestStatus(env);
           }
@@ -165,9 +168,10 @@ export class VerifyFoldDevelopingQueue {
 
   async fetch(request) {
     const operation = new URL(request.url).pathname;
-    const {accountRef,modelRecordId,reviewId} = await request.json();
+    const data = await request.json();
+    const {accountRef,modelRecordId,reviewId} = data;
     return this.storage.transaction(async storage => {
-      const intake = await intakeStorage(storage,operation,accountRef);
+      const intake = await intakeStorage(storage,operation,accountRef,data);
       if (intake) return intake;
       const rows = await storage.get('claims') ?? [];
       if (operation === '/ensure') {
