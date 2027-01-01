@@ -96,8 +96,9 @@ for (const [name, retryText, expectedTime] of [
     setParameters: async value => { parameters = value; },
     terminate: async () => { terminated = true; },
   }));
-  assert.equal(calls, 2);
-  assert.deepEqual(parameters, { tessedit_pageseg_mode: "6" });
+  const needsHeader = name === "unknown month is never guessed";
+  assert.equal(calls, needsHeader ? 3 : 2);
+  assert.deepEqual(parameters, { tessedit_pageseg_mode: needsHeader ? "11" : "6" });
   assert.equal(terminated, true);
   assert.equal(result.amount_thb, 5000);
   assert.equal(result.paid_at, expectedTime);
@@ -199,4 +200,26 @@ test("a failed warm read discards the engine and the next slip gets a fresh one"
   assert.equal(result.amount_thb, 700);
   assert.equal(created, 2);
   await stopWarmOcr();
+});
+
+for (const [name, first, header, amount, time] of [
+  ["separate THB and short Buddhist date", "", "31ธ.ค.69 20 : 36\nจำนวนเงิน\n1, 199. 00 T H B\nค่าธรรมเนียม 0.00 THB", 1199, "2026-12-31T13:36:00.000Z"],
+  ["time with seconds", "Amount: 2999", "31 ธ.ค. 2569 19 : 57 : 09\n2,999.00 THB", 2999, "2026-12-31T12:57:09.000Z"],
+  ["different amount", "Amount: 2500", "31 ธ.ค. 69 14:08\n1,000.00 THB", 2500, ""],
+  ["uncorroborated time", "Amount: 2500", "31 ธ.ค. 69 14:08", 2500, ""],
+  ["unlabeled crop", "", "31 ธ.ค. 69 14:08\n1,199.00", null, ""],
+  ["ambiguous crop", "", "31 ธ.ค. 69 14:08\nAmount: 1000\nAmount: 1199", null, ""],
+  ["fee only", "", "31 ธ.ค. 69 14:08\nFee 15.00 THB", null, ""],
+]) test("sparse header retry: " + name, async () => {
+  const { default: sharp } = await import("sharp");
+  const image = await sharp({create:{width:300,height:600,channels:3,background:"white"}}).png().toBuffer();
+  const modes = [];
+  const result = await extractOcr(image, async () => ({
+    setParameters: async ({tessedit_pageseg_mode}) => modes.push(tessedit_pageseg_mode),
+    recognize: async () => ({ data: {text: [first, "", header][modes.length], confidence: 91} }),
+    terminate: async () => {},
+  }));
+  assert.deepEqual(modes, [first ? "6" : "3", "11"]);
+  assert.equal(result.amount_thb, amount);
+  assert.equal(result.paid_at, time);
 });

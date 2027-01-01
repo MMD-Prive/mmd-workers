@@ -202,52 +202,69 @@ export async function stopWarmOcr() {
   await discardWarmWorker();
 }
 
+function conflicts(a, b) {
+  return ["amount_thb", "payment_ref", "paid_at"].some(key => a[key] && b[key] && a[key] !== b[key]);
+}
+
+// Keep the transfer header and amount together. Sparse mode separates the
+// bank logo, date, larger amount and account details on decorated receipts.
+async function readUpperReceipt(worker, bytes, primary) {
+  const image = sharp(bytes, { failOn: "error", limitInputPixels: 25_000_000 });
+  const { width, height } = await image.metadata();
+  if (!width || !height || height <= width) return primary;
+  const upper = await image.extract({ left: 0, top: 0, width, height: Math.ceil(height * 0.78) })
+    .resize({ width: Math.min(1500, width * 3), height: 2400, fit: "inside" })
+    .grayscale().normalize().sharpen().png().toBuffer();
+  await worker.setParameters({ tessedit_pageseg_mode: "11" });
+  const { data = {} } = await worker.recognize(upper);
+  const retry = normalizeOcrText(data.text, data.confidence);
+  if (conflicts(primary, retry) || !retry.amount_thb || !retry.paid_at) return primary;
+  // A newly recovered amount must have an explicit amount label or currency.
+  // An isolated number in a crop could be a fee, a balance or a clock.
+  if (!primary.amount_thb && readTransferAmount(data.text, { requireLabel: true }) !== retry.amount_thb) return primary;
+  return { ...primary, amount_thb: retry.amount_thb, paid_at: retry.paid_at,
+    confidence_score: primary.confidence_score ? Math.min(primary.confidence_score, retry.confidence_score) : retry.confidence_score };
+}
+
 async function readSlip(worker, bytes) {
-  {
-    const { data = {} } = await worker.recognize(bytes);
-    const primary = normalizeOcrText(data.text, data.confidence);
-    if (typeof worker.setParameters !== "function") return primary;
-    if (primary.amount_thb == null) {
-      // Bank slips have separate text blocks. The default single-block mode can
-      // read the digits but misread the adjacent currency and discard the amount.
-      // Retry the entire original image with automatic page segmentation once.
-      try {
-        await worker.setParameters({ tessedit_pageseg_mode: "3" });
-        const { data: retry = {} } = await worker.recognize(bytes);
-        const alternate = normalizeOcrText(retry.text, retry.confidence);
-        if (alternate.amount_thb == null ||
-            (primary.payment_ref && alternate.payment_ref && primary.payment_ref !== alternate.payment_ref) ||
-            (primary.paid_at && alternate.paid_at && primary.paid_at !== alternate.paid_at)) return primary;
-        return { ...primary, amount_thb: alternate.amount_thb,
+  const { data = {} } = await worker.recognize(bytes);
+  let primary = normalizeOcrText(data.text, data.confidence);
+  if (typeof worker.setParameters !== "function" || (primary.amount_thb && primary.paid_at)) return primary;
+  try {
+    if (!primary.amount_thb) {
+      await worker.setParameters({ tessedit_pageseg_mode: "3" });
+      const { data: retry = {} } = await worker.recognize(bytes);
+      const alternate = normalizeOcrText(retry.text, retry.confidence);
+      if (conflicts(primary, alternate)) return primary;
+      if (!alternate.amount_thb) {
+        const recovered = await readUpperReceipt(worker, bytes, primary);
+        return conflicts(alternate, recovered) ? primary : recovered;
+      } else {
+        primary = { ...primary, amount_thb: alternate.amount_thb,
           paid_at: primary.paid_at || alternate.paid_at,
           payment_ref: primary.payment_ref || alternate.payment_ref,
           confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
-      } catch {
-        return primary;
+        if (primary.paid_at) return primary;
       }
-    }
-    if (primary.paid_at) return primary;
-    // A small, patterned slip may lose its footer date in full-page OCR. Retry
-    // the lower evidence area once, retaining the original reading on failure.
-    try {
+    } else {
       const image = sharp(bytes, { failOn: "error", limitInputPixels: 25_000_000 });
-      const metadata = await image.metadata();
-      if (!metadata.width || !metadata.height) return primary;
-      const top = Math.floor(metadata.height * 2 / 3);
-      const footer = await image.extract({ left: 0, top, width: metadata.width, height: metadata.height - top })
-        .resize({ width: Math.min(1600, metadata.width * 3) }).grayscale().normalize().png().toBuffer();
+      const { width, height } = await image.metadata();
+      if (!width || !height) return primary;
+      const top = Math.floor(height * 2 / 3);
+      const footer = await image.extract({ left: 0, top, width, height: height - top })
+        .resize({ width: Math.min(1600, width * 3) }).grayscale().normalize().png().toBuffer();
       await worker.setParameters({ tessedit_pageseg_mode: "6" });
       const { data: retry = {} } = await worker.recognize(footer);
       const alternate = normalizeOcrText(retry.text, retry.confidence);
-      // A crop can fill a missing timestamp only when its amount corroborates
-      // the full image. Conflicting fields remain unresolved for review.
-      if (alternate.amount_thb !== primary.amount_thb || !alternate.paid_at ||
-          (primary.payment_ref && alternate.payment_ref && primary.payment_ref !== alternate.payment_ref)) return primary;
-      return { ...primary, paid_at: alternate.paid_at,
-        confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
-    } catch {
-      return primary;
+      if (conflicts(primary, alternate)) return primary;
+      if (alternate.amount_thb === primary.amount_thb && alternate.paid_at) {
+        return { ...primary, paid_at: alternate.paid_at,
+          confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
+      }
     }
+    return await readUpperReceipt(worker, bytes, primary);
+  } catch {
+    return primary;
   }
 }
 
