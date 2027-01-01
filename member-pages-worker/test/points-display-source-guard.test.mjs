@@ -428,3 +428,55 @@ test("Phase 1 bucket cannot downgrade to generic arithmetic by losing its writer
   row.fields.rate_policy="phase1_100_thb_1_pt_remainder";
   assert.equal(guardPointsDisplaySources([row],[payment()]).state,"verified");
 });
+
+test("repeat LINE login renders ledger truth despite an approved source and a stale points cache", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { runInNewContext } = await import("node:vm");
+  const assets = new URL("../../previews/my-mmd-vfinal/next-lv/", import.meta.url);
+  const bridge = await readFile(new URL("bridge.js", assets), "utf8");
+  const runtime = await readFile(new URL("next-runtime.js", assets), "utf8");
+  const renderer = runtime.split("// ---------- hooks into the skin renderer ----------")[0];
+  const reversed = historical({ points: 63187, amount_thb: 6318714, transaction_status: "reversed",
+    reversed_at: new Date().toISOString() });
+  const { env, methods } = fixture([reversed]);
+  const readSession = env.LIFF_IDENTITY_KV.get;
+  let cacheHits = 0;
+  env.LIFF_IDENTITY_KV.get = async key => {
+    if (key.startsWith("history-recovery:v2:status:")) {
+      cacheHits++;
+      return { state: "reconciled", current_points_total: 63187 };
+    }
+    return readSession(key);
+  };
+  const readTable = env.AIRTABLE_HTTP.fetch;
+  env.AIRTABLE_HTTP.fetch = async req => new URL(req.url).pathname.endsWith("/tblnpDFQMpo8AmNQv")
+    ? Response.json({ records: [{ fields: { review_status: "approved", approved_points_eligible_amount_thb: 6318714 } }] })
+    : readTable(req);
+  for (const token of ["first-login", "repeat-login"]) {
+    const location = new URL("https://example.test/my-mmd/");
+    let reads = 0;
+    const browser = { window: {}, location, URL, Headers, AbortController, setTimeout, clearTimeout,
+      render() {}, head: () => "", note: () => "", btn: () => "", icon: () => "",
+      fetch: async path => {
+        assert.equal(new URL(path, location).pathname, "/api/member/app/points");
+        reads++;
+        const req = new Request(new URL(path, location), { headers: { cookie: "__Host-mmd_liff_session=" + token } });
+        const context = await prepareMyMmdLifetimePointsContext(req, env);
+        assert.equal(context.sourceVerified, true);
+        const stale = Response.json({ state: "resolved", summary: { confirmedBalance: 63187 }, ledger: [] });
+        return applyMyMmdLifetimePointsResponse(req, stale, context);
+      },
+    };
+    runInNewContext(bridge, browser);
+    runInNewContext(renderer, browser);
+    const pending = runInNewContext("RT.PAGES.points()", browser);
+    assert.doesNotMatch(pending, /63,?187/);
+    await runInNewContext("RT.rt.loading.points", browser);
+    const html = runInNewContext("RT.PAGES.points()", browser);
+    assert.match(html, /<strong>0<span class="muted"> pts/);
+    assert.doesNotMatch(html, /63,?187/);
+    assert.equal(reads, 1);
+  }
+  assert.equal(cacheHits, 2);
+  assert.ok(methods.every(method => method === "GET"));
+});
