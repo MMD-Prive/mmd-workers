@@ -1,4 +1,4 @@
-// Owner diagnostic only. No user-supplied URLs, recipients, permissions or outbound messages.
+// Owner-only QA checks. No user-supplied destinations or permissions.
 const root = "1kUIClLTvn07t9U3mg7nbSSRbzSnfg033";
 const folders = {"Standard":"1U7pgSoAi3N09KGgJSp8vr2Rj9CBSV1Kn","Premium":"1WbN8VvgWKAAVxSEJecZaTPP1gWWVkS3w"};
 const rooms = {Standard:-5512288859, Premium:-5357205266};
@@ -50,7 +50,8 @@ export async function inspectQaServices(env,links) {
     const info=await read("https://api.line.me/v2/bot/info",token);
     if(info.basicId!=="@009aubub" || info.displayName!=="KenjiQA")return false;
     at("hiright_profile");
-    return (await read("https://api.line.me/v2/bot/profile/"+id,token)).userId===id;
+    const p=await read("https://api.line.me/v2/bot/profile/"+id,token);
+    return p.userId===id && p.displayName?.trim().toLowerCase()==="hiright";
   });
   const drive=await probe(env.QA_KENJI_DRIVE_READ_TOKEN,async (token,at)=>{
     for (const [name,key] of Object.entries({root,...folders})){
@@ -89,3 +90,40 @@ export function composeQaProbe(source) {
   return "import {inspectQaServices} from './kenji-qa-services.mjs';\n"+source.replace(anchor,
     "  if(!check && u.search==='?kenji_check=status&services=4035')return reply(200,await inspectQaServices(e,qaCustomerLinks(e)));\n"+anchor);
 }
+
+export function qaRunPage(headers){
+  const nonce=crypto.randomUUID();
+  return new Response(`<!doctype html><meta charset=utf-8><title>KenjiQA · Hiright</title>
+  <h1>KenjiQA · Hiright</h1><p>จำลองการชำระเงินและสิทธิ์ ส่งผลเฉพาะ LINE ของ Hiright 2 ข้อความ</p>
+  <button>ทดสอบสมัครใหม่และต่ออายุ</button><pre></pre>
+  <script nonce="${nonce}">const b=document.querySelector('button'),out=document.querySelector('pre');
+  b.onclick=async()=>{b.disabled=true;out.textContent='กำลังตรวจ';try{
+    const r=await fetch('/qa/kenji/compare-line',{method:'POST',headers:{'Content-Type':'application/json','X-Kenji-Check':'status'},body:JSON.stringify({hirightQA:'4039'})});
+    out.textContent=JSON.stringify(await r.json(),null,2);
+  }catch{out.textContent='ไม่ทราบผล'}}</script>`,{headers:{...headers,"content-type":"text/html;charset=utf-8","content-security-policy":"default-src 'none'; connect-src 'self'; frame-ancestors 'none'; script-src 'nonce-"+nonce+"'"}});
+}
+
+export async function runHirightQA(env,links,simulate){
+  const status=await inspectQaServices(env,links);
+  if(!status.ok)return status;
+  const result=await simulate();
+  if(!result.ok||!result.simulation)return {ok:false,reason:"simulation"};
+  const cases=result.cases.filter(x=>["standard","premium"].includes(x.pkg)).map(x=>({
+    pkg:x.pkg,intent:x.intent,steps:x.steps.map(s=>s.key??s)
+  }));
+  for(const pkg of ["standard","premium"])for(const intent of ["signup","renewal"]){
+    const c=cases.find(x=>x.pkg===pkg&&x.intent===intent);
+    const expected=intent==="signup"?["profile-checked","rules","welcome","grant-drive","invite","approveChatJoinRequest"]:["new-faces","retain-drive","retain-telegram"];
+    if(!["received","remind","verified","receipt",...expected].every(k=>c?.steps.includes(k)))return {ok:false,reason:"timeline"};
+  }
+  const payload={to:links[1][0],messages:[
+    {type:"text",text:"[KenjiQA · สมัครใหม่จำลอง] Standard และ Premium ผ่านการตรวจลำดับรับสลิป → ตรวจเบอร์ อีเมล และ Telegram → หลังยืนยันจึงส่งใบรับเงิน กฎและบริการต้อนรับ พร้อมแนะนำ Discover MY MMD ไม่มีการรับเงินหรือเปิดสิทธิ์จริง"},
+    {type:"text",text:"[KenjiQA · ต่ออายุจำลอง] Standard และ Premium ผ่านการตรวจลำดับยืนยัน → ใบรับเงิน → ตรวจสิทธิ์เดิมใน Drive และ Telegram → แนะนำนายแบบใหม่ ไม่มีการต่ออายุจริง"}
+  ]};
+  const response=await fetch("https://api.line.me/v2/bot/message/push",{method:"POST",redirect:"manual",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.QA_KENJI_LINE_ACCESS_TOKEN.trim().replace(/^Bearer +/i,""),"X-Line-Retry-Key":"9fa1b52a-f753-421e-a082-675daa474da3"},body:JSON.stringify(payload)});
+  const accepted=response.status===200 && (await response.json()).sentMessages?.length===2;
+  return {ok:accepted,simulation:true,cases,guards:result.guards.length,lineStatus:response.status,accepted};
+}
+
+export const attachHirightRun=src=>src.replace('import {inspectQaServices}',"import {runConciergeCheck as simulateQA} from './pr3943/isolated-qa-staging-worker/qa/kenji-membership/check-post-payment-4035.mjs';\nimport {inspectQaServices,qaRunPage,runHirightQA}").replace("  if(!check)return u.searchParams", "  if(!check && u.search==='?kenji_check=status&hiright=4039')return qaRunPage(headers);\n  if(!check)return u.searchParams").replace("  const data=JSON.parse(body);","  const data=JSON.parse(body);\n  if(body===JSON.stringify({hirightQA:'4039'})&&r.headers.get('x-kenji-check')==='status')return reply(200,await runHirightQA(e,qaCustomerLinks(e),simulateQA));");

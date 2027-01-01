@@ -29,3 +29,30 @@ test("network failure strips private details",async t=>{
   const r=await inspectQaServices({...env,QA_KENJI_LINE_ACCESS_TOKEN:"fixture"},links);
   assert.equal(r.line,"line_info_network");
 });
+
+import {runHirightQA} from "./kenji-qa-services.mjs";
+import {runConciergeCheck} from "./check-post-payment-4035.mjs";
+test("closed on mismatched display name, otherwise only Hiright receives the QA pair",async t=>{
+  let name="other",sent=0;
+  const configs={...env,QA_KENJI_LINE_ACCESS_TOKEN:"fixture",QA_KENJI_DRIVE_READ_TOKEN:"fixture",QA_KENJI_TELEGRAM_TOKEN:"123:fixture"};
+  t.mock.method(globalThis,"fetch",async(url,opt)=>{
+    const u=new URL(url),room=Number(u.searchParams.get("chat_id"));
+    if(opt.method==="POST"){
+      assert.equal(url,"https://api.line.me/v2/bot/message/push");
+      const body=JSON.parse(opt.body);
+      assert.equal(body.to,id);assert.equal(body.messages.length,2);sent++;
+      return Response.json({sentMessages:[{},{}]});
+    }
+    if(url.endsWith("/info"))return Response.json({basicId:"@009aubub",displayName:"KenjiQA"});
+    if(url.endsWith(id))return Response.json({userId:id,displayName:name});
+    if(u.hostname==="www.googleapis.com"){
+      const key=u.pathname.split("/").pop();
+      return Response.json({id:key,name:key.startsWith("1U")?"Standard":"Premium",parents:["1kUIClLTvn07t9U3mg7nbSSRbzSnfg033"],shared:false,trashed:false,mimeType:"application/vnd.google-apps.folder",permissions:[{type:"user",role:"owner"}]});
+    }
+    return Response.json({result:{getMe:{username:"mmd_kenji_staging_bot",id:9093618323},getChat:{id:room,title:"KenjiQA · "+(room===-5512288859?"Standard":"Premium"),type:"group"},getChatAdministrators:[{status:"creator",user:{username:"mmdprive"}}],getChatMemberCount:2}[u.pathname.split("/").pop()]});
+  });
+  assert.equal((await runHirightQA(configs,links,runConciergeCheck)).ok,false);
+  assert.equal(sent,0);name="Hiright";
+  assert.equal((await runHirightQA(configs,links,runConciergeCheck)).accepted,true);
+  assert.equal(sent,1);
+});
