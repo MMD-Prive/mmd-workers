@@ -1,4 +1,4 @@
-import { readTransferAmount, readTransferTime, readBankReference } from "./slip-text-fields.mjs";
+import { repeatedLabeledAmount, readTransferAmount, readTransferTime, readBankReference } from "./slip-text-fields.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { copyFile, mkdtemp } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -208,17 +208,36 @@ function conflicts(a, b) {
 
 // Keep the transfer header and amount together. Sparse mode separates the
 // bank logo, date, larger amount and account details on decorated receipts.
-async function readUpperReceipt(worker, bytes, primary) {
+async function readUpperReceipt(worker, bytes, primary, alternate, repeated = null) {
   const image = sharp(bytes, { failOn: "error", limitInputPixels: 25_000_000 });
   const { width, height } = await image.metadata();
   if (!width || !height || height <= width) return primary;
-  const upper = await image.extract({ left: 0, top: 0, width, height: Math.ceil(height * 0.78) })
+  const crop = image.extract({ left: 0, top: 0, width, height: Math.ceil(height * 0.78) });
+  const upper = await crop.clone()
     .resize({ width: Math.min(1500, width * 3), height: 2400, fit: "inside" })
     .grayscale().normalize().sharpen().png().toBuffer();
   await worker.setParameters({ tessedit_pageseg_mode: "11" });
   const { data = {} } = await worker.recognize(upper);
-  const retry = normalizeOcrText(data.text, data.confidence);
-  if (conflicts(primary, retry) || !retry.amount_thb || !retry.paid_at) return primary;
+  let retry = normalizeOcrText(data.text, data.confidence);
+  if (conflicts(primary, retry) || conflicts(alternate, retry)) return primary;
+  if (repeated && retry.amount_thb && retry.amount_thb !== repeated) return primary;
+  if (repeated && retry.paid_at === primary.paid_at) {
+    if (!retry.amount_thb) return { ...primary, amount_thb: repeated,
+      confidence_score: Math.min(primary.confidence_score, alternate.confidence_score, retry.confidence_score) };
+  }
+  // Sharpening can merge small Thai month marks with the background.
+  // Only retry missing dates, with a previously established amount.
+  if (!retry.paid_at && primary.amount_thb && width >= 600) {
+    const soft = await crop.resize({ width: 1250, height: 2400, fit: "inside" })
+      .grayscale().normalize().png().toBuffer();
+    const { data: second = {} } = await worker.recognize(soft);
+    // A period in the thousands position must still agree with the original.
+    const text = String(second.text || "").replace(/^(\d{1,3})\.(\d{3}\.\d{2})[ \t]+บ[ \t]*า[ \t]*ท[ \t]*$/gm, "$1,$2 บาท");
+    const candidate = normalizeOcrText(text, second.confidence);
+    if (conflicts(primary, candidate) || conflicts(alternate, candidate) || conflicts(retry, candidate)) return primary;
+    retry = candidate;
+  }
+  if (!retry.amount_thb || !retry.paid_at) return primary;
   // A newly recovered amount must have an explicit amount label or currency.
   // An isolated number in a crop could be a fee, a balance or a clock.
   if (!primary.amount_thb && readTransferAmount(data.text, { requireLabel: true }) !== retry.amount_thb) return primary;
@@ -230,15 +249,17 @@ async function readSlip(worker, bytes) {
   const { data = {} } = await worker.recognize(bytes);
   let primary = normalizeOcrText(data.text, data.confidence);
   if (typeof worker.setParameters !== "function" || (primary.amount_thb && primary.paid_at)) return primary;
+  let alternate;
   try {
     if (!primary.amount_thb) {
       await worker.setParameters({ tessedit_pageseg_mode: "3" });
       const { data: retry = {} } = await worker.recognize(bytes);
-      const alternate = normalizeOcrText(retry.text, retry.confidence);
+      alternate = normalizeOcrText(retry.text, retry.confidence);
       if (conflicts(primary, alternate)) return primary;
       if (!alternate.amount_thb) {
-        const recovered = await readUpperReceipt(worker, bytes, primary);
-        return conflicts(alternate, recovered) ? primary : recovered;
+        const repeated = primary.paid_at && primary.paid_at === alternate.paid_at
+          ? repeatedLabeledAmount(data.text, retry.text) : null;
+        return await readUpperReceipt(worker, bytes, primary, alternate, repeated);
       } else {
         primary = { ...primary, amount_thb: alternate.amount_thb,
           paid_at: primary.paid_at || alternate.paid_at,
@@ -255,14 +276,14 @@ async function readSlip(worker, bytes) {
         .resize({ width: Math.min(1600, width * 3) }).grayscale().normalize().png().toBuffer();
       await worker.setParameters({ tessedit_pageseg_mode: "6" });
       const { data: retry = {} } = await worker.recognize(footer);
-      const alternate = normalizeOcrText(retry.text, retry.confidence);
+      alternate = normalizeOcrText(retry.text, retry.confidence);
       if (conflicts(primary, alternate)) return primary;
       if (alternate.amount_thb === primary.amount_thb && alternate.paid_at) {
         return { ...primary, paid_at: alternate.paid_at,
           confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
       }
     }
-    return await readUpperReceipt(worker, bytes, primary);
+    return await readUpperReceipt(worker, bytes, primary, alternate);
   } catch {
     return primary;
   }

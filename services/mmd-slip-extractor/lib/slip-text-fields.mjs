@@ -212,3 +212,21 @@ export function readBankReference(text) {
     )?.[1] || ""
   );
 }
+
+// A small currency suffix can turn into noise. Require a standalone Thai
+// amount label, fixed cents, and the same value in two full-page reads.
+export function repeatedLabeledAmount(first, second) {
+  const parse = (text) => {
+    const raw = normalized(text).trim();
+    if (!/\bTHB\b/i.test(raw) || raw.match(/จำนวนเงิน/g)?.length !== 1) return null;
+    const match = raw.match(/^[ \t]*จำนวนเงิน[ \t]*\n\s*(\d{1,3}(?:,\d{3})+\.\d{2})[ \t]+(?![a-zA-Z]{3}\b)[+a-zA-Z0-9]{1,3}[ \t]*$/m);
+    if (!match) return null;
+    const value = readTransferAmount(raw.replace(match[0], "จำนวนเงิน\n" + match[1]), { requireLabel: true });
+    return { value, suffix: match[0].trim().split(/\s+/).pop() };
+  };
+  const a = parse(first), b = parse(second);
+  if (!a?.value || a.value !== b?.value || a.suffix === b.suffix) return null;
+  // Two trailing numbers could be a second column, not a damaged unit.
+  if ([a, b].every(({suffix}) => /^\d+$/.test(suffix))) return null;
+  return a.value;
+}

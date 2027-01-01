@@ -223,3 +223,25 @@ for (const [name, first, header, amount, time] of [
   assert.equal(result.amount_thb, amount);
   assert.equal(result.paid_at, time);
 });
+
+const stamp = "12 Jan 2026 11:23";
+const labeled = (value, suffix) => stamp + "\nจำนวนเงิน\n" + value + " " + suffix + "\nFee 0.00 THB";
+for (const [name, reads, expected, dated] of [
+  ["soft header agrees", ["Amount: 2300", "", "", stamp + "\n2.300.00 บาท"], 2300, true],
+  ["soft header disagrees", ["Amount: 2300", "", "", stamp + "\n2.900.00 บาท"], 2300, false],
+  ["footer date conflict", ["Amount: 2300", "13 Jan 2026 11:23", stamp + "\n2,300.00 THB"], 2300, false],
+  ["repeated label", [labeled("1,234.56", "+s"), labeled("1,234.56", "15"), stamp], 1234.56, true],
+  ["different cents", [labeled("1,234.56", "+s"), labeled("1,234.55", "15"), stamp], null, true],
+  ["currency conflict", [labeled("1,234.56", "USD"), labeled("1,234.56", "USD"), stamp], null, true],
+  ["header mismatch", [labeled("1,234.56", "+s"), labeled("1,234.56", "15"), stamp + "\n2,300.00 THB"], null, true],
+]) test("receipt corroboration: " + name, async () => {
+  const { default: sharp } = await import("sharp");
+  const bytes = await sharp({create:{width:700,height:950,channels:3,background:"white"}}).png().toBuffer();
+  const result = await extractOcr(bytes, async () => ({
+    setParameters: async () => {},
+    recognize: async () => ({ data: {text: reads.shift(), confidence: 90} }),
+    terminate: async () => {},
+  }));
+  assert.equal(result.amount_thb, expected);
+  assert.equal(result.paid_at, dated ? "2026-01-12T04:23:00.000Z" : "");
+});
