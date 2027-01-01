@@ -1,3 +1,4 @@
+import {trialRoute} from './developing-request.mjs';
 import {foldJobPage} from './fold-job-pages.mjs';
 import adminHtml from './worker-admin.html';
 import verifyHtml from './verify.html';
@@ -25,6 +26,8 @@ export function createVerifyFoldQaRelease(base, readSession, qaOrigin, foldProfi
       if (url.origin !== qaOrigin) {
         return base.fetch(request,env,ctx);
       }
+      const trial = await trialRoute(request,env,ctx,readSession,foldJobPage);
+      if (trial) return trial;
       // Off-path keeps the #18 profile path. Never merge Private reads without the queue.
       const guardedProfile = env.VERIFY_FOLD_DEVELOPING_ENABLED === 'true' ? foldWithQueue : withQueue;
       // No environment variable, request parameter or host can enable this local adapter.

@@ -5,6 +5,42 @@
  const box = document.querySelector('#reference-box');
  const retry = document.querySelector('#retry');
  const details = document.querySelector('#details');
+ const openTrial = id => location.assign('/sigil/model/console/fold/job?session_id='+encodeURIComponent(id));
+ async function showTrial() {
+   const response=await fetch('/qa/model/trial',{cache:'no-store'});
+   if (response.status===404) return;
+   if (!response.ok) throw Error('trial_unavailable');
+   const job=await response.json();
+   if (job.accepted) return openTrial(job.id);
+   document.querySelector('#reference-title').textContent=job.revision==='iphone-v1'?'งานทดสอบ · iPhone':'งานทดสอบ · Android';
+   document.querySelector('#pending-note').textContent='ห้องจำลอง · ค่าตอบแทนจำลอง 5,000 บาท ไม่มีการจ่ายเงินจริง ไม่ต้องเดินทาง เมื่อกดรับจะบันทึกการรับงานทดสอบและเปิด Console';
+   retry.hidden=true;
+   let accept=document.querySelector('#accept-trial');
+   if (!accept) {
+     accept=document.createElement('button');
+     accept.id='accept-trial';
+     accept.type='button';
+     box.append(accept);
+   }
+   accept.hidden=false;
+   accept.disabled=false;
+   accept.textContent='รับงานทดสอบ';
+   accept.onclick=async()=>{
+     if (accept.disabled) return;
+     accept.disabled=true;
+     try {
+       const result=await fetch('/qa/model/trial',{method:'POST',headers:{'Content-Type':'application/json'},
+         body:JSON.stringify({id:job.id,revision:job.revision})});
+       const ack=await result.json();
+       if (!result.ok || !ack.accepted || ack.id!==job.id) throw Error('not_confirmed');
+       openTrial(job.id);
+     } catch {
+       accept.hidden=true;
+       retry.hidden=false;
+       status.textContent='ตรวจสถานะก่อนดำเนินการต่อ';
+     }
+   };
+ }
  async function initialize() {
   verify.disabled = true;
   try {
@@ -70,7 +106,7 @@
     sessionStorage.removeItem(retryKey);
    }
    const exchange = await fetch('/v1/model/liff/exchange', {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({idToken:token})
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({idToken:token,requestLink:true})
    });
    if (!retrying && exchange.status === 401 && exchange.headers.get('X-QA-ID-Token') === 'expired') {
     sessionStorage.setItem(retryKey, String(Date.now()));
@@ -90,6 +126,18 @@
     return;
    }
    if (!exchange.ok) throw Error('exchange_failed');
+   const receipt = await exchange.json();
+   if (receipt.linkRequest === 'awaiting_match') {
+    nextFocus = document.querySelector('#reference-title');
+    nextFocus.textContent = 'ส่งคำขอแล้ว';
+    document.querySelector('#pending-note').textContent = 'กำลังรอตรวจสอบบัญชี คุณปิดหน้านี้ได้เลย';
+    box.hidden = false;
+    intro.hidden = true;
+    verify.hidden = true;
+    status.textContent = '';
+    try { await showTrial(); } catch { status.textContent='กรุณาเช็กสถานะอีกครั้ง'; }
+    return;
+   }
    const response = await fetch('/v1/model/profile', {cache:'no-store'});
    const data = await response.json();
    if (response.status === 503) {
@@ -102,7 +150,7 @@
     nextFocus.textContent = queued ? 'กำลังรออนุมัติบัญชี' : 'ยังเชื่อมบัญชีไม่ได้';
     document.querySelector('#pending-note').textContent = queued
      ? 'ส่งคำขอแล้วครับ ไม่ต้องส่งอะไรเพิ่ม'
-     : 'แจ้งชื่อที่ใช้รับงานในแชตเดิมเพื่อให้ตรวจสอบบัญชีครับ';
+     : 'ยังไม่พบข้อมูลสำหรับเชื่อมบัญชี';
     box.hidden = false;
     status.textContent = '';
    } else {
@@ -143,6 +191,15 @@
     const history = document.createElement('p');
     history.textContent = 'ประวัติงาน · ยังไม่พร้อมบน QA';
     details.append(history);
+    if (receipt.linkRequest==='linked_trial') {
+     // Keep the verified dashboard available. This panel has no real job actions.
+     details.insertBefore(box,heading.nextSibling);
+     box.hidden=false;
+     nextFocus=document.querySelector('#reference-title');
+     nextFocus.textContent='งานทดสอบ · iPhone';
+     document.querySelector('#pending-note').textContent='ส่งคำขอแล้ว เมื่อเปิดงานจำลองให้กดเช็กสถานะ';
+     try { await showTrial(); } catch { retry.hidden=false; }
+    }
     details.hidden = false;
     document.querySelector('#mmd-model-welcome-v2').hidden = true;
     status.textContent = 'เข้าสู่ MY MODEL แล้ว';
@@ -169,7 +226,13 @@
    if (age >= 0 && age < 600000 && liff.isLoggedIn()) return verifyAccount(false);
   } catch { /* Manual sign-in remains available. */ }
  });
- retry.addEventListener('click', () => verifyAccount(false));
+ retry.addEventListener('click', async() => {
+  if (!details.contains(box)) return verifyAccount(false);
+  retry.disabled=true;
+  try { await showTrial(); }
+  catch { document.querySelector('#pending-note').textContent='เปิดลิงก์ QA อีกครั้งเพื่อเช็กสถานะ'; }
+  finally { retry.disabled=false; }
+ });
  window.addEventListener('pagehide', () => {
   leaving = true;
   box.hidden = true;
