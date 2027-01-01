@@ -335,15 +335,19 @@ const GUIDE_LINK_JS = `(function bindGuide() {
   const nav = script.previousElementSibling;
   if (!nav?.matches("nav[data-model-guide]")) return;
   const link = nav.querySelector("a");
+  const shell = document.querySelector("[data-r5-fold-shell]");
   let generation = 0;
   function hide() {
     generation++;
     nav.hidden = true;
+    if (shell) link.remove();
   }
   async function refresh() {
     hide();
     const current = generation;
-    if (document.hidden || !nav.isConnected) return;
+    if (document.hidden) return;
+    const historyLink = shell && document.querySelector("a[data-r5-history-link]");
+    if (shell ? !historyLink : !nav.isConnected) return;
     try {
       const response = await fetch(link.href, {
         method: "HEAD", credentials: "same-origin", cache: "no-store",
@@ -351,8 +355,22 @@ const GUIDE_LINK_JS = `(function bindGuide() {
         signal: AbortSignal.timeout(8000),
       });
       if (generation === current && response.status === 204 &&
-          response.headers.get("x-model-guide-access") === "allowed") nav.hidden = false;
+          response.headers.get("x-model-guide-access") === "allowed") {
+        if (!shell) nav.hidden = false;
+        else if (historyLink.isConnected) historyLink.after(link);
+      }
     } catch { /* Leave hidden on unavailable session or network. */ }
+  }
+  // R5 replaces the entire shell after verification. Attach to the final
+  // account menu, including the no-job dashboard, not to the loading page.
+  if (shell) {
+    link.removeAttribute("style");
+    const observer = new MutationObserver(() => {
+      if (shell.isConnected) return;
+      observer.disconnect();
+      refresh();
+    });
+    observer.observe(document.body, { childList: true });
   }
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", refresh);
