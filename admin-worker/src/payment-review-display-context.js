@@ -127,6 +127,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     const notes = p.Notes || p.notes || p.fldjsZIKoJPawlb2u;
     const webOrder = webMembershipOrder(sessionId);
     const webBill = stage === "membership" && webOrder && isWebMembershipNote(webOrder, notes) ? webOrder : null;
+    // MY MMD writes the plan into its own bill too, but no name or email to show.
+    const appBill = stage === "membership" && !webBill && /^source=line_liff;/.test(String(notes ?? "")) ? receiptPurpose(stage, sessionId, notes) : "";
     const settlementRecovery = ["paid", "verified", "approved"].includes(status);
     if (["cancelled", "canceled", "rejected", "void", "failed", "refunded"].includes(status)) issues.push("payment_not_pending");
     if (["cancelled", "canceled", "rejected", "void"].includes(text(s["Session Status"] || s.status).toLowerCase())) issues.push("session_cancelled");
@@ -140,6 +142,7 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       receipt_purpose: receiptPurpose(stage, sessionId, notes),
       ...(webBill ? { membership_bill: webBill.audience, claimed_customer: webMembershipClaimedName(sessionId, notes),
         ...(item.paid_at ? {} : { paid_at: webMembershipPaidDay(p["Created At"] || payment.createdTime, item.created_at) || null }) } : {}),
+      ...(["signup", "renewal"].includes(appBill) ? { app_membership_bill: appBill } : {}),
       receipt_job_linked: Boolean(session),
       job_type: text(s.job_type),
       job_date: text(s.job_date),

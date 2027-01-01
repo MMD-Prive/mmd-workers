@@ -9,6 +9,7 @@ import { heldEvidenceAuditRecord, holdUncertainEvidence, reprocessHeldEvidence, 
 import { runPaymentObserverHealth } from "./payment-observer-health.mjs";
 import { resolveLineCanonicalPayment, withPaymentEvidenceLock } from "../../shared/canonical-payment-evidence.mjs";
 import { inspectPaymentProof, paymentProofReviewUrl, proofPrecheckLines } from "../../shared/payment-proof-precheck.mjs";
+import { slipStages } from "../../shared/slip-words.mjs";
 import { webTwins } from "../../shared/web-slip-twin.mjs";
 import { paymentProofOpsSummary, lineReceiptPurpose, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { PAYMENT_PROOF_OPS_COPY_TH } from "./mmd-i18n.mjs";
@@ -37,8 +38,8 @@ async function verifyLineSignature(rawBody, signature, secret) { return timingSa
 function sourceType(event = {}) { const type = asString(event?.source?.type).toLowerCase(); return ["user", "group", "room"].includes(type) ? type : "unknown"; }
 function messageType(event = {}) { return event?.type === "message" ? asString(event?.message?.type).toLowerCase() || "unknown" : "none"; }
 function messageText(event = {}) { return event?.type === "message" && messageType(event) === "text" ? asString(event?.message?.text) : ""; }
-function hasPaymentContext(value = "") { return PAYMENT_CONTEXT_RE.test(asString(value)); }
-function hasPaymentFollowupContext(value = "") { const text = asString(value); return PAYMENT_FOLLOWUP_RE.test(text) || /\d/.test(text); }
+function hasPaymentContext(value = "") { const text = asString(value); return PAYMENT_CONTEXT_RE.test(text) || slipStages(text).length > 0; }
+function hasPaymentFollowupContext(value = "") { const text = asString(value); return PAYMENT_FOLLOWUP_RE.test(text) || /\d/.test(text) || slipStages(text).length > 0; }
 function hasMembershipPaymentContext(value = "") { return MEMBERSHIP_PAYMENT_CONTEXT_RE.test(asString(value)); }
 function positiveNumericAmount(value) { const amount = Number(value); return Number.isFinite(amount) && amount > 0 ? amount : null; }
 
@@ -726,9 +727,13 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
     nextStep = isMembership ? "ตรวจลูกค้าและประเภทสมาชิกก่อนยืนยันเงินเข้า (Official Verify)" : "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
   }
   const twin = route.should_alert !== true && analysis.web_slip_twin;
+  // The LINE payment group carries customer slips and model payouts alike, and the sender is not the payer.
+  const directionUnknown = evidence.sourceType === "group" && route.should_alert !== true && !twin
+    && analysis.classification?.image_class === "bank_transfer_slip" && unresolved && analysis.proof_precheck?.status !== "duplicate";
+  if (directionUnknown) nextStep = "ดูว่าเป็นเงินลูกค้าเข้า หรือเงินจ่ายโมเดล ถ้าเป็นเงินจ่ายโมเดล อย่ากดยืนยันเงินเข้า";
   const text = twin ? webTwinOpsText(evidence, result, summary, customer, twin) : [
     analysis.classification?.image_class === "bank_transfer_slip"
-      ? (unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
+      ? (directionUnknown ? "↔️ สลิปจากกลุ่ม LINE · ยังไม่รู้ว่าเงินเข้าหรือจ่ายโมเดล" : unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
     `ลูกค้า: ${customer}`,
     ...(membershipDetails ? [`ชื่อ LINE: ${membershipDetails.line_display_name || "ยังไม่พบ"}`] : []),
     `ยอด: ${summary.amount}`,

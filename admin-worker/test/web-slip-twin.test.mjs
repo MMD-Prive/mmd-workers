@@ -20,6 +20,12 @@ test("pairs one transfer sent on the website and in LINE", () => {
   assert.ok(findWebTwin(lineSlip(line()), [web({ payer_name: "Typed Name", Client: ["recClient00000001"] })]), "same client");
 });
 
+test("spaces, emoji and punctuation in the LINE name do not hide the copy", () => {
+  const pair = (inLine, onWeb) => findWebTwin(lineSlip(line({ Client: [], payer_name: inLine, note: JSON.stringify({ schema: "line_payment_evidence_v4", sender_display_name: inLine, extraction: { amount_thb: 2999, paid_at: "2026-12-30T12:17:00.000Z" } }) })), [web({ payer_name: onWeb })]);
+  assert.ok(pair("Oat 59🗝", "Oat59🗝️")); assert.ok(pair("โอ๊ต.", "โอ๊ต")); assert.ok(pair("🔑", "🔑"));
+  assert.equal(pair("Oat 59", "Oat 58"), null); assert.equal(pair("🔑", "💰"), null); assert.equal(pair("", ""), null);
+});
+
 test("does not guess", () => {
   const slip = lineSlip(line()), none = rows => assert.equal(findWebTwin(slip, rows), null);
   none([]); none([web({ amount_thb: 2500 })]); none([web({ payer_name: "Someone Else" })]); none([web({ status: "rejected" })]);
@@ -87,4 +93,6 @@ test("the Telegram alert says it is the website slip and links to it", async () 
   assert.doesNotMatch(messages[0].text, /ยังระบุลูกค้าหรืองานไม่ได้|explicit_session/);
   await LINE_GROUP_INGRESS_INTERNALS.notifyPaymentProofOps(env, evidence(undefined), {});
   assert.match(messages[1].text, /ยังระบุลูกค้าหรืองานไม่ได้/);
+  await LINE_GROUP_INGRESS_INTERNALS.notifyPaymentProofOps(env, { ...evidence(undefined), sourceType: "group" }, {});
+  assert.match(messages[2].text, /ยังไม่รู้ว่าเงินเข้าหรือจ่ายโมเดล/); assert.match(messages[2].text, /อย่ากดยืนยันเงินเข้า/);
 });

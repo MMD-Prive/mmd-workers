@@ -6,7 +6,11 @@ import { paymentProofIdentity, paymentProofNote } from "./payment-proof-precheck
 const MINUTE = 60_000, NEAR = 12 * 60 * MINUTE;
 const text = value => String(value ?? "").trim();
 const ids = value => Array.isArray(value) ? value.map(row => text(row?.id || row)).filter(Boolean) : [];
-const nameKey = value => text(value).normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
+// The same person is often "Oat59" on the website and "Oat 59" with an emoji in LINE. Letters and digits decide; a name made of emoji only keeps them.
+const nameKey = value => {
+  const name = text(value).normalize("NFKC").toLowerCase();
+  return name.replace(/[^\p{L}\p{M}\p{N}]|\p{Variation_Selector}/gu, "") || name.replace(/\s+/g, " ");
+};
 const createdAt = row => Date.parse(text(row?.fields?.created_at || row?.createdTime));
 
 export function lineSlip(row = {}) {
