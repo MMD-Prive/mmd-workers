@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {handlePaymentReviewRequest} from "../src/payment-review-runtime.js";
 
 import {fixture,linked} from "./owner-receive-fixture.mjs";
@@ -75,7 +76,9 @@ test('membership order shows package and settles without a service job',async()=
 function memberSlip() {
   const f = fixture();
   const line = "Ufixture_member_identity_00000000";
-  Object.assign(f.proof.fields,{amount_thb:2999,member:["recMember"]});
+  Object.assign(f.proof.fields,{amount_thb:2999,member:["recMember"],
+    note:JSON.stringify({schema:"line_payment_evidence_v4",source_type:"user",source_context:"direct_user_image_without_context",
+      source_user_hash:createHash("sha256").update(line).digest("hex")})});
   Object.assign(f.client.fields,{"Contact Email":"fixture@example.invalid",line_user_id:line});
   f.members.push({id:"recMember",fields:{member_id:"fixture_member","Full Name":"Synthetic member",
     "Contact Email":"fixture@example.invalid",Clients:["recClient"],line_id:line}});
@@ -110,6 +113,9 @@ test("membership selection refuses wrong identity, unlinked proof, conflicting j
     f=>{f.selection.member_email="other@example.invalid"},
     f=>{f.members[0].fields.Clients=["recDifferent"]},
     f=>{f.client.fields.line_user_id="Uwrong_member_identity_000000000"},
+    f=>{const note=JSON.parse(f.proof.fields.note);note.source_user_hash="a".repeat(64);f.proof.fields.note=JSON.stringify(note)},
+    f=>{const note=JSON.parse(f.proof.fields.note);delete note.source_user_hash;f.proof.fields.note=JSON.stringify(note)},
+    f=>{const note=JSON.parse(f.proof.fields.note);note.source_group_hash="a".repeat(64);f.proof.fields.note=JSON.stringify(note)},
     f=>{delete f.proof.fields.member},
     f=>{f.proof.fields.session=["recSession"]},
     f=>{f.proof.fields.payment_ref="pay_other"},
