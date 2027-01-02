@@ -32,7 +32,12 @@ for(const brand of ["Curated","SIGIL"]) test(brand+" web job validates owner and
  rules=false;if(brand==="SIGIL")assert.equal((await call(confirm)).status,403);rules=true;
  failed=true;assert.equal((await call(confirm)).status,409);failed=false;assert.equal(acks,0);
  const read=async()=> (await call({op:"open"})).json();
- assert.equal((await read()).job_id,"JOB-390");
+ const opened=await read();
+ assert.equal(opened.job_id,"JOB-390");
+ assert.equal(opened.job_type_en,"Private dinner");
+ assert.equal(opened.location_name_en,"Sathon, Bangkok");
+ job.location_name_en="Venue A";
+ assert.equal((await read()).location_name_en,"Venue A");
  job.role="customer";assert.equal((await read()).ok,false);job.role="model";
  job.session_status="cancelled";assert.equal((await read()).ok,false);job.session_status="confirmed";
  assert.equal((await call(confirm)).status,200);
@@ -82,7 +87,7 @@ for(const brand of ["Curated","SIGIL"]) {
     assert.equal(qa.writes.length,2);
     assert.equal(qa.acks,1);
     const current=await (await call("current")).json();
-    assert.deepEqual(current.eta,{status:"active",arrival_at:receipt.eta.arrival_at});
+    assert.deepEqual(current.eta,{status:"active",arrival_at:receipt.eta.arrival_at,eta_minutes:15});
     assert.equal(current.session.session_id,scope.session_id);
     fields.model_session_state="arrived";
     assert.equal((await call("send_eta",eta)).status,403);

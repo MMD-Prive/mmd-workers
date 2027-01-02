@@ -3038,8 +3038,11 @@ async function handleModelSessionCurrent(req, env, webJob = null) {
 
   const view=modelSessionResponseSession(context.tables, context.session);
   if (webJob) {
-    const {status, arrival_at} = await resolveTravelEta(env, context.session);
-    return modelSessionJson({ ok: true, session: view, eta: {status, arrival_at} });
+    const {status, arrival_at, updated_at} = await resolveTravelEta(env, context.session);
+    const minutes = (Date.parse(arrival_at) - Date.parse(updated_at)) / 60000;
+    const eta = {status, arrival_at};
+    if (Number.isInteger(minutes) && minutes >= 1 && minutes <= 240) eta.eta_minutes = minutes;
+    return modelSessionJson({ ok: true, session: view, eta });
   }
   const extension = await findPublicExtensionForSession(env, context.session);
   view.payout=await readModelPayout(env,context.session,view);
