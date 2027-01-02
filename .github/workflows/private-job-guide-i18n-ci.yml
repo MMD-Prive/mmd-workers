@@ -1,0 +1,28 @@
+name: Private first-job guide bilingual contract
+on:
+  pull_request:
+    paths:
+      - 'webflow/sigil/model/job-day-direct-first-gate-v1.js'
+      - 'webflow/sigil/model/job-day-guide-*'
+      - 'webflow/sigil/confirm/model-direct-first-job-gate-v1*'
+      - 'webflow/sigil/confirm/job-model-runtime-v1.js'
+      - 'webflow/sigil/confirm/model-work-navigation-v1*'
+      - '.github/workflows/private-job-guide-i18n-ci.yml'
+permissions:
+  contents: read
+jobs:
+  guide-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node --check webflow/sigil/confirm/job-model-runtime-v1.js
+          node --test webflow/sigil/model/job-day-guide-i18n.test.mjs webflow/sigil/confirm/model-direct-first-job-gate-v1.test.mjs webflow/sigil/confirm/model-work-navigation-v1.test.mjs
