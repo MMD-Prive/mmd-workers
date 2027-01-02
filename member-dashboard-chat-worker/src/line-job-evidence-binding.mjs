@@ -42,7 +42,49 @@ export async function bindLineJobEvidence(env, analysis, { proofId, contextText 
   if (!precheck.complete || precheck.status === "needs_review") return hold("duplicate_check_incomplete_or_conflicting");
   const canonical = precheck.status === "duplicate" ? precheck.canonical : null;
   const explicitIds = [...new Set(text(contextText).match(/\bsess[-_][A-Za-z0-9_-]+\b/g) || [])];
-  if (!canonical && explicitIds.length !== 1) return hold("explicit_session_or_exact_duplicate_required");
+  if (!canonical && explicitIds.length !== 1) {
+    const held = hold("explicit_session_or_exact_duplicate_required");
+    // Preserve a narrowly checked suggestion for the owner, NOT an automatic binding.
+    // The absence of a session reference/verified original must still prevent money
+    // association. Never use display name, amount alone, or a group sender as identity.
+    const owner = analysis.customer || {}, c = analysis.canonical_payment || {}, sf = selectedSession?.fields || {};
+    const image = analysis.classification || {}, amount = Number(analysis.extraction?.amount_thb);
+    const verifiedLineIdentity = owner.client_record_id === analysis.links.client
+      && (owner.source === "clients.line_user_id" || (owner.source === "members.line_id"
+        && Boolean(analysis.links.member) && owner.member_record_id === analysis.links.member));
+    if (explicitIds.length || text(contextText) || sourceContext !== "direct_user_image_without_context"
+      || !verifiedLineIdentity || !analysis.accepted || image.gate !== "accept" || image.is_payment_evidence !== true
+      || image.image_class !== "bank_transfer_slip" || !(Number(image.confidence) >= .8)
+      || !/^[a-f0-9]{64}$/i.test(evidenceSha256) || precheck.status !== "clear"
+      || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(Date.parse(analysis.extraction?.paid_at))
+      || pi.ambiguous !== false || !stages.has(pi.inferred_stage)
+      || analysis.job_correlation?.status !== "exact" || analysis.job_correlation?.candidate_count !== 1
+      || !selectedSession || selectedSession.id !== selected.session_record_id || selectedSession.id !== analysis.links.session
+      || text(sf.session_id) !== selected.session_id || ids(sf.Client).length !== 1 || ids(sf.Client)[0] !== analysis.links.client
+      || stopped(sf["Session Status"] || sf.session_state) || !/(pending|confirm|book|active|upcoming|scheduled|ready|deposit|await)/i.test(text(sf.session_state || sf["Session Status"]))
+      || c.status !== "exact" || c.session_id !== selected.session_id || c.payment_stage !== pi.inferred_stage
+      || !c.payment_ref || text(sf.payment_ref) !== c.payment_ref || !c.payment_record_id) return held;
+    try {
+      const row = await lookup(env, "PAYMENTS", `{payment_ref}='${quote(c.payment_ref)}'`), f = row.fields || {};
+      const clientIds = ids(f.Client), memberIds = ids(f.Member || f.member);
+      if (row.id !== c.payment_record_id || text(f.session_id) !== c.session_id
+        || text(f.payment_ref || f["Payment Reference"]) !== c.payment_ref
+        || text(f.payment_stage || f.payment_type) !== c.payment_stage
+        || Number(f.amount_thb ?? f.Amount) !== amount
+        || text(f.payment_status || f["Payment Status"]).toLowerCase() !== "pending"
+        || text(f["Verification Status"]).toLowerCase() !== "pending_review"
+        || text(f["Payment Intent Status"]).toLowerCase() !== "pending confirmation"
+        || (clientIds.length !== 0 && (clientIds.length !== 1 || clientIds[0] !== analysis.links.client))
+        || (memberIds.length !== 0 && (memberIds.length !== 1 || memberIds[0] !== analysis.links.member))) return held;
+      // Keep the suggestion separate from selected, links, and canonical_payment.
+      // Persisted proof remains pending and the operator must explicitly attach it.
+      return { ...held, job_correlation: { ...held.job_correlation,
+        review_candidate: { session_id: c.session_id, job_id: selected.job_id || null,
+          model_name: selected.model_name || null, job_date: selected.job_date || null,
+          start_time: selected.start_time || null, payment_stage: c.payment_stage,
+          reason: "direct_line_current_pending_intent_review_only" } } };
+    } catch { return held; }
+  }
   if (canonical && explicitIds.length && (explicitIds.length !== 1 || explicitIds[0] !== canonical.session_id)) return hold("explicit_session_conflict");
   try {
     const sessionId = canonical?.session_id || explicitIds[0];
