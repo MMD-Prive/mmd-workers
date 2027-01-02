@@ -5,6 +5,32 @@ import { callProtectedRoomBot, isProtectedTelegramMember, protectedRoomId, queue
 
 export { HypeProtectedRoomState } from "./protected-room-lifecycle.js";
 
+// Separate per-join storage; it does not share protected-room membership state.
+// Telegram updates expire well before the seven-day deduplication window.
+export class HypeMemberWelcomeState {
+  constructor(ctx) {
+    this.storage = ctx.storage;
+  }
+
+  async fetch(request) {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/claim") {
+      return Response.json({ claimed: false }, { status: 404 });
+    }
+    const claimed = await this.storage.transaction(async (txn) => {
+      if (await txn.get("claimed")) return false;
+      await txn.put("claimed", true);
+      return true;
+    });
+    if (claimed) await this.storage.setAlarm(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    return Response.json({ claimed });
+  }
+
+  async alarm() {
+    await this.storage.deleteAll();
+  }
+}
+
+
 const PATH = "/telegram/internal/access/reconcile";
 const KNOWN_ROOMS = ["black", "svip"];
 const OWNER_DAILY = "-1003983259792";
