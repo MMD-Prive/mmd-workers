@@ -98,13 +98,14 @@
     document.head.appendChild(style);
   }
 
-  function gateUrl(body, token) {
+  function gateUrl(body, token, guideLang = lang()) {
     const u = new URL(body.rules_url || "/rules/model/private/job-day", "https://mmdbkk.com");
     u.searchParams.set("source", "direct_first_job");
     u.searchParams.set("rules_version", body.rules_version || "job-day-v2");
     u.searchParams.set("t", token);
     if (body.job_id) u.searchParams.set("job_id", body.job_id);
     u.searchParams.set("return_to", modelReturnTo(token));
+    u.searchParams.set("lang", ["th", "en", "zh"].includes(guideLang) ? guideLang : "th");
     return u.pathname + u.search;
   }
 
@@ -117,19 +118,23 @@
       wrap.setAttribute("data-mmd-direct-first-job-gate", "1");
       wrap.setAttribute("role", "dialog");
       wrap.setAttribute("aria-modal", "true");
+      const english = lang() !== "th";
       wrap.innerHTML = `
         <div class="mmd-dfjg__card">
           <p class="mmd-dfjg__k">DIRECT PRIVATE JOB · FIRST TIME</p>
-          <h1>ก่อนดูรายละเอียดงานแรก</h1>
-          <p>งานนี้เป็นงานโดยตรงจาก MMD<br>กรุณาอ่านกติกาวันทำงานก่อนเปิดรายละเอียดงาน</p>
-          <p>กติกานี้ช่วยให้เข้าใจเรื่องเวลา สถานที่ การเดินทาง การอัปเดตสถานะ และวิธีติดต่อ MMD ระหว่างวันงาน</p>
-          <a class="mmd-dfjg__btn" data-mmd-read-job-day-rules>อ่านกติกาวันทำงาน</a>
-          <div class="mmd-dfjg__state">ยืนยันตัวตนแล้ว · ยังไม่เปิดรายละเอียดงานจนกว่าจะรับทราบกติกา</div>
+          <h1>${english ? "Before viewing your first job" : "ก่อนดูรายละเอียดงานแรก"}</h1>
+          <p>${english ? "Please read the job-day guide first. You only need to do this once." : "งานนี้เป็นงานโดยตรงจาก MMD<br>กรุณาอ่านกติกาวันทำงานก่อนเปิดรายละเอียดงาน"}</p>
+          <p>${english ? "The guide explains travel, timing, job updates, and how to contact MMD. Reading the guide is NOT accepting the job." : "กติกานี้ช่วยให้เข้าใจเรื่องเวลา สถานที่ การเดินทาง การอัปเดตสถานะ และวิธีติดต่อ MMD ระหว่างวันงาน · การรับทราบคู่มือยังไม่ใช่การรับงาน"}</p>
+          <a class="mmd-dfjg__btn" data-mmd-read-job-day-rules>${english ? "Read first-job guide" : "อ่านกติกาวันทำงาน"}</a>
+          <a class="mmd-dfjg__btn" data-mmd-read-job-day-rules-en>${english ? "อ่านภาษาไทย" : "Read in English"}</a>
+          <div class="mmd-dfjg__state">${english ? "LINE verified · After acknowledging the guide, return to this job and accept separately." : "ยืนยันตัวตนแล้ว · กลับมารับงานแยกหลังรับทราบคู่มือ"}</div>
         </div>`;
       document.body.appendChild(wrap);
     }
     const link = wrap.querySelector("[data-mmd-read-job-day-rules]");
     if (link) link.href = gateUrl(body, token);
+    const alternate = wrap.querySelector("[data-mmd-read-job-day-rules-en]");
+    if (alternate) alternate.href = gateUrl(body, token, lang() === "th" ? "en" : "th");
   }
 
   function renderBlocked(message, code, actionUrl) {

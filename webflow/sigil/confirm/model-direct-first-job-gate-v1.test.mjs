@@ -62,7 +62,7 @@ for (const [query, htmlLang, english] of [["en", "th", true], ["th", "en", false
     await click();
     assert.equal(button.textContent, english ? "Open job details" : "เปิดรายละเอียดงาน");
     assert.match(status.textContent, english ? /Returning to your job/ : /กำลังกลับไปที่งาน/);
-    assert.equal(target, dest);
+    assert.equal(target, dest + '&lang=' + (english ? 'en' : 'th'));
   });
 }
 
