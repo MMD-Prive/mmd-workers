@@ -29,6 +29,8 @@
   const button = root?.querySelector(".mjd2-final .mjd2-btn-primary");
   if (!root || !button || !token || !returnTo) return;
 
+  const en = /^en(?:-|$)/i.test(params.get("lang") || document.documentElement?.lang || "");
+  const acknowledge = en ? "I’ve read and understood the guide" : "ฉันอ่านและเข้าใจแล้ว";
   let status = root.querySelector("[data-direct-first-job-ack-state]");
   if (!status) {
     status = document.createElement("p");
@@ -41,13 +43,14 @@
   }
 
   button.href = "#";
-  button.textContent = "ฉันอ่านและเข้าใจแล้ว";
+  button.textContent = acknowledge;
   button.setAttribute("data-direct-first-job-ack", "1");
 
   function reenterLine() {
     const u = new URL(LIFF);
     u.searchParams.set("handoff", "job-confirmed");
     u.searchParams.set("return_to", returnTo);
+    if (en) u.searchParams.set("lang", "en");
     location.replace(u.toString());
   }
 
@@ -55,7 +58,7 @@
     event.preventDefault();
     if (button.dataset.busy === "1") return;
     button.dataset.busy = "1";
-    button.textContent = "กำลังบันทึก…";
+    button.textContent = en ? "Saving…" : "กำลังบันทึก…";
     status.textContent = "";
     try {
       const response = await fetch(ACK, {
@@ -71,13 +74,13 @@
         return;
       }
       if (!response.ok || body.ok !== true || body.required === true) throw new Error(body.error || "ack_failed");
-      button.textContent = "เปิดรายละเอียดงาน";
-      status.textContent = "รับทราบแล้ว · กำลังกลับไปที่งาน";
+      button.textContent = en ? "Open job details" : "เปิดรายละเอียดงาน";
+      status.textContent = en ? "Saved. Returning to your job…" : "รับทราบแล้ว · กำลังกลับไปที่งาน";
       setTimeout(() => location.replace(returnTo), 220);
     } catch {
       button.dataset.busy = "0";
-      button.textContent = "ฉันอ่านและเข้าใจแล้ว";
-      status.textContent = "ยังบันทึกรับทราบไม่ได้ กรุณาลองอีกครั้ง";
+      button.textContent = acknowledge;
+      status.textContent = en ? "Couldn’t save your acknowledgement. Please try again." : "ยังบันทึกรับทราบไม่ได้ กรุณาลองอีกครั้ง";
     }
   });
 })();

@@ -10,7 +10,6 @@
  button{min-height:48px;width:100%;padding:.6rem 1rem;border:0;border-radius:8px;background:#dfc58d;color:#17130c;font:inherit;font-weight:700}
  button:disabled{opacity:.6}
  button:focus-visible{outline:2px solid white;outline-offset:4px}
- #reference{display:block;overflow-wrap:anywhere;user-select:all;background:#24262a;padding:.75rem;border-radius:8px;margin:.75rem 0}
  #reference-box{margin-top:1.5rem}
 #mmd-model-welcome-v2[hidden],#details[hidden]{display:none!important}
  #details{max-width:42rem;margin:1rem auto;padding:1.5rem;background:oklch(0.959 0.007 81);color:oklch(0.223 0.009 318);border-radius:20px}
@@ -25,26 +24,20 @@
 <section class="fold-hero" style="display:flex!important" aria-label="TarT ผู้ช่วย MY MODEL">
  <div class="fold-hero-copy">
   <p class="fold-eyebrow">TART · <span class="fold-sigil-label">SĪGIL · </span>MY MODEL <span class="fold-thai">ทดลองใช้</span></p>
-  <p class="fold-caption">“ยืนยัน LINE ครั้งเดียว แล้วส่งรหัสให้เปอร์ครับ”</p>
+  <p class="fold-caption">“ใช้ LINE ที่ลงทะเบียนไว้ได้เลยครับ”</p>
  </div>
 </section>
 <section id="qa-verification" aria-label="ยืนยันบัญชี LINE">
  <div id="intro">
   <h1>ยืนยันบัญชี LINE</h1>
-  <p>ยืนยัน LINE เพื่อดูรหัสอ้างอิงของคุณ แล้วส่งรหัสนั้นให้เปอร์ในแชตเดิม</p>
-  <details class="fold-steps">
-   <summary>ขั้นตอน 3 ข้อ</summary>
-   <ol><li>กด “ยืนยันผ่าน LINE”</li><li>คัดลอกรหัส 32 ตัวที่ขึ้นมา</li><li>ส่งรหัสให้เปอร์ในแชตเดิม</li></ol>
-  </details>
+  <p>ยืนยันผ่าน LINE เพื่อดูงานหรือส่งคำขอเชื่อมบัญชีโดยอัตโนมัติ</p>
   <button id="verify" type="button" disabled>ยืนยันผ่าน LINE</button>
  </div>
  <section id="reference-box" hidden aria-labelledby="reference-title">
   <p class="fold-confirmed">ยืนยัน LINE แล้ว</p>
-  <h2 id="reference-title">รหัสอ้างอิงของคุณ</h2>
-  <p>แล้วส่งรหัสให้พี่เปอร์ แล้วรอการอนุมัตินะครับ</p>
-  <code id="reference"></code>
-  <button id="copy" type="button">คัดลอกรหัส</button>
-  <button id="retry" type="button">ลองใหม่ตั้งแต่ต้น</button>
+  <h2 id="reference-title" tabindex="-1"></h2>
+  <p id="pending-note"></p>
+  <button id="retry" type="button">เช็กสถานะ</button>
  </section>
  <p id="status" role="status">กำลังเตรียม LINE…</p>
  <noscript>เปิดลิงก์เดิมจากแชต LINE บนมือถือเพื่อยืนยันบัญชี</noscript>
@@ -142,7 +135,7 @@
       title: isWish ? "ยืนยันแล้วกลับไปส่ง Wish" : "ยืนยันตัวตนกับ MY MODEL",
       cta: isWish ? "ยืนยันแล้วไปต่อ" : "ยืนยันผ่าน LINE",
       context: isWish ? "Wish / อวยพรให้ MMD" : "ยืนยันตัวตนกับ MMD",
-      note: isWish ? "หลังยืนยันผ่าน LINE ระบบจะพากลับไปหน้าส่ง Wish" : "ระบบจะพาไปหน้าที่เกี่ยวข้องตามข้อมูลของบัญชีนี้"
+      note: isWish ? "หลังยืนยันผ่าน LINE ระบบจะพากลับไปหน้าส่ง Wish" : "ระบบจะตรวจบัญชีและส่งคำขอเชื่อมให้โดยอัตโนมัติ"
     };
   }
 
@@ -392,23 +385,9 @@ html body #mmd-model-welcome-v2:not([hidden]) {
 .fold-steps ol { margin: 0 0 12px; padding-inline-start: 24px; }
 #qa-verification button { border-radius: 10px; font-weight: 600; }
 #qa-verification button:focus-visible, .fold-steps summary:focus-visible { outline: 2px solid var(--fold-accent); outline-offset: 3px; }
-#qa-verification #verify { min-height: 52px; background: var(--fold-button); color: var(--fold-button-ink); }
+#qa-verification #verify, #qa-verification #retry { min-height: 52px; background: var(--fold-button); color: var(--fold-button-ink); }
 #qa-verification #reference-box { margin-top: 0; }
 #qa-verification .fold-confirmed { margin-top: 0; color: var(--fold-accent); }
-#qa-verification #reference {
-  display: block;
-  box-sizing: border-box;
-  padding: 14px 16px;
-  border: 1.5px dashed var(--fold-accent);
-  border-radius: 10px;
-  color: var(--fold-ink);
-  background: var(--fold-code-background);
-  font: 600 clamp(13px, 4.35vw, 17px)/1.5 ui-monospace, monospace;
-  letter-spacing: .06em;
-}
-#reference > span { display: block; }
-#qa-verification #copy { color: var(--fold-accent); background: transparent; border: 1px solid var(--fold-accent); }
-#qa-verification #retry { margin-top: 6px; min-height: 44px; color: var(--fold-ink); background: transparent; }
 #qa-verification #status { min-height: 18px; text-align: center; font-size: 12px; }
 #mmd-model-welcome-v2 .mw2-copy { margin-top: 24px; }
 html body:has(#mmd-model-welcome-v2) > .fold-header { display: flex !important; }

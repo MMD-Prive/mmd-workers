@@ -29,6 +29,7 @@ const PAYMENT_FIELDS = Object.freeze({
 });
 
 const FINAL_WAITING_STATES = new Set(["arrived", "met_customer", "final_payment_pending"]);
+const BEFORE_ARRIVAL_STATES = new Set(["pending_confirmation", "offered", "confirmed", "preparing", "en_route", "nearby"]);
 
 export function isFinalPaymentFlowRequest(path, method) {
   const normalized = normalizePath(path);
@@ -260,10 +261,12 @@ export async function reconcileReviewedFinalPayment(request, response, env = {})
   const decision = code(body?.decision);
   const stage = code(body?.payment_stage || body?.stage || body?.payment_type);
   const sessionId = clean(body?.session_id, 220);
-  if (!new Set(["approve", "approved"]).has(decision) || stage !== "final" || !sessionId) return response;
+  if (!new Set(["approve", "approved"]).has(decision) || !["final", "full"].includes(stage) || !sessionId) return response;
 
   const payload = await response.clone().json().catch(() => null);
   if (!payload?.ok) return response;
+  // A job paid in one bill before the work has no final bill whose approval would open "start work".
+  if (stage === "full" && !(await fullPaymentOpensWork(env, sessionId).catch(() => false))) return response;
   try {
     const lifecycle = await promoteFinalPaymentLifecycle(env, sessionId);
     return rebuildJson(response, { ...payload, final_payment_lifecycle: lifecycle });
@@ -279,6 +282,16 @@ export async function reconcileReviewedFinalPayment(request, response, env = {})
   }
 }
 
+async function fullPaymentOpensWork(env, sessionId) {
+  const session = await findSession(env, sessionId, true);
+  if (!session?.id || customerChoiceTerms(session.fields, env)?.balance_due_when !== "before_start") return false;
+  // Earlier, meeting the customer opens it; later, the money is recorded and the job keeps its place.
+  const current = await findSession(env, sessionId, false);
+  const state = code(current?.fields?.[resolveLifecycleField(current?.fields || {})]);
+  if (!["met_customer", "final_payment_pending"].includes(state)) return false;
+  return (await finalPaymentSnapshot(env, sessionId)).final_payment_confirmed === true;
+}
+
 export async function promoteFinalPaymentLifecycle(env, sessionId) {
   const session = await findSession(env, sessionId, false);
   if (!session?.id) throw httpError(404, "session_not_found");
@@ -288,6 +301,10 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
   if (readCuratedPaymentTerms(sessionFields)?.balance_due_when === "after_work" && hasFinishedCuratedWork(sessionFields, env)) {
     // Verification belongs to Payments. A payment after the job cannot rewind the work lifecycle.
     return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false };
+  }
+  if (BEFORE_ARRIVAL_STATES.has(current)) {
+    // Paid early: the money is recorded, and the job still has to go through travel and meeting.
+    return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false, waiting_for_arrival: true };
   }
   if (current && current !== "final_payment_confirmed" && !FINAL_WAITING_STATES.has(current)) {
     throw httpError(409, "final_payment_lifecycle_conflict");
@@ -300,13 +317,14 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
 
   let jobUpdated = false;
   const job = await findBySessionId(env, jobsTable(env), sessionId, false).catch(() => null);
+  // Sessions holds the work state. A Jobs row is only mirrored when it carries a `status` value:
+  // Airtable refuses the whole write (422) for a column the table does not have.
   if (job?.id) {
     const jobState = code(job.fields?.status);
-    if (!jobState || FINAL_WAITING_STATES.has(jobState) || jobState === "final_payment_confirmed") {
+    if (FINAL_WAITING_STATES.has(jobState) || jobState === "final_payment_confirmed") {
       if (jobState !== "final_payment_confirmed") {
         await patchRecord(env, jobsTable(env), job.id, {
           status: "final_payment_confirmed",
-          last_update_at: new Date().toISOString(),
         });
       }
       jobUpdated = true;

@@ -85,7 +85,7 @@ export async function readSharedMmsJob(env, record, { prebooking, signal } = {})
     let p = {}; try { p = JSON.parse(fields['Internal Payload JSON'] || '{}'); } catch { /* untrusted projection */ }
     const q = p?.pricing;
     return JSON.stringify({ is_test: p?.is_test === true, ...(q && typeof q.course_amount_thb === 'number' && typeof q.travel_amount_thb === 'number'
-      ? { pricing: { course_amount_thb: q.course_amount_thb, travel_amount_thb: q.travel_amount_thb } } : {}) });
+      ? { pricing: { course_amount_thb: q.course_amount_thb, travel_amount_thb: q.travel_amount_thb, ...(typeof q.split_policy === 'string' ? { split_policy: q.split_policy } : {}) } } : {}) });
   };
   const redact = fields => {
     return { ...fields, 'Exact Address Private': '', 'Map URL Private': '', 'Customer Display Private': '', 'Customer Contact Private': '', 'Internal Payload JSON': payloadProjection(fields) };

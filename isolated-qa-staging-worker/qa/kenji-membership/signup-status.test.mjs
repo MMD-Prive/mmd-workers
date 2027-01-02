@@ -16,8 +16,8 @@ test('status routing preserves Home, checkout returns and LINE world',async()=>{
  assert.match(await (await run(url+'&view=overview')).text(),/data-mode="status" data-world="private"/);
 });
 const js=await (await run('/qa/kenji-membership/signup/client.js?v=22')).text();
-const tiers=['mmd_member','standard','premium'];
-const expected=['16 ธ.ค. 2570','13 มิ.ย. 2571','16 ธ.ค. 2571'];
+const tiers=['mmd_member','standard','premium','elite'];
+const expected=['16 ธ.ค. 2570','13 มิ.ย. 2571','16 ธ.ค. 2571','16 ธ.ค. 2571'];
 for(const owner of ['A','B'])for(const world of ['public','private']){
  test('read-only status '+owner+' '+world,async()=>{
   const pub=world==='public';
@@ -26,9 +26,9 @@ for(const owner of ['A','B'])for(const world of ['public','private']){
   const get=k=>nodes[k]??=new El();
   get('main').dataset={world,mode:'status'};
   const rows=tiers.map((package_code,i)=>{
-   const row={package_code,amount_thb:[690,1199,2999][i],ref:'QA-'+owner+'000'+i,proof_pending:true,
-    grant:{count:1,capability:['public_member','private_standard','private_premium'][i],start:'2026-12-16T05:00:00Z',end:['2027-12-16','2028-06-13','2028-12-16'][i]+'T05:00:00Z'}};
-   return owner==='A'&&i?{package_code,sample:row}:row;
+   const row={package_code,amount_thb:[690,1199,2999,4990][i],ref:'QA-'+'0'.repeat(31)+owner.toLowerCase()+'000'+i,total_years:i>=2?2:1,bonus_days:i===1?180:0,review_required:false,proof_pending:true,
+    grant:{count:1,capability:['public_member','private_standard','private_premium','public_member'][i],start:'2026-12-16T05:00:00Z',end:['2027-12-16','2028-06-13','2028-12-16','2028-12-16'][i]+'T05:00:00Z'}};
+   return owner==='A'&&i&&i!==3?{package_code,sample:row}:row;
   });
   const fetch=async(path,opt)=>{
    calls.push(path);
@@ -42,10 +42,11 @@ for(const owner of ['A','B'])for(const world of ['public','private']){
   await new Promise(r=>setImmediate(r));
   assert.deepEqual(calls,['/member/api/liff/start','/qa/kenji-membership/signup/quote']);
   const panels=get('#signup-plans').children.filter(n=>n.className==='panel');
-  assert.equal(panels.length,pub?1:2);
-  for(const [j,i] of (pub?[0]:[1,2]).entries()){
+  assert.equal(panels.length,2);
+  for(const [j,i] of (pub?[0,3]:[1,2]).entries()){
+    if(i===3)assert.equal(panels[j].children[0].textContent,'Elite · ฿4,990');
     assert.equal(panels[j].children[1].textContent,'ใช้งานได้ถึง '+expected[i]);
-    assert.ok(panels[j].children[2].textContent.endsWith(owner+'000'+i));
+    assert.ok(panels[j].children[2].textContent.endsWith(owner.toLowerCase()+'000'+i));
   }
  });
 }

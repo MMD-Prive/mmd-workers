@@ -498,3 +498,23 @@ test("HYPE schedule uses existing authenticated providers, sends owner digest on
   assert.equal(result.mode, "grant_only"); assert.equal(result.results[0].drive_regrant_verified, true);
   assert.deepEqual(actions, ["drive_grant", "audit", "owner_digest"]);
 });
+
+import {previewSeparateDriveAccess} from "../src/member-lifecycle-reconciliation.js";
+function driveEvidenceTrial(){
+  const identity={member_email:"member@example.invalid",line_user_id:"U"+"1".repeat(32)};
+  const source={identity,fingerprint:"qa-revision",snapshot:{...resolveMemberEntitlements([{id:"rec00000000000001",fields:{capability:"svip",member_lifecycle_status:"active",start_at:"2026-09-17",expire_at:"2028-07-31"}}],{now:Date.parse("2026-12-29T00:00:00Z")}),source_status:"verified"}};
+  const alternate="drive@example.invalid";
+  const evidence={subject_fingerprint:source.fingerprint,source:"line",client_id:"qa-client",canonical_client_id:"qa-client",registry_email:identity.member_email,line_user_id:identity.line_user_id,source_user_id:identity.line_user_id,message_email:alternate,unique_owner:true,registry_permissions:[],permissions:["standard","premium"].map(layer=>({layer,type:"user",role:"reader",emailAddress:alternate}))};
+  const result=previewSeparateDriveAccess(source,evidence);
+  if(result.state!=="already_covered" || result.layers.length!==2 || result.write_allowed || result.grant.length || result.revoke.length || JSON.stringify(result).includes("@"))throw Error("drive_review_"+result.reason);
+  const mismatches=[{unique_owner:false},{source_user_id:"U"+"2".repeat(32)},{client_id:"other"},{subject_fingerprint:"changed"},{permissions:[]},{permissions:[evidence.permissions[0],evidence.permissions[0]]},{permissions:[evidence.permissions[0],{...evidence.permissions[1],role:"writer"}]},{registry_permissions:[{layer:"standard"}]},{message_email:identity.member_email},{message_email:"other@example.invalid"}];
+  for(const change of mismatches){
+    const x=previewSeparateDriveAccess(source,{...evidence,...change});
+    if(x.state!=="review"||x.write_allowed!==false)throw Error("unsafe_drive_preview");
+  }
+  if(previewSeparateDriveAccess({...source,review:"hold"},evidence).state!=="review")throw Error("authority_hold");
+  return {result,held:mismatches.length+1};
+}
+test("Drive preview keeps the registry unchanged and rejects ambiguous evidence",()=>{
+  assert.equal(driveEvidenceTrial().held,11);
+});

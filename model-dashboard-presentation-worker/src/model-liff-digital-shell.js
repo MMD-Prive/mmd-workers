@@ -1,3 +1,4 @@
+import { testPath, testEndpoint } from "./test-job.js";
 import { MODEL_JSON_DEADLINE_RUNTIME } from "./model-json-deadline-runtime.js";
 
 export const MMD_APP_DIGITAL_CSS = `
@@ -105,6 +106,7 @@ export function modelLiffDigitalBootstrapHtml({
   jobBoard = null,
   environment = "published",
   mode = "primary",
+  photos = false,
   foldAfterVerify = false,
 } = {}) {
   const safeId = JSON.stringify(String(liffId || ""));
@@ -113,6 +115,7 @@ export function modelLiffDigitalBootstrapHtml({
   const safeReturnTo = JSON.stringify(String(returnTo || ""));
   const selectedSessionRaw = String(selectedSessionId || "").trim();
   const selectedSession = /^sess_[A-Za-z0-9._-]{8,180}$/.test(selectedSessionRaw) ? selectedSessionRaw : "";
+  const preserveJob = !!selectedSession && /^\/sigil\/confirm\/job-model\?t=[A-Za-z0-9._~-]+$/.test(returnTo);
   const safeSelectedSession = JSON.stringify(selectedSession);
   const safeEnvironment = JSON.stringify(String(environment || "published"));
   const safeJobBoard = jobBoard && typeof jobBoard === "object"
@@ -140,7 +143,7 @@ export function modelLiffDigitalBootstrapHtml({
     }
     var exchange=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment},intent:"job_board",job_id:${JSON.stringify(safeJobBoard.job_id || "")}})});
     var exchangeBody=await exchange.json().catch(function(){return null});
-    if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true){
+    if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true){
       if(${JSON.stringify(publicJobApplicant)}&&exchange.status===202&&exchangeBody&&exchangeBody.state==="identity_review_required"){
         // Browsing the board establishes the anonymous Public-job session.
         // Private access still requires the canonical Model gate.
@@ -159,7 +162,14 @@ export function modelLiffDigitalBootstrapHtml({
     var destination=new URL(String(handoffBody.redirect_url));
     if(destination.origin!=="https://sigil.mmdbkk.com"||!destination.pathname.startsWith("/public/api/jobs"))throw new Error("job_board_redirect_invalid");
     window.location.replace(destination.toString());return;` : "";
-  const returnScript = returnTo ? `
+  const returnScript = returnTo === testPath ? `
+    var idToken=window.liff.getIDToken();
+    if(!idToken)throw new Error("id_token_missing");
+    var form=document.createElement("form");
+    form.method="post";form.action=${JSON.stringify(testEndpoint)};
+    var field=document.createElement("input");
+    field.type="hidden";field.name="idToken";field.value=idToken;
+    form.appendChild(field);document.body.appendChild(form);form.submit();return;` : returnTo ? `
     var idToken=typeof window.liff.getIDToken==="function"?window.liff.getIDToken():"";
     if(!idToken)throw new Error("id_token_missing");
     status.textContent="กำลังเปิดรายละเอียดงาน…";
@@ -172,7 +182,7 @@ export function modelLiffDigitalBootstrapHtml({
     if(!idToken)throw new Error("id_token_missing");
     status.textContent="กำลังเปิดงานนี้…";
     for(var selectedAttempt=0;selectedAttempt<60;selectedAttempt+=1){
-      var selected=await boundedFetch("/v1/model/selected-job/handoff",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({session_id:${safeSelectedSession},idToken:idToken,environment:${safeEnvironment}})},15000);
+      var selected=await boundedFetch("/v1/model/selected-job/handoff",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({session_id:${safeSelectedSession},${preserveJob ? "preserve_job_link:true," : ""}idToken:idToken,environment:${safeEnvironment}})},15000);
       var selectedBody=await selected.json().catch(function(){return null});
       if(selected.status===202&&selectedBody&&selectedBody.state==="owner_confirmation_required"){
         pill.textContent="รอพี่เปอร์";
@@ -184,6 +194,10 @@ export function modelLiffDigitalBootstrapHtml({
       if(!selected.ok||!selectedBody||selectedBody.ok!==true||!selectedBody.redirect_url)throw new Error(selectedBody&&selectedBody.error||"selected_job_handoff_failed");
       var destination=new URL(String(selectedBody.redirect_url),"https://mmdbkk.com");
       if(destination.origin!=="https://mmdbkk.com"||destination.pathname!=="/sigil/confirm/job-model"||!destination.searchParams.get("t"))throw new Error("selected_job_redirect_invalid");
+      ${preserveJob ? `
+      if(selectedBody.session_id!==${safeSelectedSession}||destination.pathname+destination.search!==${safeReturnTo})throw new Error("original_job_mismatch");
+      var gate=await boundedFetch("https://mmdbkk.com/v1/model/direct-job-gate/status",{method:"POST",credentials:"include",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify({t:destination.searchParams.get("t")})},15000);
+      if(!gate.ok||(await gate.json()).ok!==true)throw new Error("job_session_not_ready");` : ""}
       window.location.replace(destination.pathname+destination.search);return;
     }
     throw new Error("selected_job_owner_confirmation_timeout");` : "";
@@ -225,6 +239,9 @@ export function modelLiffDigitalBootstrapHtml({
       ? "ข้อมูลและรูปใช้ประกอบการพิจารณางาน ไม่ได้เปิดเป็นโปรไฟล์สาธารณะ"
       : "กำลังเตรียมงานและโปรไฟล์ของคุณ";
   const pageTitle = selectedJobMode ? "MY MODEL · งานที่เลือกคุณ" : publicJobApplicant ? "MY MODEL · พี่เปอร์ดูแลงานให้" : "MY MODEL";
+  // Only the plain R5 dashboard may hand off. Never replay a callback or job URL.
+  const allowLineHandoff = primary && foldAfterVerify && !photos && !returnTo && !jobBoard && !selectedSessionId
+    && fallback === "https://miniapp.line.me/" + liffId;
   const initOptions = primary ? `{liffId:${safeId}}` : `{liffId:${safeId},withLoginOnExternalBrowser:true}`;
 
   return `<!doctype html>
@@ -247,13 +264,13 @@ export function modelLiffDigitalBootstrapHtml({
     ${publicJobApplicant ? '<div class="mmd-welcome-art"><img src="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6abe018f9cd0657b75e96242_Bangkok%2027-p-800.webp" alt="" width="500" height="281" decoding="async"/><span>MY MODEL</span></div>' : ""}
     <p class="mmd-digital-kicker">${kicker}</p>
     <h1 class="mmd-digital-title">${title}</h1>
-    <p class="mmd-digital-sub">${copy}</p>
+    <p class="mmd-digital-sub" id="handoff-sub">${copy}</p>
     ${publicJobApplicant ? '<ol class="mmd-welcome-steps" aria-label="ขั้นตอนเริ่มต้น"><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>ส่งข้อมูล</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>เปอร์ดูให้</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3"/></svg><span>คุยต่อ</span></li></ol>' : ''}
     <section class="mmd-digital-card" aria-live="polite">
       <div class="mmd-digital-row">
         <span class="mmd-digital-orb" aria-hidden="true"></span>
         <div>
-          <strong id="status">${statusLead}</strong>\n          <p>${statusHelp}</p>
+          <strong id="status">${statusLead}</strong>\n          <p id="handoff-help">${statusHelp}</p>
         </div>
       </div>
       <div class="mmd-digital-meter" id="loading-meter" aria-hidden="true"><span></span></div>
@@ -313,11 +330,41 @@ export function modelLiffDigitalBootstrapHtml({
 
 ${MODEL_JSON_DEADLINE_RUNTIME}
 
+  ${allowLineHandoff ? `
+  // Capture before init: the SDK can remove callback parameters.
+  var plainLineEntry=window.location && window.location.pathname==="/sigil/model/dashboard"
+    && !window.location.search && !window.location.hash
+    && /\\bLine[/]/i.test(window.navigator && window.navigator.userAgent || "");
+  function openRegisteredMiniApp(){
+    try{
+      if(!plainLineEntry || typeof window.liff.isInClient!=="function" || window.liff.isInClient()!==false)return false;
+      var key="my-model:line-handoff:v1";
+      var now=Date.now();
+      var recent=now-Number(window.sessionStorage.getItem(key)||0)<120000;
+      if(!recent){
+        window.sessionStorage.setItem(key,String(now));
+        window.location.replace(${safeFallback});
+      }
+      // LINE can keep this webview alive under the Mini App. Elapsed time
+      // tells us nothing about the result. Leave a manual link on return.
+      if(meter)meter.hidden=true;
+      pill.textContent="MY MODEL";
+      document.getElementById("handoff-sub").hidden=true;
+      status.textContent="ถ้าแอปยังไม่เปิด ให้กดปุ่มด้านล่าง";
+      document.getElementById("handoff-help").textContent="ถ้าใช้งานเสร็จแล้ว ปิดหน้านี้ได้เลยครับ";
+      detail.textContent="";
+      fallback.textContent="เปิด MY MODEL";
+      fallback.hidden=false;
+      return true;
+    }catch(_){return false;}
+  }` : ""}
   async function continueIntoApp(){
     try{
       fallback.hidden=true;
       if(meter)meter.hidden=false;
+      ${allowLineHandoff ? "var initializing=true;" : ""}
       await initializeLine();
+      ${allowLineHandoff ? "initializing=false;" : ""}
       pill.textContent=${JSON.stringify(readyPill)};
       status.textContent=${JSON.stringify(success)};
       ${jobBoardScript}
@@ -326,15 +373,22 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
       if(!idToken)throw new Error("id_token_missing");
       var exchange=await ${foldAfterVerify === true ? "boundedFetch" : "fetch"}("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}})}${foldAfterVerify === true ? ",15000" : ""});
       var exchangeBody=await exchange.json().catch(function(){return null});
-      ${foldAfterVerify === true ? 'if(exchangeBody&&(exchangeBody.state==="identity_review_required"||exchangeBody.error==="identity_review_required"))throw new Error("identity_review_required");\n      if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : 'if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)'}throw new Error("model_session_exchange_failed");
-      var dashboard=new URL(${JSON.stringify(foldAfterVerify === true ? "/sigil/model/console/fold" : "/sigil/model/dashboard")},window.location.origin);
+      ${foldAfterVerify === true ? 'if(exchangeBody&&(exchangeBody.state==="identity_review_required"||exchangeBody.error==="identity_review_required"))throw new Error("identity_review_required");\n      if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : photos ? 'if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : 'if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)'}throw new Error("model_session_exchange_failed");
+      var dashboard=new URL(${JSON.stringify(photos ? "/sigil/model/dashboard/photos" : foldAfterVerify === true ? "/sigil/model/console/fold" : "/sigil/model/dashboard")},window.location.origin);
       if(${safeEnvironment}!=="published")dashboard.searchParams.set("liff_env",${safeEnvironment});
       window.location.replace(dashboard.pathname+dashboard.search);return;` : ""}
     }catch(error){
       // Never echo SDK errors: they can include credential-bearing URLs.
       var code=String(error&&error.message||"");
+      ${allowLineHandoff ? 'if((code==="id_token_missing" || (initializing && code!=="line_init_timeout" && !code.startsWith("line_sdk_"))) && openRegisteredMiniApp())return;' : ""}
       var safeCode=code==="identity_review_required"?code:/^line_(sdk_timeout|sdk_unavailable|init_timeout)$/.test(code)?code:code==="model_job_request_timeout"?code:code==="selected_job_owner_confirmation_timeout"?code:"line_connection_failed";
       showFailure(safeCode);
+      if(${JSON.stringify(preserveJob)}){
+        status.textContent="ยังเปิดงานนี้ไม่ได้ครับ";
+        detail.textContent="กรุณาเปิดลิงก์เดิมใน LINE ด้วยบัญชีที่รับงาน หากยังเข้าไม่ได้ให้ติดต่อ MMD ครับ";
+        fallback.href="https://lin.ee/xRqsALs";
+        fallback.textContent="ติดต่อ MMD";
+      }
       if(${JSON.stringify(selectedJobMode)}&&safeCode==="model_job_request_timeout"){
         status.textContent="เปิดรายละเอียดงานไม่สำเร็จในเวลาที่กำหนด ลองอีกครั้งได้ครับ";
         detail.textContent="ระบบเชื่อม LINE ช้า หรือเปิดงานไม่สำเร็จ หากยังติดอยู่ กรุณาทัก MMD พร้อมแจ้งชื่อโมเดล ไม่ต้องสมัครใหม่";

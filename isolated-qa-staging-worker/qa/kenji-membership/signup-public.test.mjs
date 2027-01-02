@@ -117,3 +117,56 @@ test('private expired checkout keeps Premium selection and only requotes after r
  await p.boot();assert.equal(p.step(),5);assert.match(p.text(),/Premium/);
  assert.equal(p.calls.filter(([path])=>path.endsWith('/signup/start')).length,1);
 });
+
+import {createHash} from 'node:crypto';
+import {confirmedStatusText} from './home-grants.mjs';
+import {qaGrant} from './signup-confirm.mjs';
+
+function eliteReceipt(){
+ const ref='QA-'+crypto.randomUUID(),accountKey='qa-elite',subject='fixture';
+ const proof=Buffer.from('isolated Elite QA proof');
+ const proofKey='kenji-membership/proof/v1/'+accountKey+'/elite/'+ref;
+ const termKey='kenji-membership/confirmed/v1/'+accountKey+'/'+ref+'.json';
+ const offer={amountThb:4990,totalYears:2,bonusDays:0};
+ const start=new Date(Date.now()-86400000),end=new Date(start);
+ end.setUTCFullYear(start.getUTCFullYear()+2);
+ const row={environment:'isolated-qa',synthetic:true,member_id:accountKey,payment_ref:ref,source_ref:ref,
+   amount_thb:4990,package_code:'elite',proof_sha256:createHash('sha256').update(proof).digest('hex'),
+   verified:true,entitlement_id:'TERM-'+ref,capability:'public_member',status:'active',
+   start_at:start.toISOString(),expire_at:end.toISOString()};
+ const file={size:proof.length,customMetadata:{state:'pending_review',ref,tier:'elite',amount:'4990'},arrayBuffer:async()=>proof};
+ const objects=new Map([[proofKey,file],[termKey,{json:async()=>row}]]);
+ const account={accountKey,subject,storage:{head:async k=>objects.get(k),get:async k=>objects.get(k)}};
+ const checkout=makeKenjiSignupCheckout({receiptStoreForAccount:async()=>account,temporaryCheckout:()=>false,
+   readReceipt:async(a,t)=>({key:'kenji-cta/checkout/v2/'+a.accountKey+'/'+t+'.json',
+    record:t==='elite'?{ref,packageCode:t,offer}:null})});
+ const read=()=>handleKenjiSignupQa(new Request(origin+'/qa/kenji-membership/signup/home/public',
+    {method:'POST',headers:{origin,'Content-Type':'application/json','X-Kenji-View':'home'},body:'{}'}),
+    env,{verifiedHomeAccount:async()=>account,checkout});
+ return {read,account,row,objects,proofKey,termKey,offer,ref};
+}
+test('Public Home and MY STATUS show only the preconfirmed Elite QA card, without writing',async()=>{
+ const f=eliteReceipt();
+ const data=await (await f.read()).json();
+ assert.deepEqual(data.rows,[{label:'Elite',end:f.row.expire_at,ref:f.ref.slice(-5)}]);
+ assert.match(confirmedStatusText(data,'public'),/^Elite · /);
+ assert.throws(()=>confirmedStatusText({...data,world:'private'},'private'));
+ assert.deepEqual(await (await f.read()).json(),data);
+ const plan={package_code:'elite',amount_thb:4990,total_years:2,bonus_days:0,ref:f.ref,proof_pending:true,review_required:false};
+ assert.equal(await qaGrant(f.account,plan,f.proofKey,true),null);
+ assert.equal((await start('qa-elite',{package_code:'elite'})).status,400);
+});
+test('Elite cannot appear from missing, mismatched or stale QA records',async()=>{
+ for(const change of [
+    f=>f.objects.delete(f.proofKey), f=>f.objects.delete(f.termKey), f=>f.row.verified=false,
+    f=>f.row.synthetic=false, f=>f.row.member_id='other', f=>f.row.proof_sha256='0'.repeat(64),
+    f=>f.row.capability='private_premium', f=>f.row.expire_at=f.row.start_at, f=>f.offer.amountThb=690,
+    f=>f.offer.totalYears=1, f=>f.offer.bonusDays=180, f=>f.row.payment_ref='other',
+    f=>f.row.start_at='2020-01-01T00:00:00.000Z', f=>f.row.package_code='mmd_member'
+ ]){
+   const f=eliteReceipt();change(f);
+   const res=await f.read();
+   assert.ok([200,503].includes(res.status));
+   assert.doesNotMatch(await res.text(),/Elite/);
+ }
+});

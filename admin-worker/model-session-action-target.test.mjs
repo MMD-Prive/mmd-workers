@@ -81,3 +81,49 @@ test('extension actions reach the existing handler only with the displayed sessi
   }
  }
 });
+
+for (const mode of ['private','public','wrong day','not travelling','wrong owner','wrong job','write failed','LINE pending','arrived']) {
+ test('Private travel API: '+mode,async()=>{
+  const c=context();
+  c.tables.sessions={table:'jobs'};
+  c.payload.model_record_id='recOwner';
+  Object.assign(c.session.fields,{'Canonical Model':[mode==='wrong owner'?'recOther':'recOwner'],
+   model_work_lane:mode==='public'?'public_model':'private_model',job_date:mode==='wrong day'?'yesterday':'today',
+   model_session_state:mode==='not travelling'?'confirmed':'en_route'});
+  const action=mode==='arrived'?'mark_arrived':'mark_nearby', target=mode==='arrived'?'arrived':'nearby';
+  const effects=[];
+  const scope={
+   safeJson:async()=>({action,session_id:mode==='wrong job'?'sess_b':'sess_a'}),
+   resolveModelSessionContext:async()=>c,modelSessionResponseSession:responseSession,
+   modelSessionJson:(body,status=200)=>({body,status}),str:x=>String(x||''),
+   PUBLIC_EXTENSION_MODEL_ACTIONS:new Set(),MODEL_SESSION_MODEL_BLOCKED_ACTIONS:new Set(),
+   normalizeModelSessionAction:x=>x,normalizeSessionState:x=>x,
+   modelSessionStateFromRecord:(_,r)=>({field:'model_session_state',state:r.fields.model_session_state}),
+   modelSessionTables:()=>({sessions:{fields:{sessionId:'session_id',paymentRef:'payment_ref'}}}),
+   modelSessionAssignmentKeys:p=>[p.session_id],modelSessionFieldValues:f=>[f.session_id],
+   canonicalModelIds:r=>r.fields['Canonical Model'],isBangkokJobDay:d=>d==='today',
+   readCuratedPaymentTerms:()=>null,modelCompletionAlreadyRecorded:()=>false,
+   resolveModelSessionTransition:()=>({ok:true,to:target}),
+   privateThirtyPercentDeposit:()=>0,isNoDepositPayBeforeStart:()=>false,
+   activateFinalPaymentAfterArrival:async()=>{effects.push('balance');return {ok:true};},
+   airtablePatchById:async(_,table,id,patch)=>{
+    assert.equal(id,'recJobA'); assert.equal(table,'jobs');assert.deepEqual({...patch},{model_session_state:target});
+    effects.push('write');return {ok:mode!=='write failed',id,fields:patch};
+   },
+   notifyTravelEvent:async(_,r,key,kind)=>{
+    assert.equal(r.fields.model_session_state,target);assert.equal(key,action);assert.equal(kind,action);
+    effects.push('notify');return {delivered:mode!=='LINE pending'};
+   }
+  };
+  const allow=source.match(/^const MODEL_SESSION_MODEL_ALLOWED_ACTIONS = [^;]+;/m)[0];
+  const handle=vm.runInNewContext(allow+'\n'+extract('modelSessionOwnsRecord').split('\n}')[0]+'\n}\n'+actionCode+';handleModelSessionAction',scope);
+  const {body,status}=await handle({},{});
+  if (['private','LINE pending','arrived'].includes(mode)){
+   assert.equal(status,200);assert.equal(body.notification.delivered,mode!=='LINE pending');
+   assert.deepEqual(effects,mode==='arrived'?['balance','write','notify']:['write','notify']);
+  }else{
+   assert.equal(status,mode==='write failed'?503:409);
+   assert.deepEqual(effects,mode==='write failed'?['write']:[]);
+  }
+ });
+}

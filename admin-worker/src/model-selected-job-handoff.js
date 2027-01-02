@@ -11,7 +11,7 @@ const MODEL_CONFIRMATION_URL_FIELD = "fld0mFma9J9yfEaKb";
 const SELECTED_HOLD_MARKER = "[MMD_SELECTED_MODEL_HOLD_V1]";
 const SESSION_RE = /^sess_[A-Za-z0-9._-]{8,180}$/;
 const MODEL_RECORD_RE = /^rec[A-Za-z0-9]{14,24}$/;
-const ALLOWED_BODY_KEYS = new Set(["session_id", "idToken", "id_token", "environment"]);
+const ALLOWED_BODY_KEYS = new Set(["session_id", "idToken", "id_token", "environment", "preserve_job_link"]);
 
 function clean(value, max = 4096) {
   return String(value ?? "").trim().slice(0, max);
@@ -306,6 +306,7 @@ export async function handleModelSelectedJobHandoff(request, env = {}, coreFetch
     || !body
     || Array.isArray(body)
     || keys.some((key) => !ALLOWED_BODY_KEYS.has(key))
+    || (Object.hasOwn(body, "preserve_job_link") && typeof body.preserve_job_link !== "boolean")
   ) {
     return json({ ok:false, error:"session_id_invalid" }, 400);
   }
@@ -379,6 +380,19 @@ export async function handleModelSelectedJobHandoff(request, env = {}, coreFetch
         reopen_in_line:true,
       }, 409);
     }
+  }
+
+  // Explicit web return preserves the active link. Identity and canonical ownership
+  // have already been checked above; payment authority must validate the stored URL.
+  if (body.preserve_job_link === true) {
+    const existing = await recoverVerifiedExistingModelLink(env, session, sessionId);
+    if (!existing) return json({ ok:false, error:"original_job_link_unavailable" }, 409);
+    return json({
+      ok:true,
+      session_id:sessionId,
+      redirect_url:existing,
+      handoff_source:"verified_existing_model_link",
+    }, 200, identity.set_cookie ? { "set-cookie": identity.set_cookie } : null);
   }
 
   const confirmation = await reissueModelConfirmation(env, sessionId);

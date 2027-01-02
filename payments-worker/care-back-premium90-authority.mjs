@@ -71,6 +71,7 @@ export function createPremium90Authority(storage) {
   // durable revision below is a separate authority from its snapshot hash.
   function apply({ member, expectedRevision, plan } = {}) {
     if (!validKey(member) || !validRevision(expectedRevision) || plan?.status !== "preview" ||
+        plan.action !== "renewal" || plan.tier !== "premium" ||
         plan.grantKey !== PREMIUM90_CAMPAIGN + ":" + member || plan.days !== 90 ||
         !validKey(plan.entitlementId) || !validHash(plan.expectedRevision)) {
       return REVIEW("verified_plan_required");

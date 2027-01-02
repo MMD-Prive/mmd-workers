@@ -17,10 +17,31 @@ function fixture({level="private_premium", lifecycle="active", expire="2028-10-0
     AIRTABLE_HTTP:{fetch:async req=>{ assert.equal(req.method,"GET"); const url=new URL(req.url);const table=url.pathname.split("/").pop();reads.push(url);if(table==="tblVv58TCbwh5j1fS")return Response.json({records:[{id:"recFixtureClient",fields:{line_user_id:uid}}]});if(table==="tblgWc5VRon5o8Mhk")return Response.json({records:[{id:"fixture-member-row",fields:{Clients:["recFixtureClient"],member_id:"fixture-member","Contact Email":"owner-fixture@example.invalid"}}]});if(table==="tbl5dfnwjUFMLbnWL")return Response.json({records:rows});if(table==="tblWGGJJOx5eBvBZJ")return Response.json({records:duplicatePayment?[paid,{...paid,id:"other-payment"}]:[paid]});throw new Error(`unexpected table ${table}`);}}};
   return {env,reads};
 }
-test("rights truth uses own canonical paid balance and reviews active renewal price",async(t)=>{
-  // The checkout review assertion requires the November promotion to be active.
-  t.mock.timers.enable({apis: ["Date"], now: Date.parse("2026-11-01T12:00:00+07:00")});
-  const f=fixture();const r=await handleKenjiLineMemberTruth(request(),f.env);assert.equal(r.status,200);const data=await r.json();assert.equal(data.points.active_points,100);assert.equal(data.points.authority,"canonical_paid_points_source_guard_v1");assert.equal(data.renewal.status,"review_required");assert.equal(data.renewal.reason,"payment_term_policy_alignment_required");const ledger=f.reads.find(x=>x.pathname.endsWith("tbl5dfnwjUFMLbnWL"));assert.match(ledger.searchParams.get("filterByFormula"),/member_id/);assert.doesNotMatch(ledger.searchParams.get("filterByFormula"),/email/);});
+// This assertion covers an active campaign. Use the same Bangkok window as
+// the expired-member case below, independent of the CI runner's wall clock.
+test("rights truth uses own canonical paid balance and reviews active renewal price", async () => {
+  const RealDate = globalThis.Date;
+  const fixed = RealDate.parse("2026-11-15T12:00:00+07:00");
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [fixed])); }
+    static now() { return fixed; }
+  };
+  try {
+    const f=fixture();
+    const r=await handleKenjiLineMemberTruth(request(),f.env);
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.points.active_points,100);
+    assert.equal(data.points.authority,"canonical_paid_points_source_guard_v1");
+    assert.equal(data.renewal.status,"review_required");
+    assert.equal(data.renewal.reason,"payment_term_policy_alignment_required");
+    const ledger=f.reads.find(x=>x.pathname.endsWith("tbl5dfnwjUFMLbnWL"));
+    assert.match(ledger.searchParams.get("filterByFormula"),/member_id/);
+    assert.doesNotMatch(ledger.searchParams.get("filterByFormula"),/email/);
+  } finally {
+    globalThis.Date = RealDate;
+  }
+});
 for(const options of [{corrupt:true},{otherMember:true},{duplicatePayment:true},{recovery:"review_required"}]) test(`uncertain source stays pending ${JSON.stringify(options)}`,async()=>{const f=fixture(options);const data=await(await handleKenjiLineMemberTruth(request(),f.env)).json();assert.equal(data.points.active_points,null);assert.equal(data.renewal.status,"review_required");assert.equal(data.membership.level,"private_premium");});
 test("missing service classification never derives discount from notes",async()=>{const f=fixture({category:""});const data=await(await handleKenjiLineMemberTruth(request(),f.env)).json();assert.equal(data.points.active_points,100);assert.equal(data.renewal.status,"review_required");});
 for(const level of ["vip","svip","black_card"]) test(`canonical ${level} never downgraded`,async()=>{const f=fixture({level});const data=await(await handleKenjiLineMemberTruth(request(),f.env)).json();assert.equal(data.membership.level,level);assert.equal(data.renewal.reason,"protected_tier_owner_review");});

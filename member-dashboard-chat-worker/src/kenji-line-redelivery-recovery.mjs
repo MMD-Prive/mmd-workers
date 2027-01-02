@@ -1,3 +1,7 @@
+import { observe } from "./private-lead.mjs";
+import { sha256Hex } from "./index.js";
+import { deliveryReceiptQaRequested, handleKenjiDeliveryReceiptQaEvents } from "../../shared/kenji-delivery-receipt-qa.mjs";
+import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import { isKenjiAdultReviewEvent } from "./kenji-line-per-voice-cases.mjs";
 import { isRetiredCheckptsCommand } from "./checkpts-command.mjs";
 import { kenjiIntakeEventKey } from "./kenji-line-intake-receipt.mjs";
@@ -268,6 +272,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   const rawBody = await original.text();
   const signature = text(original.headers.get("x-line-signature"));
   if (!await verifyLineSignature(rawBody, signature, env.LINE_CHANNEL_SECRET)) {
+    if (deliveryReceiptQaRequested(env)) return json({ok:false,error:"invalid_signature"},401);
     return handleKenjiSeedLineRequest(request, withoutOwnerContextTest(env), ctx, legacyWorker);
   }
 
@@ -275,10 +280,15 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
   try {
     body = JSON.parse(rawBody || "{}");
   } catch (_) {
+    if (deliveryReceiptQaRequested(env)) return json({ok:false,error:"invalid_json"},400);
     return handleKenjiSeedLineRequest(request, withoutOwnerContextTest(env), ctx, legacyWorker);
   }
 
   const events = Array.isArray(body?.events) ? body.events : [];
+  if (env.PRIVATE_LEAD_ENABLED === "true" && ctx?.waitUntil && !deliveryReceiptQaRequested(env)) {
+    ctx.waitUntil(observe(env, events, sha256Hex).catch(() => console.warn("private_lead_observe_failed")));
+  }
+  if (deliveryReceiptQaRequested(env)) return handleKenjiDeliveryReceiptQaEvents(env,events);
   if (restrictedReplyCategories(env)) {
     try { await revokeOtherMenu(env, events); }
     catch { return json({ok:false,error:"qa_revoke_failed"},503); }
@@ -332,7 +342,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
     ? await hasCardCampaignContext(env, events[0])
     : false;
   const publicCategory = restrictedReplyCategories(env) && events.length === 1 &&
-    (isExplicitCategoryCommand(events[0], env) ||
+    (richMenuNavigation(events[0]) || isExplicitCategoryCommand(events[0], env) ||
       approvedCategoryReply(events[0], env, {ownerFaq:approvedPublicQa,careBackOctoberReply}));
   const exactEntry = isRetiredCheckptsCommand(singleEvent || {}) ||
     ["my_status", "models"].includes(entryTopicCommand(singleEvent || {}));

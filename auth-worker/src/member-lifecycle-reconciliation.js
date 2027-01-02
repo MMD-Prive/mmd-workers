@@ -432,3 +432,35 @@ export async function reconcileGuardedLifecycle({ mode = "dry_run", identity, re
   }
 }
 
+
+// Compare a separate Drive principal against one verified lifecycle subject.
+// No downstream bindings, writes or candidate e-mail addresses in the result.
+// Only a dry-run observation: it is never an alias for sign-in or entitlement.
+export function previewSeparateDriveAccess(subject, evidence) {
+  const hold = reason => ({ state:"review", reason, write_allowed:false });
+  const snapshot = subject?.snapshot;
+  const identity = safeIdentity(subject?.identity || {});
+  if (!identity.member_email || !identity.line_user_id || !subject?.fingerprint ||
+      subject.review || snapshot?.source_status!=="verified" || snapshot.member_blocked!==false ||
+      snapshot.schema_version!=="my_mmd_entitlement_resolver_v1" ||
+      snapshot.access?.new_drive_grants_allowed!==true) return hold("authority_review");
+  if (!evidence || evidence.subject_fingerprint!==subject.fingerprint ||
+      evidence.line_user_id!==identity.line_user_id ||
+      normalizeEmail(evidence.registry_email)!==identity.member_email ||
+      !evidence.client_id || evidence.client_id!==evidence.canonical_client_id ||
+      evidence.source_user_id!==identity.line_user_id || evidence.unique_owner!==true ||
+      evidence.source!=="line" || !normalizeEmail(evidence.message_email) ||
+      normalizeEmail(evidence.message_email)===identity.member_email)
+    return hold("drive_identity_review");
+  const expected=planDownstreamAccess(snapshot,{drive_layers:[],telegram_rooms:[]}).desired.drive_layers;
+  if (!expected.length || !Array.isArray(evidence.registry_permissions) ||
+      evidence.registry_permissions.length!==0 || !Array.isArray(evidence.permissions) ||
+      evidence.permissions.length!==expected.length) return hold("drive_permission_review");
+  for(const layer of expected){
+    const matches=evidence.permissions.filter(p=>p?.layer===layer);
+    if(matches.length!==1 || matches[0].type!=="user" || matches[0].role!=="reader" ||
+        normalizeEmail(matches[0].emailAddress)!==normalizeEmail(evidence.message_email))
+      return hold("drive_permission_review");
+  }
+  return {state:"already_covered",layers:expected,grant:[],revoke:[],write_allowed:false};
+}

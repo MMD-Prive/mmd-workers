@@ -12,20 +12,34 @@ const hex=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256
 export async function qaGrant(account,plan,proofKey,confirm=false){
  if(plan.review_required||!plan.ref||!plan.proof_pending)return null;
  const {ref,package_code:tier,amount_thb:amount,total_years:years,bonus_days:bonus}=plan;
+ // Elite is display-only. Only a previously confirmed, owner-bound QA term
+ // and its exact proof can be read. Never add a receipt to the approval list.
+ const elite=tier==='elite';
+ if(elite&&(confirm||!account.accountKey||plan.review_required!==false||plan.proof_pending!==true||
+    !/^QA-[a-f0-9-]{36}$/.test(ref)||proofKey!=='kenji-membership/proof/v1/'+account.accountKey+'/elite/'+ref))return null;
  const hash=await hex(new TextEncoder().encode(ref));
  const match=approved.find(([t,h])=>t===tier&&h===hash);
- if(!match)return null;
- const [cost,y,b,capability]={mmd_member:[690,1,0,'public_member'],standard:[1199,1,180,'private_standard'],premium:[2999,2,0,'private_premium']}[tier];
+ if(!elite&&!match)return null;
+ const [cost,y,b,capability]={elite:[4990,2,0,'public_member'],mmd_member:[690,1,0,'public_member'],standard:[1199,1,180,'private_standard'],premium:[2999,2,0,'private_premium']}[tier];
  if(cost!==amount||y!==years||b!==bonus)return null;
  const store=account.storage,key='kenji-membership/confirmed/v1/'+account.accountKey+'/'+ref+'.json';
  const read=async()=>await (await store.get(key))?.json();
  let row=await read(),created=false;
+ let proofHash=match?.[2];
+ if(elite){
+   if(!row)return null;
+   const file=await store.get(proofKey);
+   if(!file||!Number.isSafeInteger(file.size)||file.size<16||file.size>1048576)throw Error('QA proof mismatch');
+   const bytes=await file.arrayBuffer();
+   if(bytes.byteLength!==file.size)throw Error('QA proof mismatch');
+   proofHash=await hex(bytes);
+ }
  function terms(start){
    const end=new Date(start);
    end.setUTCFullYear(end.getUTCFullYear()+years);
    end.setUTCDate(end.getUTCDate()+bonus);
    return {environment:'isolated-qa',synthetic:true,member_id:account.accountKey,payment_ref:ref,source_ref:ref,
-     amount_thb:amount,package_code:tier,proof_sha256:match[2],verified:true,entitlement_id:'TERM-'+ref,
+     amount_thb:amount,package_code:tier,proof_sha256:proofHash,verified:true,entitlement_id:'TERM-'+ref,
      capability,status:'active',start_at:start,expire_at:end.toISOString()};
  }
  if(confirm){

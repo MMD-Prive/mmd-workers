@@ -1,4 +1,5 @@
 import { priceMeaning } from "./membership-promotions.mjs";
+import { PUBLIC_RENEWALS } from "./public-renewal.mjs";
 
 const MEMBERSHIP_AMOUNTS = Object.freeze({
   499: { package_code: "standard", intent: "renewal", price_rule: "private_standard_spend_50000" },
@@ -12,6 +13,8 @@ const MEMBERSHIP_AMOUNTS = Object.freeze({
   2999: { package_code: "premium", intent: "signup", price_rule: "private_premium_signup" },
   4990: { package_code: "elite", intent: "membership", price_rule: "public_elite" },
   11499: { package_code: "red_card", intent: "membership", price_rule: "public_red_card" },
+  ...Object.fromEntries(Object.entries(PUBLIC_RENEWALS).flatMap(([package_code, rule]) => ["regular", "special"].map(kind =>
+    [rule[kind + "_thb"], { package_code, intent: "renewal", price_rule: `public_${package_code}_renewal_${kind}` }]))),
 });
 
 const TERM_DAYS = Object.freeze({ standard: 365, premium: 730, mmd_member: 365, elite: 730, red_card: 365 });

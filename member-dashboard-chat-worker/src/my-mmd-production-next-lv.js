@@ -1,4 +1,5 @@
 import { memberFlushReturnTarget, routeMemberFlushProfiles } from './member-flush-profiles.js';
+import { attachOwnedJobLink } from './my-mmd-owned-job-center.mjs';
 
 const HOSTS = new Set(["mmdbkk.com", "www.mmdbkk.com"]);
 const NEXT_ROOT = "/my-mmd/";
@@ -42,7 +43,21 @@ async function previewProxy(request, env, upstreamPath, page, release, homeEntry
   const contentType = upstream.headers.get("content-type") || "application/octet-stream";
   if (page !== /text\/html/i.test(contentType)) return previewEmpty(503);
   let body = request.method === "HEAD" ? null : upstream.body;
-  if (homeEntry && page && request.method === 'GET') body = attachMemberFlushHomeEntry(await upstream.text());
+  if (page && request.method === "GET") {
+    const html = await upstream.text();
+    // Approved V Final references sigil-lv15-hero.js. Only the exact
+    // reviewed HTML may use that legacy marker, even with a valid header.
+    if (/MY MMD LV15 \/ Worker presentation bridge/i.test(html)) return previewEmpty(503);
+    if (/\blv15-hero\b/i.test(html)) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html));
+      const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hex !== '4298390bad29ed5ad621e632ce2d583429fdec960466132ee5622841c430ff41') return previewEmpty(503);
+    }
+    body = homeEntry ? attachOwnedJobLink(attachMemberFlushHomeEntry(html)) : html;
+    if (/<div\b[^>]*\bid=["']app["']/.test(body) && body.split('</body>').length === 2 && !body.includes('/my-mmd/profiles/social.js')) {
+      body = body.replace('</body>', '<script defer src="/my-mmd/profiles/social.js"></script></body>');
+    }
+  }
   return new Response(body, {
     status: 200,
     headers: {
@@ -224,3 +239,4 @@ export function attachProductionNextLvReturn(html, target) {
     .replace(EXISTING, EXISTING.replace("void hydrateMemberHome();", `${navigate} return;`))
     .replace(PROFILE, `      // mmd-production-next-lv-return\n      if (appEntered) { ${navigate} return payload.data || {}; }\n${PROFILE}`);
 }
+

@@ -138,7 +138,7 @@ function productionNavigation(html, url, session, model) {
   return html;
 }
 
-export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch) {
+export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch, onJob) {
   const url = new URL(inputUrl);
   url.pathname = url.pathname.replace(/\/+$/, "");
   if (!views.has(url.pathname)) return problem(url, 404, "not_found");
@@ -176,6 +176,7 @@ export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch)
     },
   }) };
   const rendered = await foldJobPage(new Request(url), {}, profileWorker);
+  if (rendered.ok && session && url.pathname === root + "/job") onJob?.(session);
   const html = productionNavigation(await rendered.text(), url, session, profile.data.model);
   return pageResponse(html, rendered.status, rendered.status === 200 ? (empty ? "empty" : "ready") : "not_found");
 }
@@ -208,6 +209,233 @@ function rewritePresentationPaths(parsed, paths) {
   }
 }
 
+function privateTravelControls(win, card, job, lang) {
+  const initial = job.normalized_state || job.state;
+  if (!["confirmed", "en_route", "nearby"].includes(initial)) return () => {};
+  const labels = lang === "zh"
+    ? ["刷新此工作", "等待客户确认工作", "等待您确认工作", "开始出发", "请在此更新行程", "请刷新此工作"]
+    : lang === "en"
+      ? ["Refresh this job", "Waiting for the customer to confirm the job", "Waiting for your confirmation", "Start travel", "Update your travel status here", "Refresh to check this job"]
+      : ["ตรวจสอบสถานะงานนี้อีกครั้ง", "รอลูกค้ายืนยันงาน", "รอคุณยืนยันงาน", "เริ่มเดินทาง", "อัปเดตการเดินทางได้ที่นี่", "กรุณาตรวจสอบสถานะงานนี้อีกครั้ง"];
+  const doc = win.document;
+  const link = card.querySelector("[data-r5-console-link]");
+  if (link) {
+    const url = new URL(win.location.pathname, win.location.origin);
+    url.searchParams.set("session_id", job.session_id);
+    url.searchParams.set("lang", lang);
+    link.href = url.href;
+    link.textContent = labels[0];
+  }
+  const hint = card.querySelector(".smcv3-helper");
+  if (hint) hint.textContent = labels[4];
+  if (initial !== "confirmed") return () => {};
+  const stage = card.querySelector(".smcv3-state");
+  const info = doc.createElement("p");
+  info.setAttribute("role","status");
+  info.dataset.travelGate = "";
+  stage.querySelector("[data-stage-title]").after(info);
+  let group = stage.querySelector("[data-primary-actions]");
+  if (!group) {
+    group = doc.createElement("div");
+    group.dataset.primaryActions = "";
+    info.after(group);
+  }
+  return next => {
+    if (group.dataset.saving || !group.isConnected) return;
+    const valid = next && (next.normalized_state || next.state) === "confirmed";
+    const pending = valid && next.pending_confirmation;
+    const ready = valid && !pending && next.allowed_actions.includes("start_travel");
+    const message = !valid ? labels[5] : pending === "customer_confirmation_pending" ? labels[1]
+      : pending === "model_confirmation_pending" ? labels[2] : "";
+    if (info.textContent !== message) info.textContent = message;
+    info.hidden = !message;
+    let start = group.querySelector("[data-action=start_travel]");
+    if (!ready) {
+      start?.remove();
+      group.previousElementSibling?.matches("[data-travel-send]") && group.previousElementSibling.remove();
+      return;
+    }
+    if (start?.onclick) return;
+    if (!start) {
+      start = doc.createElement("button");
+      start.type = "button";
+      start.dataset.action = "start_travel";
+      group.append(start);
+    }
+    mountPrivateArrival(win, next, lang, labels[3]);
+  };
+}
+
+function mountPrivateArrival(win, job, lang, startLabel) {
+  if (!validSession(job) || job.model_work_lane !== "private_model") return;
+  const state = job.normalized_state || job.state;
+  if (!["en_route", "nearby"].includes(state) && !(startLabel && state === "confirmed")) return;
+  const doc = win.document, id = job.session_id;
+  const card = doc.querySelector('#sigil-model-console-v3[data-fold-side="sigil"]');
+  const group = card?.querySelector("[data-primary-actions]");
+  const matches = () => group?.isConnected && card.querySelector("[data-session-id]")?.textContent === id;
+  if (!matches()) return;
+  const labels = lang === "en"
+    ? ["Almost there", "At the meeting point", "Tap to notify the customer via LINE.", "Saving…", "Saved · Sent to LINE", "Saved · LINE delivery unconfirmed", "Check status"]
+    : lang === "zh"
+      ? ["即将到达", "已到达约定地点", "点击后将通过 LINE 通知客户。", "保存中…", "已保存 · 已发送至 LINE", "已保存 · LINE 发送待确认", "查看状态"]
+      : ["ใกล้ถึงแล้ว", "ถึงจุดนัดหมายแล้ว", "กดเพื่อแจ้งลูกค้าทาง LINE", "กำลังบันทึก…", "บันทึกแล้ว · ส่งเข้า LINE แล้ว", "บันทึกแล้ว · ยังไม่ยืนยันการส่ง LINE", "ตรวจสอบสถานะอีกครั้ง"];
+  const choices = state === "confirmed" ? (job.allowed_actions.includes("start_travel") && !job.pending_confirmation
+    ? [["start_travel", "en_route", startLabel]] : []) : [
+    ["mark_nearby", "nearby", labels[0]],
+    ["mark_arrived", "arrived", labels[1]]
+  ].filter(([action]) => job.allowed_actions.includes(action) && (action !== "mark_nearby" || state === "en_route"));
+  const buttons = [], note = doc.createElement("p");
+  note.setAttribute("role", "status");
+  note.dataset.travelSend = "";
+  note.textContent = labels[2];
+  let locked = false;
+  for (const [action, target, label] of choices) {
+    const button = group.querySelector('[data-action="' + action + '"]');
+    if (!button) continue;
+    buttons.push(button);
+    button.textContent = label;
+    button.disabled = false;
+    button.onclick = async () => {
+      if (locked || button.disabled || !matches()) return;
+      locked = true;
+      group.dataset.saving = "true";
+      for (const other of buttons) other.disabled = true;
+      note.textContent = labels[3];
+      try {
+        const res = await win.fetch("/v1/model/session/action", {
+          method: "POST", credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30000),
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ action, session_id: id })
+        });
+        const data = await res.json(), saved = data?.session;
+        if (!matches()) return;
+        if (!res.ok || data?.ok !== true || saved?.session_id !== id || saved.model_work_lane !== "private_model" ||
+            (saved.normalized_state || saved.state) !== target) throw Error();
+        if (data.notification?.delivered === true) {
+          note.textContent = labels[4];
+          win.setTimeout(() => { if (matches()) win.location.reload(); }, 1500);
+          return;
+        }
+        note.textContent = labels[5];
+      } catch {
+        if (!matches()) return;
+        note.textContent = labels[6];
+      }
+      // A timeout can follow a successful write. Re-read the job, never replay the action.
+      button.textContent = labels[6];
+      button.onclick = () => win.location.reload();
+      button.disabled = false;
+    };
+  }
+  if (buttons.length) group.before(note);
+}
+
+// Private My Console only. Read the verified status, never payment amounts or slip data.
+function mountPrivatePayment(win, job, lang) {
+  if (job?.model_work_lane !== "private_model") return;
+  const doc = win.document;
+  const card = doc.querySelector('#sigil-model-console-v3[data-fold-side="sigil"]');
+  const summary = card?.querySelector(".smcv3-summary");
+  const id = job.session_id;
+  const matches = () => card?.isConnected && card.querySelector("[data-session-id]")?.textContent === id;
+  if (!summary || !matches() || summary.querySelector("[data-customer-payment]")) return;
+
+  const copy = lang === "en"
+    ? ["Customer payment", "Awaiting verification", "Deposit verified", "Paid in full", "Status unavailable"]
+    : lang === "zh"
+      ? ["客户付款", "等待核实", "定金已确认", "已付全款", "暂时无法查询"]
+      : ["การชำระเงินของลูกค้า", "รอยืนยันการชำระเงิน", "ชำระมัดจำแล้ว", "ชำระครบแล้ว", "ตรวจสอบสถานะไม่ได้"];
+  const row = doc.createElement("dl");
+  row.className = "fold-facts";
+  row.setAttribute("data-customer-payment", "");
+  const label = doc.createElement("dt");
+  label.textContent = copy[0];
+  const value = doc.createElement("dd");
+  value.setAttribute("role", "status");
+  value.setAttribute("aria-atomic", "true");
+  value.setAttribute("aria-label", copy[0]);
+  value.style.fontWeight = "600";
+  row.append(label, value);
+  summary.append(row);
+
+  function show(payment) {
+    const status = payment?.schema === "model_customer_payment_v1" &&
+      payment.source === "payments_verified_ledger" && payment.session_id === id
+      ? payment.status : null;
+    const text = status === "fully_paid" ? copy[3] : status === "deposit_paid" ? copy[2]
+      : status === "pending" ? copy[1] : copy[4];
+    if (value.textContent !== text) value.textContent = text;
+  }
+  const updateTravel = privateTravelControls(win, card, job, lang);
+  updateTravel(job);
+  show(job.customer_payment);
+  const url = new URL("/v1/model/session/current", win.location.origin);
+  url.searchParams.set("session_id", id);
+  let timer, request, stopped = false;
+  function pause() {
+    win.clearTimeout(timer);
+    request?.abort();
+    request = null;
+  }
+  function stop() {
+    stopped = true;
+    pause();
+    doc.removeEventListener("visibilitychange", resume);
+    win.removeEventListener("online", resume);
+    win.removeEventListener("offline", resume);
+    win.removeEventListener("pagehide", stop);
+  }
+  function schedule() {
+    if (!stopped && !doc.hidden && win.navigator.onLine !== false) {
+      timer = win.setTimeout(refresh, 30000);
+    }
+  }
+  async function refresh() {
+    if (stopped || request || doc.hidden) return;
+    if (!matches() || !row.isConnected) return stop();
+    const controller = new AbortController();
+    request = controller;
+    const deadline = win.setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await win.fetch(url.href, {
+        method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+        referrerPolicy: "no-referrer", headers: { Accept: "application/json" }, signal: controller.signal
+      });
+      const data = response.ok ? await response.json() : null;
+      if (request !== controller || stopped) return;
+      if (!matches() || !row.isConnected) return stop();
+      const next = data?.session;
+      if (controller.signal.aborted || !response.ok || data?.ok !== true || !validSession(next) ||
+          next.session_id !== id || next.model_work_lane !== "private_model") {
+        updateTravel(null);
+        show(null);
+      } else {
+        updateTravel(next);
+        show(next.customer_payment);
+      }
+    } catch {
+      if (request === controller && !stopped) { updateTravel(null); show(null); }
+    } finally {
+      win.clearTimeout(deadline);
+      if (request === controller) {
+        request = null;
+        schedule();
+      }
+    }
+  }
+  function resume() {
+    pause();
+    if (win.navigator.onLine === false) show(null);
+    else if (!doc.hidden) void refresh();
+  }
+  doc.addEventListener("visibilitychange", resume);
+  win.addEventListener("online", resume);
+  win.addEventListener("offline", resume);
+  win.addEventListener("pagehide", stop, { once: true });
+  if (win.navigator.onLine === false) show(null);
+  else schedule();
+}
+
 export async function bootProductionFold(win = globalThis.window) {
   const shell = win?.document?.querySelector("[data-r5-fold-shell]");
   if (!shell) return;
@@ -231,11 +459,15 @@ export async function bootProductionFold(win = globalThis.window) {
   win.addEventListener("pageshow", event => {
     if (event.persisted) win.location.reload();
   });
-  const response = await renderProductionFold(renderUrl, win.fetch.bind(win));
+  let currentJob;
+  const response = await renderProductionFold(renderUrl, win.fetch.bind(win), job => { currentJob = job; });
   const html = await response.text();
   if (leaving) return;
   const parsed = new win.DOMParser().parseFromString(html, "text/html");
   rewritePresentationPaths(parsed, paths);
+  // Keep the archived R7 renderer and the session data unchanged.
+  const jobTitle = currentJob && parsed.querySelector(".smcv3-summary h1");
+  if (jobTitle?.textContent.trim().toLowerCase() === "pn") jobTitle.textContent = "PN";
   // Only a server-supplied Stage shell opts in. Reuse the approved account
   // links and leave the original four-item dock and job actions intact.
   const jobsLink = parsed.querySelector("[data-r5-jobs-link]");
@@ -257,6 +489,8 @@ export async function bootProductionFold(win = globalThis.window) {
   win.document.body.dataset.foldWorld = parsed.body.dataset.foldWorld;
   win.document.body.dataset.r5FoldState = response.headers.get("X-MMD-Fold-State");
   win.document.body.replaceChildren(...parsed.body.childNodes);
+  if (currentJob) mountPrivatePayment(win, currentJob, foldCopy(renderUrl.searchParams.get("lang")).lang);
+  if (currentJob) mountPrivateArrival(win, currentJob, foldCopy(renderUrl.searchParams.get("lang")).lang);
   // DOMParser intentionally leaves scripts inert. Restart only the existing
   // approved opening animation after the rendered dashboard has been mounted.
   for (const script of scripts) {

@@ -139,6 +139,9 @@ test('a qualifying December successor changes the target but does not earn a sec
   assert.equal(p.entitlementId,'dec_term_2');
   assert.equal(p.qualifiedPayments,2);
   assert.equal(p.after,'2031-09-28T13:00:00.000Z');
+  const signupTail = structuredClone(s);
+  signupTail.renewals[1].fields.liff_intent = 'signup';
+  assert.equal(preview(signupTail,options).reason,'renewal_target_required');
   for (const laterAsOf of ['2029-07-01T00:00:00Z','2029-07-20T00:00:00Z']) {
     assert.equal(preview(s,{...options,asOf:laterAsOf}).entitlementId,'dec_term_2');
   }
@@ -206,25 +209,24 @@ test('a Premium renewal confirmed during the extension is still eligible once', 
   assert.equal(run(s, 'applied').reason, 'already_applied');
 });
 
-test('December Premium signup uses the same single account key as a renewal', () => {
+test('December Premium signup cannot earn the renewal bonus', () => {
   const a=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
   const renewal=run(a);
   a.renewals[0].fields.liff_intent='signup';
   const signup=run(a);
-  assert.equal(signup.status,'preview');
-  assert.equal(signup.grantKey,renewal.grantKey);
-  assert.equal(signup.after,renewal.after);
-  assert.equal(run(a,'applied').reason,'already_applied');
+  assert.equal(renewal.status,'preview');
+  assert.equal(signup.status,'skip');
+  assert.equal(run(a,'applied').status,'skip');
 });
-test('signup with no session projection requires the exact audited paid-term materialization', () => {
+test('renewal with no session projection requires the exact audited paid-term materialization', () => {
   const s=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
   const f=s.entitlements[0].fields, a=s.audits[0].fields;
-  s.renewals[0].fields.liff_intent='signup';
+  s.renewals[0].fields.liff_intent='renew';
   delete s.renewals[0].fields['Member Entitlement'];
   f.line_user_id='U_test';
   f.source_ref='payment:pay_1';
   const after=JSON.parse(a['After JSON']);
-  after.membership_write_through={status:'materialized',action:'signup',package_code:'premium',capability:'private_premium',
+  after.membership_write_through={status:'materialized',action:'renewal',package_code:'premium',capability:'private_premium',
     start_at:f.start_at,expire_at:f.expire_at};
   a['After JSON']=JSON.stringify(after);
   assert.equal(run(s).status,'preview');
@@ -232,7 +234,7 @@ test('signup with no session projection requires the exact audited paid-term mat
     t=>t.entitlements[0].fields.source_ref='payment:different',
     t=>t.entitlements[0].fields.expire_at='2029-06-30T21:00:00+07:00',
     t=>t.renewals[0].fields['Member Entitlement']=['recWrong'],
-    t=>{const j=JSON.parse(t.audits[0].fields['After JSON']);j.membership_write_through.action='renewal';t.audits[0].fields['After JSON']=JSON.stringify(j);}
+    t=>{const j=JSON.parse(t.audits[0].fields['After JSON']);j.membership_write_through.action='signup';t.audits[0].fields['After JSON']=JSON.stringify(j);}
   ]) {
     const x=structuredClone(s);mutate(x);assert.equal(run(x).reason,'qualifying_earned_term_not_proven');
   }
@@ -243,11 +245,17 @@ test('a reversal marker is held for review rather than granting against stale ve
   assert.equal(run(s).reason,'premium_payment_reversal_in_review');
 });
 
-test('verified signup and renewal evidence flows through the bonus authority to the existing status resolver', t => {
+test('only verified renewal evidence flows through the bonus authority to the existing status resolver', t => {
   for (const action of ['signup', 'renew']) {
     const snapshot = fixture('2026-11-27T10:00:00+07:00', '2026-12-31T23:59:59+07:00');
     snapshot.renewals[0].fields.liff_intent = action;
     const plan = run(snapshot);
+    if (action === 'signup') {
+      assert.equal(plan.status,'skip');
+      assert.equal(reconcileCanonicalPremium90({ apply() { assert.fail('signup write'); } },
+        snapshot, {memberId,asOf,grantState:'absent',expectedRevision:1}).status,'skip');
+      continue;
+    }
     assert.equal(plan.status, 'preview', action);
     const db = new DatabaseSync(':memory:');
     t.after(() => db.close());

@@ -31,7 +31,7 @@ test("rewrites unresolved status start into explicit final state", async () => {
   assert.equal(payload.data.screen.key, "status_unresolved");
   assert.deepEqual(payload.data.screen.copy.split("\n"), [
     "ยืนยัน LINE สำเร็จแล้ว",
-    "กรอก 1–2 อย่างที่เคยให้ไว้: อีเมล / เบอร์ / ชื่อเล่นหรือนามแฝง แล้วกด Verify",
+    "กรอกอย่างน้อย 1 ช่องที่เคยให้ไว้ (กรอกได้ครบทั้ง 3 ช่อง): อีเมล / เบอร์ / ชื่อเล่นหรือนามแฝง แล้วกด Verify",
   ]);
   assert.deepEqual(payload.data.screen.actions, [
     {

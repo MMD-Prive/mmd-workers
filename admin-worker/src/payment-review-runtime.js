@@ -1,6 +1,8 @@
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { calculateVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../../shared/payment-notification-outbox.mjs";
 import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
+import { webTwins } from "../../shared/web-slip-twin.mjs";
 import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
 import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
@@ -11,6 +13,8 @@ import { internalEvidenceReference, slipTransferAt, transferTimestamp } from "./
 import { correctPaymentEvidence } from "./payment-evidence-correction.js";
 import { extractSlip } from "./historical-slip-backfill-runtime.js";
 import { inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
+import { publicRenewalPackage } from "../../shared/public-renewal.mjs";
+import { webMembershipEmail, webMembershipOrder, webMembershipPaidDay } from "../../shared/web-membership-order.mjs";
 import { liffPaidPackage } from "../../shared/liff-signup-package.mjs";
 import {
   hasOperatorPaymentContext,
@@ -20,6 +24,7 @@ import {
   resolveOperatorPaymentContext,
 } from "./payment-review-owner-context.js";
 import { dispatchApprovedJobLinks, sendPendingSlipAlert } from "./payment-approved-job-link-dispatch.js";
+import { notifyMembershipApproved } from "./membership-line-notice.js";
 import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
@@ -203,7 +208,9 @@ async function separatePayoutProofs(env, proofs) {
     const hash = safeText(note.evidence_sha256 || f.evidence_sha256 || f.image_sha256, 65).toLowerCase();
     const hits = new Map([...(keys.get("id:" + id) || []), ...(keys.get("hash:" + hash) || [])]);
     const group = note.source_type === "group" || note.source_context === "allowlisted_payment_group";
-    if (!unavailable && !hits.size && !group) continue;
+    // จ่าย on the proof itself is the owner saying this is money out.
+    const markedOut = f["ประเภทหลักฐาน"] === "จ่าย";
+    if (!unavailable && !hits.size && !group && !markedOut) continue;
     const [entry] = hits.values();
     const amount = positiveAmount(f.amount_thb ?? note.extraction?.amount_thb);
     const payout = positiveAmount(entry?.amount);
@@ -297,6 +304,11 @@ async function listReviewQueue(request, env, actor) {
     });
   }
 
+  const waiting = new Set(items.map(item => item.proof_record_id));
+  const twins = await webTwins(records.filter(row => waiting.has(row.id)), formula => listWebSlips(env, formula));
+  const twinOf = new Map([...twins].map(([row, twin]) => [row.id, twin]));
+  items = items.map(item => twinOf.has(item.proof_record_id) ? { ...item, web_twin: twinOf.get(item.proof_record_id),
+    can_approve: false, context_issues: [...item.context_issues, "duplicate_web_slip"] } : item);
   items = items.map(item => ({ ...item, slip_category: queuePurpose(item), pending_cents: receiptCents(item) }));
   if (sessionId) items = items.map(item => ({ ...item, session_id: sessionId }));
   return json({
@@ -320,6 +332,39 @@ async function listReviewQueue(request, env, actor) {
       owner_context_names_are_audit_only: true,
     },
   });
+}
+
+function listWebSlips(env, formula) {
+  return airtableList(env, paymentProofTable(env), { filterByFormula: formula, maxRecords: 100, sort: [{ field: "created_at", direction: "desc" }] });
+}
+
+async function patchPaymentProof(env, recordId, fields, error) {
+  const response = await airtableFetch(env, new Request(`${airtableUrl(env, paymentProofTable(env))}/${encodeURIComponent(recordId)}`, {
+    method: "PATCH", headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields, typecast: false }),
+  }));
+  if (!response.ok) throw httpError(503, error);
+}
+
+// Takes a LINE copy of a website slip out of the queue. The website slip, its bill and the money stay as they are.
+async function closeWebDuplicate(env, actor, body, idempotencyKey) {
+  if (!["owner", "admin"].includes(actor.role)) throw httpError(403, "close_duplicate_forbidden");
+  const proofId = safeText(body.proof_id, 120), webProofId = safeText(body.web_proof_id, 120), key = safeText(idempotencyKey, 180);
+  if (!proofId || !webProofId) throw httpError(400, "proof_id_required");
+  if (!key) throw httpError(400, "idempotency_key_required");
+  const proof = await requireReceiptProof(env, proofId);
+  if (!proof) throw httpError(404, "payment_proof_not_found");
+  const note = parseNote(proof.fields?.note);
+  const done = { ok: true, action: "close_web_duplicate", proof_id: proofId, web_proof_id: webProofId, authority: "admin-worker", money_truth_changed: false };
+  if (proof.fields?.status === "rejected" && note.web_slip_duplicate?.proof_id === webProofId) return { ...done, already_closed: true };
+  if (!safeQueueItem(proof)?.reviewable) throw httpError(409, "payment_proof_not_reviewable");
+  const twin = (await webTwins([proof], formula => listWebSlips(env, formula))).get(proof);
+  if (twin?.proof_id !== webProofId) throw httpError(409, "web_slip_twin_changed");
+  const audit = await writeAudit(env, { actor, decision: "reject", proof_id: proofId, proof_record_id: proof.id, idempotency_key: key,
+    reason: `สลิปซ้ำกับใบเว็บ ${webProofId}`, result: "success", authority: "admin-worker" });
+  await patchPaymentProof(env, proof.id, { status: "rejected", note: JSON.stringify({ ...note,
+    web_slip_duplicate: { proof_id: webProofId, payment_ref: twin.payment_ref, closed_at: new Date().toISOString(), closed_by: actor.id } }) }, "close_duplicate_write_unconfirmed");
+  return { ...done, audit_event_id: audit.event_id };
 }
 
 async function saveEvidenceCorrection(request, env, actor, body, internalReference = null) {
@@ -481,6 +526,7 @@ async function commitReview(request, env, actor) {
       money_truth_changed: false, evidence_changed: false });
   }
   if (body.action === "bind_session") return json(await bindProofSession({...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key}, actor, proofBindingDependencies(env, actor)));
+  if (body.action === "close_web_duplicate") return json(await closeWebDuplicate(env, actor, body, request.headers.get("Idempotency-Key") || body.idempotency_key));
   if (body.action === "correct_evidence") return json(await saveEvidenceCorrection(request, env, actor, body));
   if (body.action === "extract_evidence") return json(await previewSlipExtraction(env, actor, body));
   if (body.action === "retry_confirmation") return json(await followthrough(env, body, { retry: true, actor }));
@@ -506,7 +552,9 @@ async function commitReview(request, env, actor) {
   const operatorContext = parseOperatorPaymentContext(body);
   if (!new Set(["approve", "issue", "reject"]).has(decision)) throw httpError(400, "invalid_review_decision");
   if (!proofId) throw httpError(400, "proof_id_required");
-  if (reason.length < 5) throw httpError(400, "admin_reason_required");
+  // Exclude invisible padding only for validation. Preserve Thai marks and the original audit text.
+  const visibleReason = reason.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim();
+  if (visibleReason.length < 5) throw httpError(400, "admin_reason_required");
   if (!idempotencyKey) throw httpError(400, "idempotency_key_required");
 
   const previous = await findReviewAudit(env, idempotencyKey);
@@ -515,6 +563,9 @@ async function commitReview(request, env, actor) {
     if (previous.ok && previous.decision === "approve" && previous.money_truth_changed && previous.session_id) {
       previous.job_link_dispatch = await dispatchApprovedJobLinks(env, previous)
         .catch(() => ({ status: "failed", dispatched: false, retry_queued: false }));
+    }
+    if (previous.ok && previous.decision === "approve" && previous.money_truth_changed) {
+      previous.membership_line_notice = await notifyMembershipApproved(env, previous);
     }
     // Replaying a review recovers notification delivery only, never settlement.
     previous.money_truth_already_changed = previous.money_truth_changed;
@@ -528,6 +579,8 @@ async function commitReview(request, env, actor) {
   if (!item || item.historical_backfill) throw httpError(409, "historical_proof_requires_historical_backfill_review");
   if (!item.reviewable) throw httpError(409, "payment_proof_not_reviewable");
   if (decision === "approve" && bindingNote(proof.fields?.note).session_binding?.duplicate_of) throw httpError(409, "proof_already_received_duplicate_evidence");
+
+  if (decision === "approve" && (await webTwins([proof], formula => listWebSlips(env, formula))).has(proof)) throw httpError(409, "slip_already_on_web_bill");
 
   if (decision === "issue" || decision === "reject") {
     const audit = await writeAudit(env, {
@@ -552,6 +605,7 @@ async function commitReview(request, env, actor) {
   }
 
   let approval;
+  let repeatedSlipChecked = false;
   if (quick) {
     const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
     if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
@@ -564,6 +618,11 @@ async function commitReview(request, env, actor) {
     }
   } else {
     approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+    // The one-tap owner path refuses every possible repeat in ownerReviewPlan.
+    repeatedSlipChecked = body.repeated_slip_checked === true;
+    if (!repeatedSlipChecked && await slipUsedForAnotherPayment(env, proof, approval.payment_ref)) {
+      throw httpError(409, "slip_used_for_another_payment_review_required");
+    }
   }
   if (approval.complete_manual_evidence) {
     await saveEvidenceCorrection(new Request(request.url, { method: "POST", headers: { "Idempotency-Key": await internalEvidenceReference(`review:${proofId}:${idempotencyKey}`) } }), env, actor, {
@@ -573,11 +632,17 @@ async function commitReview(request, env, actor) {
       expected: { payment_ref: "", amount_thb: approval.amount_thb, paid_at: slipTransferAt(proof.fields, parseNote(proof.fields?.note)) },
     }, approval.payment_ref);
   }
+  // payments-worker re-reads the slip and needs its transfer date before it records money.
+  if (approval.web_paid_day) await patchProofPaidDay(env, proof.id, approval.web_paid_day);
   // The reviewer saw the "may be an earlier member" stop and chose to continue.
-  const knownCustomerChecked = body.known_customer_checked === true && approval.context_source === "liff_line_member_binding";
+  const knownCustomerChecked = body.known_customer_checked === true && ["liff_line_member_binding", "web_signup_new_member"].includes(approval.context_source);
+  // Same for the "transferred after this price ended" stop.
+  const endedPriceChecked = body.ended_price_checked === true && approval.payment_stage === "membership";
   const paymentsResponse = await sendReviewedProofToPayments(env, {
     ...approval,
+    web_paid_day: undefined,
     ...(knownCustomerChecked ? { known_customer_checked: true } : {}),
+    ...(endedPriceChecked ? { ended_price_checked: true } : {}),
     proof_id: proofId,
     evidence_record_id: proof.id,
     review_reason: reason,
@@ -594,7 +659,7 @@ async function commitReview(request, env, actor) {
     proof_id: proofId,
     proof_record_id: proof.id,
     idempotency_key: idempotencyKey,
-    reason: knownCustomerChecked ? `${reason} · known_customer_checked` : reason,
+    reason: [reason, knownCustomerChecked && "known_customer_checked", endedPriceChecked && "ended_price_checked", repeatedSlipChecked && "repeated_slip_checked"].filter(Boolean).join(" · "),
     result: "success",
     authority: "payments-worker",
     payment_ref: approval.payment_ref,
@@ -629,6 +694,8 @@ async function commitReview(request, env, actor) {
     };
   }
 
+  const membershipLineNotice = await notifyMembershipApproved(env, approval);
+
   return json({
     ok: true,
     decision: "approve",
@@ -651,7 +718,23 @@ async function commitReview(request, env, actor) {
     money_truth_changed: true,
     deposit_review: approval.deposit_review,
     job_link_dispatch: jobLinkDispatch,
+    membership_line_notice: membershipLineNotice,
   });
+}
+
+// One transfer can pay one bill. The same picture or bank transaction on another
+// bill needs a person. A failed check does not block; the reviewer still compares
+// the slip with the bank, as before.
+async function slipUsedForAnotherPayment(env, proof, paymentRef) {
+  const check = await inspectPaymentProof(env, proof);
+  const repeats = (check.matches || []).filter((match) =>
+    match.basis === "same_image_sha256" || (match.basis === "same_bank_transaction" && !match.conflict));
+  for (const match of repeats) {
+    const other = await loadProof(env, match.proof_id);
+    const otherRef = safeText(other?.fields?.payment_ref || other?.fields?.transaction_ref, 180);
+    if (otherRef && otherRef !== paymentRef) return true;
+  }
+  return false;
 }
 
 async function buildApprovalContext(env, proof, item, actor, operatorContext = {}) {
@@ -716,6 +799,8 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   }
   let memberEmail = normalizeEmail(paymentFields.member_email || paymentFields["Member Email"] || fields.member_email || item.member_email);
   const packageCode = canonicalPackageCode(paymentFields.package_code || paymentFields["Package Code"] || fields.package_code);
+  const webPaidDay = paymentStage === "membership" && paymentRecord && webMembershipOrder(sessionId) && !Number.isFinite(Date.parse(fields.paid_at || "")) && !manualPaidAt
+    ? webMembershipPaidDay(paymentRecord.fields?.["Created At"] || paymentRecord.createdTime, fields.created_at || proof.createdTime) : "";
   let redCardMember = null;
   let lineBinding = null;
   const originalPayment = paymentRecord?.fields || {};
@@ -730,6 +815,20 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     if (memberEmail && memberEmail !== canonicalEmail) throw httpError(409, "canonical_member_email_mismatch");
     redCardMember = { member_record_id: row.id, member_id: stableId };
     memberEmail = canonicalEmail;
+  }
+  // A web membership bill carries only the email the customer typed. It is used when exactly one
+  // member has it, so an unknown customer stops here and no money is recorded without rights.
+  if (paymentStage === "membership" && !memberEmail && paymentRecord && webMembershipOrder(sessionId)?.package_code === packageCode) {
+    const typed = webMembershipEmail(sessionId, originalPayment.Notes || originalPayment.notes);
+    const found = typed ? await airtableList(env, membersTable(env), {
+      filterByFormula: `LOWER({Contact Email})='${formulaValue(typed)}'`, maxRecords: 2,
+    }) : [];
+    // Nobody yet: payments-worker creates the member of a signup bill, or stops for a known customer.
+    // A member it made on an earlier, unfinished approval of the bill goes the same way.
+    if (typed && webMembershipOrder(sessionId).audience === "signup"
+      && (!found.length || (found.length === 1 && String(found[0].fields?.member_id || "").startsWith("mmd_web_")))) contextSource = "web_signup_new_member";
+    else if (found.length !== 1) throw httpError(409, found.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
+    memberEmail = typed;
   }
   if (paymentStage === "membership" && !memberEmail && paymentRecord) {
     const renewalIds = uniqueStrings(linkedRecordIds(fields["MMD — LIFF Renewal Sessions"]));
@@ -748,7 +847,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       });
       // A verified LINE signup has no Members row yet. payments-worker re-checks
       // the session and creates it; it stays refused unless both flags are on.
-      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium", "mmd_member", "elite"].includes(packageCode);
+      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && (["standard", "premium", "mmd_member", "elite"].includes(packageCode) || publicRenewalPackage(sessionId) === packageCode);
       const firstSignup = lineBindingOn && members.length === 0 && safeCode(rf.liff_intent) === "signup"
         && !linkedRecordIds(fields.member || fields.Member).length;
       if (!firstSignup && members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
@@ -757,6 +856,10 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       const memberFields = members[0]?.fields || {};
       memberEmail = normalizeEmail(memberFields["Contact Email"] || memberFields.email || memberFields.member_email);
       renewalSessionId = safeText(rf.renewal_session_id, 180);
+      // Red Card rights are written only to the member this LINE account belongs to.
+      if (memberEmail && publicRenewalPackage(sessionId) === "red_card") {
+        redCardMember = { member_record_id: members[0].id, member_id: safeText(memberFields.member_id, 120) };
+      }
       if (lineBindingOn && !memberEmail) {
         lineBinding = { renewal_record_id: renewal.id };
         contextSource = "liff_line_member_binding";
@@ -778,12 +881,12 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     );
     if (serviceTotalThb == null) throw httpError(409, "canonical_service_amount_missing");
     if (amountThb - serviceTotalThb > 0.009) throw httpError(409, "deposit_exceeds_service_total");
-    const minimumThb = Math.ceil(serviceTotalThb * 0.30);
+    const { percent: standardPercent, minimum_thb: minimumThb } = jobDepositStandard(serviceTotalThb, session.fields?.note, session.fields?.notes);
     const receivedPercent = Number(((amountThb / serviceTotalThb) * 100).toFixed(2));
     depositReview = {
-      policy: "soft_minimum_30_owner_review",
+      policy: `soft_minimum_${standardPercent}_owner_review`,
       service_total_thb: serviceTotalThb,
-      standard_minimum_percent: 30,
+      standard_minimum_percent: standardPercent,
       standard_minimum_thb: minimumThb,
       received_thb: amountThb,
       received_percent: receivedPercent,
@@ -815,7 +918,12 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     renewal_session_id: renewalSessionId || null,
     operator_context: operatorContextAudit,
     deposit_review: depositReview,
+    ...(webPaidDay ? { web_paid_day: webPaidDay } : {}),
   };
+}
+
+async function patchProofPaidDay(env, recordId, day) {
+  await patchPaymentProof(env, recordId, { paid_at: day }, "payment_proof_datetime_write_unconfirmed");
 }
 
 async function buildLinkedRenewalRecoveryContext(env, proof, item, actor, { paymentRef, amountThb }) {
@@ -1514,7 +1622,13 @@ function parseNote(value) {
   if (!/^schema=mmd_(?:web|shop)_payment_proof_v1(?:;|$)/.test(raw)) return {};
   const note = {};
   for (const part of raw.split(";")) {
-    const match = /^\s*(schema|r2_key|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    const match = /^\s*(schema|r2_key|evidence_sha256|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    if (match?.[1] === "evidence_sha256") {
+      // Ambiguous or malformed metadata must never authorize extraction.
+      note.evidence_sha256 = !Object.hasOwn(note, "evidence_sha256") && /^[a-f0-9]{64}$/i.test(match[2])
+        ? match[2].toLowerCase() : "";
+      continue;
+    }
     if (!match || Object.hasOwn(note, match[1])) continue;
     note[match[1]] = match[2];
   }

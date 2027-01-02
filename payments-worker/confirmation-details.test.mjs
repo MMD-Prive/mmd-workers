@@ -402,6 +402,20 @@ test("model confirmation details expose the client display name and the model's 
 });
 
 
+test("model labels preserve original venue, translations and options", async () => {
+  const fixture = sessionRecord({[F.jobType]:"อีเวนต์:mk",[F.locationName]:"สถานที่ ก",fldVenueEn:"Venue A"});
+  const {env,modelToken} = await envAndTokens({session:fixture});
+  env.AT_SESSIONS__LOCATION_NAME_EN = "fldVenueEn";
+  const read = async () => (await handleConfirmationDetails(post(modelToken,"model"),env)).json();
+  const data = await read();
+  assert.equal(data.job_type_en,"Event:mk");
+  assert.equal(data.job_type_th,"อีเวนต์:mk");
+  assert.equal(data.location_name_th,"สถานที่ ก");
+  assert.equal(data.location_name_en,"Venue A");
+  delete env.AT_SESSIONS__LOCATION_NAME_EN;
+  assert.equal((await read()).location_name_en,"สถานที่ ก");
+});
+
 test("model payout breakdown is omitted when its pieces do not reconcile with the payout", async () => {
   const fixture = sessionRecord({ [F.payModelThb]: 11500 });
   fixture.fields[F.jobType] = "PN";

@@ -14,6 +14,11 @@ on:
       - 'shared/renewal-final-call.mjs'
       - 'scripts/care-back-phase2-premium-*.mjs'
       - 'payments-worker/care-back-premium90-authority.mjs'
+      - 'payments-worker/care-back-premium90-rpc.mjs'
+      - 'scripts/premium90-*.mjs'
+      - 'scripts/prepare-premium90-binding.mjs'
+      - 'scripts/compose-premium90-v459.mjs'
+      - 'scripts/fixtures/admin-receipt-f8e030f0.mjs'
       - '.github/workflows/care-back-premium90-preview-ci.yml'
 permissions:
   contents: read
@@ -44,3 +49,5 @@ jobs:
           scripts/care-back-phase2-premium-authority.test.mjs
           payments-worker/reviewed-membership-write-through.test.mjs
           payments-worker/canonical-web-renewal-settlement.test.mjs
+      - name: Verify review-only Premium ledger with synthetic records
+        run: node --test scripts/premium90-local-ledger.test.mjs scripts/premium90-v459.test.mjs

@@ -13,13 +13,13 @@ const member = 'member_fixture';
 const fingerprint = 'b'.repeat(64);
 const before = '2029-06-30T13:00:00.000Z';
 const extended = '2029-09-28T13:00:00.000Z';
-const fresh = createPlan('signup');
+const fresh = createPlan('renewal', 'first');
 const renewal = createPlan('renewal');
-function createPlan(action) {
+function createPlan(action, suffix = action) {
   return previewPremium90({
     memberId: member, memberState: 'premium', grantState: 'absent',
     entitlement: { id: 'term_initial', memberId: member, tier: 'premium', uniqueCurrentTerm: true, expireAt: before, revision: fingerprint },
-    evidence: [{ memberId: member, paymentRef: 'payment_' + action, action, tier: 'premium', disposition: 'confirmed',
+    evidence: [{ memberId: member, paymentRef: 'payment_' + suffix, action, tier: 'premium', disposition: 'confirmed',
       authoritative: true, provenPaidLowerBoundAt: '2026-12-05T10:00:00+07:00',
       earliestProvenConfirmedAt: '2026-12-05T11:00:00+07:00' }],
   });
@@ -54,13 +54,24 @@ function harness(t, { path = ':memory:', eligible = 'premium', reconciled = 1, i
 const apply = (authority, plan = fresh, expectedRevision = 1) =>
   authority.apply({ member, plan, expectedRevision });
 
-test('verified signup and renewal resolve one bonus key and cannot add 180 days', t => {
+test('two verified renewals resolve one bonus key and cannot add 180 days', t => {
   const { authority, expiry, count } = harness(t);
   assert.equal(fresh.grantKey, renewal.grantKey);
   assert.equal(apply(authority).status, 'applied');
   assert.equal(apply(authority, renewal).status, 'already_applied');
   assert.equal(expiry(), extended);
   assert.equal(count(), 1);
+});
+
+test('signup, Standard and untyped legacy plans never change the paid expiry', t => {
+  const { authority, expiry, count } = harness(t);
+  assert.equal(createPlan('signup').status, 'skip');
+  for (const plan of [createPlan('signup'), {...fresh,action:'signup'}, {...fresh,tier:'standard'},
+    {...fresh,action:undefined,tier:undefined}]) {
+    assert.equal(apply(authority,plan).reason, 'verified_plan_required');
+  }
+  assert.equal(expiry(),before);
+  assert.equal(count(),0);
 });
 
 test('SQLite abort after grant insertion rolls back the grant and expiry together', t => {

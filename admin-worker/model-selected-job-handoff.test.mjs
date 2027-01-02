@@ -408,3 +408,50 @@ test("model ownership mismatch cannot use an existing signed URL fallback", asyn
     restore();
   }
 });
+
+
+test("explicit LINE return preserves the current verified job link without reissue", async () => {
+  const existingModelUrl = "https://mmdbkk.com/sigil/confirm/job-model?t=active.model_token";
+  const env = runtime({ existingModelUrl });
+  const restore = installExternal(env);
+  try {
+    const response = await handleModelSelectedJobHandoff(
+      request({ session_id: SESSION_ID, idToken:"verified-line", environment:"published", preserve_job_link:true }),
+      env, async () => Response.json({ok:true, model:{id:MODEL_ID}}, {
+        headers:{"set-cookie":"mmd_model_session_v1=fixture; Path=/v1/model; HttpOnly; Secure; SameSite=Lax"}
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).redirect_url, existingModelUrl);
+    assert.match(response.headers.get("set-cookie"), /mmd_model_session_v1=fixture/);
+    assert.equal(env.__paymentsCalls(), 1);
+    assert.equal(env.__state.holdWrites.length, 0);
+  } finally { restore(); }
+});
+
+test("explicit LINE return fails closed if payment authority cannot validate the current link", async () => {
+  const env = runtime({ existingModelUrl:"https://mmdbkk.com/sigil/confirm/job-model?t=active.model_token", existingDetailsSession:"sess_other_session" });
+  const restore = installExternal(env);
+  try {
+    const response = await handleModelSelectedJobHandoff(
+      request({session_id:SESSION_ID, preserve_job_link:true}),
+      env, async () => Response.json({ok:true, model:{id:MODEL_ID}}),
+    );
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "original_job_link_unavailable");
+    assert.equal(env.__paymentsCalls(), 1);
+  } finally { restore(); }
+});
+
+test("preserve job option never bypasses exact Model ownership", async () => {
+  const env = runtime({ existingModelUrl:"https://mmdbkk.com/sigil/confirm/job-model?t=active.model_token" });
+  const restore = installExternal(env);
+  try {
+    const response = await handleModelSelectedJobHandoff(
+      request({session_id:SESSION_ID, preserve_job_link:true}),
+      env, async () => Response.json({ok:true, model:{id:OTHER_MODEL_ID}}),
+    );
+    assert.equal(response.status, 409);
+    assert.equal(env.__paymentsCalls(), 0);
+  } finally { restore(); }
+});

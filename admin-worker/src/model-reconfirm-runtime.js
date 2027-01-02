@@ -1,3 +1,6 @@
+import { checkinMessage, createTapLink } from '../../shared/model-line-checkin.mjs';
+import { worldOf } from '../../shared/model-line-page.mjs';
+import { stepsOn } from '../../shared/model-line-steps.mjs';
 import { jobAcknowledgements, privateDepositConfirmationPending, privateThirtyPercentDeposit } from "../../shared/sigil-deposit-start.mjs";
 import {
   FOLLOWUP_OWNER_ACTION,
@@ -894,7 +897,7 @@ export async function sendModelNewJobNotification(env, sessionIdValue) {
   return { ok: false, error: "model_notification_delivery_failed", line_reason: lineFailure, telegram_reason: "verified_telegram_unavailable" };
 }
 
-async function pushModelReconfirm(env, sessionRecord, reminder, shortStart = null) {
+export async function pushModelReconfirm(env, sessionRecord, reminder, shortStart = null) {
   const lineUserId = await resolveModelLineUserId(env, sessionRecord.fields || {});
   if (!lineUserId) return { ok: false, error: "model_line_user_id_missing" };
   const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN);
@@ -934,6 +937,16 @@ async function pushModelReconfirm(env, sessionRecord, reminder, shortStart = nul
     },
   }];
 
+  if (stepsOn(env) && shortStart === null) {
+    // Every job button on: one card that opens the job page. Without it, keep the notice above.
+    const model = classifyModelRef(sessionModelRef(env, fields)), clock = clean(fields.start_time);
+    const start = Date.parse(/^\d{1,2}:\d{2}$/.test(clock) ? `${date}T${clock.padStart(5, "0")}:00+07:00` : clock);
+    if (model.status === "one" && start > Date.now()) try {
+      const link = await createTapLink(env, { sessionId: sessionIdFromFields(env, fields), modelId: model.id, kind: "ack", start, expected: start, world: worldOf(clean(fields.model_work_lane)) }, Date.now());
+      messages.splice(0, messages.length, checkinMessage("ack", link, new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(start)));
+    } catch { /* The ordinary notice still goes out. */ }
+  }
+
   const response = await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "X-Line-Retry-Key": await reconfirmRetryKey(sessionRecord, shortStart !== null ? "short_notice" : reminder ? "reminder" : "notice") },
@@ -972,7 +985,7 @@ async function sendOpsReconfirmOverdue(env, sessionRecord, now) {
   }});
 }
 
-async function resolveModelLineUserId(env, sessionFieldsValue) {
+export async function resolveModelLineUserId(env, sessionFieldsValue) {
   const ref = classifyModelRef(sessionModelRef(env, sessionFieldsValue));
   if (ref.status !== "one") return "";
   const recordId = ref.id;

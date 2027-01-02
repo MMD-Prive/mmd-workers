@@ -1,3 +1,5 @@
+import {intakeEnabled,requestStatus,intakeStorage,offerTrial} from './developing-request.mjs';
+import {developingBindings} from './developing-bindings.mjs';
 import {readAdminWelcomeContext} from './admin-welcome-lane.mjs';
 
 const profilePath = '/v1/model/profile';
@@ -51,13 +53,41 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
       }
 
       try {
+        env = developingBindings(env);
         if (adminPath) {
           const actor = await env.VERIFY_FOLD_QA_ADMIN.authorize(new Request(request.url, {headers:request.headers}));
           if (actor?.role !== 'owner' || actor?.environment !== 'developing') return json(403);
+          if (intakeEnabled(env) && !validAssignments(env)) {
+            if (url.pathname === adminRoot && request.method === 'GET') return renderAdmin();
+            if (url.pathname === adminRoot+'/offer-trial' && request.method === 'POST' &&
+                request.headers.get('Origin') === url.origin && request.headers.get('Content-Type')==='application/json')
+              return await offerTrial(env,await request.json().catch(()=>null));
+            if (url.pathname === adminRoot+'/pending' && request.method === 'POST' &&
+                request.headers.get('Origin') === url.origin) return await requestStatus(env);
+          }
           if (!validAssignments(env) || !queueServicesReady(env)) return json(503,{error:'verify_fold_queue_unavailable'});
           if (url.pathname === adminRoot && request.method === 'GET') return renderAdmin();
           if (request.method !== 'POST') return json(405);
           if (request.headers.get('Origin') !== url.origin) return json(403);
+          if (url.pathname === adminRoot+'/pending') {
+            const page = await request.json().catch(() => null);
+            const offset = page?.offset;
+            const refs = [...new Set(env.VERIFY_FOLD_QA_ASSIGNED_REFS)];
+            if (!Number.isSafeInteger(offset) || offset < 0 || offset >= refs.length) return json(400);
+            const items = [];
+            const batch = refs.slice(offset,offset+10);
+            for (const accountRef of batch) {
+              const reference = accountRef.slice(0,32);
+              const match = await queueCall(queueStub(env,reference),'find',{});
+              if (match.status === 404) continue;
+              if (!match.ok) return json(match.status);
+              const row = await match.json();
+              if (row.accountRef !== accountRef) return json(409);
+              if (row.state === 'pending') items.push(reference);
+            }
+            const end = offset + batch.length;
+            return json(200,{items,next:end < refs.length ? end : null});
+          }
           if (![adminRoot+'/lookup',adminRoot+'/approve'].includes(url.pathname)) return json(404);
           const data = await request.json().catch(() => null);
           if (typeof data?.reference !== 'string' || !referenceShape.test(data.reference)) return json(400);
@@ -87,6 +117,11 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
           return json(503,{error:'verify_fold_queue_unavailable'});
         }
         if (!isAssigned(env,session?.accountRef)) {
+          // An assigned model requires its complete verified LINE account reference.
+          if (accountReferenceShape.test(session?.accountRef ?? '') &&
+              env.VERIFY_FOLD_QA_ASSIGNED_REFS.some(ref => ref.slice(0,32) === session.accountRef.slice(0,32))) {
+            return json(403,{error:'model_link_pending',queued:false});
+          }
           return base.fetch(request, env, ctx);
         }
         if (!queueServicesReady(env)) return json(503,{error:'verify_fold_queue_unavailable'});
@@ -112,7 +147,7 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
             return Response.json({...profile,welcome_context},{status:response.status,headers});
           }
         }
-        return json(403,{error:'model_link_pending',reference});
+        return json(403,{error:'model_link_pending',reference,queued:row.state === 'pending' && row.accountRef === session.accountRef});
       } catch {
         return json(503,{error:'verify_fold_queue_unavailable'});
       }
@@ -125,10 +160,19 @@ export function withDevelopingWorker(base, {readSession, renderAdmin}) {
 export class VerifyFoldDevelopingQueue {
   constructor(ctx) { this.storage = ctx.storage; }
 
+  async alarm() {
+    await this.storage.transaction(async storage => {
+      await intakeStorage(storage,'/unmatched');
+    });
+  }
+
   async fetch(request) {
     const operation = new URL(request.url).pathname;
-    const {accountRef,modelRecordId,reviewId} = await request.json();
+    const data = await request.json();
+    const {accountRef,modelRecordId,reviewId} = data;
     return this.storage.transaction(async storage => {
+      const intake = await intakeStorage(storage,operation,accountRef,data);
+      if (intake) return intake;
       const rows = await storage.get('claims') ?? [];
       if (operation === '/ensure') {
         if (!accountReferenceShape.test(accountRef ?? '')) return json(400);
@@ -159,6 +203,7 @@ export class VerifyFoldDevelopingQueue {
         await storage.delete('review');
         return json(409);
       }
+      await storage.delete('review');
       await storage.put('claims',[{accountRef,state:'approved',modelRecordId}]);
       return json(200,{state:'approved'});
     });

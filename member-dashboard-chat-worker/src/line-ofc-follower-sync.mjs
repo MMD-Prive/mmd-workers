@@ -1,9 +1,12 @@
+import { archiveQaContext, archiveReadJson, verifiedArchivePut } from "../../shared/airtable-archive-qa.mjs";
+
 const LINE_API = "https://api.line.me/v2/bot";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const BASE_ID_DEFAULT = "appsV1ILPRfIjkaYg";
 const CLIENTS_TABLE_DEFAULT = "tblVv58TCbwh5j1fS";
 const SYNC_RUNS_TABLE_DEFAULT = "tbl2yGlf8XyswZ0Yw";
 const SOURCE = "line_ofc_follower_sync_v1";
+const UNSUPPORTED = "followers_endpoint_requires_verified_or_premium_oa";
 const REAL_LINE_USER_ID = /^U[0-9a-f]{32}$/i;
 const MAX_FOLLOWERS = 100000;
 const PROFILE_CONCURRENCY = 12;
@@ -131,7 +134,7 @@ async function writeReceipt(env, fields) {
       accept: "application/json",
     },
     body: JSON.stringify({ records: [{ fields }], typecast: false }),
-  });
+  }, { fetcher: qaFetcher(env, "AIRTABLE_HTTP") });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`airtable_sync_receipt_${response.status}:${clean(body?.error?.message || body?.error?.type || body, 180)}`);
   return body?.records?.[0]?.id || "";
@@ -155,12 +158,18 @@ async function finalizeResult(env, runId, startedAt, result = {}) {
   }
 }
 
-async function fetchWithRetry(url, init = {}, { attempts = 4, allowed = [] } = {}) {
+function qaFetcher(env, name) {
+  if (env.MMD_AIRTABLE_ARCHIVE_MODE !== "qa") return fetch;
+  if (!archiveQaContext(env) || typeof env[name]?.fetch !== "function") throw new Error("archive_qa_isolation_required");
+  return (url, init) => env[name].fetch(new Request(url, init));
+}
+
+async function fetchWithRetry(url, init = {}, { attempts = 4, allowed = [], fetcher = fetch } = {}) {
   let lastError;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let response;
     try {
-      response = await fetch(url, { ...init, signal: init.signal || AbortSignal.timeout(12000) });
+      response = await fetcher(url, { ...init, signal: init.signal || AbortSignal.timeout(12000) });
     } catch (error) {
       lastError = error;
       if (attempt < attempts) await sleep(Math.min(4000, 250 * 2 ** attempt));
@@ -182,7 +191,7 @@ async function lineGet(env, path, search = {}, allowed = []) {
   const response = await fetchWithRetry(url.toString(), {
     method: "GET",
     headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-  }, { allowed });
+  }, { allowed, fetcher: qaFetcher(env, "LINE_HTTP") });
   const body = await response.json().catch(() => ({}));
   return { response, body };
 }
@@ -197,7 +206,7 @@ export async function listLineFollowerIds(env = {}) {
     if (response.status === 403) {
       return {
         supported: false,
-        reason: "followers_endpoint_requires_verified_or_premium_oa",
+        reason: UNSUPPORTED,
         follower_ids: [],
         pages,
       };
@@ -254,7 +263,7 @@ async function airtableListClients(env = {}) {
     const response = await fetchWithRetry(url.toString(), {
       method: "GET",
       headers: { authorization: `Bearer ${config.token}`, accept: "application/json" },
-    });
+    }, { fetcher: qaFetcher(env, "AIRTABLE_HTTP") });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`airtable_clients_${response.status}:${clean(body?.error?.message || body?.error?.type || body, 180)}`);
     records.push(...(Array.isArray(body?.records) ? body.records : []));
@@ -276,7 +285,7 @@ async function airtableBatch(env, method, records) {
         accept: "application/json",
       },
       body: JSON.stringify({ records: batch, typecast: false }),
-    });
+    }, { fetcher: qaFetcher(env, "AIRTABLE_HTTP") });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`airtable_clients_write_${response.status}:${clean(body?.error?.message || body?.error?.type || body, 180)}`);
     output.push(...(Array.isArray(body?.records) ? body.records : []));
@@ -328,6 +337,10 @@ function existingClientPatch(record, lineUserId, displayName) {
 export async function syncLineOfcFollowers(env = {}, options = {}) {
   const startedAt = new Date().toISOString();
   const runId = clean(options.run_id || `${SOURCE}_${startedAt}`, 120);
+  const archive = archiveQaContext(env);
+  if (env.MMD_AIRTABLE_ARCHIVE_MODE === "qa" && (!archive || typeof env.LINE_HTTP?.fetch !== "function")) {
+    return { ok: false, skipped: true, reason: "archive_qa_isolation_required", receipt_written: false };
+  }
   if (!lineToken(env)) {
     return finalizeResult(env, runId, startedAt, {
       ok: false,
@@ -335,6 +348,22 @@ export async function syncLineOfcFollowers(env = {}, options = {}) {
       supported: false,
       reason: "line_channel_access_token_missing",
     });
+  }
+
+  // Keep the first real unsupported receipt each UTC day. Subsequent
+  // scheduled retries with the same known limitation do not call LINE or
+  // Airtable. Explicit diagnostic probes bypass the cache.
+  const markerKey = `line-sync/unsupported/${startedAt.slice(0, 10)}.json`;
+  if (archive && options.force_probe !== true && options.dry_run !== true) {
+    try {
+      const marker = await archiveReadJson(archive, markerKey);
+      if (marker?.reason === UNSUPPORTED && marker?.receipt_written === true &&
+          marker?.day === startedAt.slice(0, 10)) {
+        return { ok: true, skipped: true, supported: false, reason: UNSUPPORTED,
+          cached_unsupported: true, receipt_written: false, started_at: startedAt,
+          completed_at: new Date().toISOString() };
+      }
+    } catch (_) { /* cache errors must not stop the normal job */ }
   }
 
   let followerSnapshot;
@@ -349,15 +378,33 @@ export async function syncLineOfcFollowers(env = {}, options = {}) {
   }
 
   if (!followerSnapshot.supported) {
-    return finalizeResult(env, runId, startedAt, {
+    const result = await finalizeResult(env, runId, startedAt, {
       ok: true,
       skipped: true,
       supported: false,
       reason: followerSnapshot.reason,
       pages: followerSnapshot.pages,
     });
+    if (archive && result.reason === UNSUPPORTED && result.receipt_written &&
+        options.dry_run !== true) {
+      try {
+        await verifiedArchivePut(archive, markerKey, {
+          day: startedAt.slice(0, 10), reason: UNSUPPORTED, receipt_written: true,
+          receipt: buildReceiptFields(runId, startedAt, result),
+        });
+      } catch (_) { /* preserve existing receipt and retry path */ }
+    }
+    return result;
   }
 
+  if (archive && options.dry_run !== true) {
+    try {
+      const marker = await archiveReadJson(archive, markerKey);
+      if (marker?.reason === UNSUPPORTED) {
+        await verifiedArchivePut(archive, markerKey, { day: startedAt.slice(0, 10), supported: true });
+      }
+    } catch (_) { /* existing successful sync continues */ }
+  }
   try {
     const clients = await airtableListClients(env);
     const byLine = indexClientsByLine(clients);

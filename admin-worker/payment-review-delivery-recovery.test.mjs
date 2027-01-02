@@ -154,3 +154,19 @@ for (const [name, change] of [
   assert.equal((await h.review()).status, 409);
   assert.equal(h.settlements(), 0);
 });
+
+test("a Public job paid at its 20% deposit is not reported as under standard", async () => {
+  const h = fixture();
+  h.tables.Proofs[0].fields.amount_thb = 2000;
+  h.tables.Payments[0].fields.amount_thb = 2000;
+  h.tables.Sessions[0].fields.amount_thb = 10000;
+  h.tables.Sessions[0].fields.note = '[SIGIL Pricing v1] {"deposit_policy":"public_model_v1","deposit_minimum_percent":20,"deposit_minimum_thb":2000,"net_price_thb":10000}';
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ ok: true }, { status: 200 });
+  try {
+    const payload = await (await h.review({ idempotency_key: "review-public-20" })).json();
+    assert.equal(payload.deposit_review.standard_minimum_percent, 20);
+    assert.equal(payload.deposit_review.shortfall_thb, 0);
+    assert.equal(payload.deposit_review.under_standard, false);
+  } finally { globalThis.fetch = original; }
+});

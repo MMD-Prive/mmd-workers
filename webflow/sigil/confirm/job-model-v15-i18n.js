@@ -90,8 +90,8 @@
       readyKicker: "พร้อมสำหรับคืนนี้?",
       loadingStatus: "กำลังโหลดรายละเอียดงาน…",
       retry: "ลองใหม่",
-      check: "ผมตรวจสอบรายละเอียดและพร้อมรับงานนี้",
-      confirm: "ยืนยันรับงาน",
+      check: "เมื่อกดปุ่มนี้ ถือว่าได้อ่านรายละเอียดงานและพร้อมรับงานนี้แล้ว",
+      confirm: "ยืนยันตัวตนและรับงาน",
       successKicker: "✓ พร้อม",
       successTitle: "ยืนยันเรียบร้อยแล้ว",
       successText: "งานนี้อยู่ใน Model Dashboard แล้ว เช็กเวลาและสถานที่อีกครั้งก่อนออกเดินทางครับ",
@@ -144,8 +144,8 @@
       readyKicker: "READY FOR TONIGHT?",
       loadingStatus: "Loading job details…",
       retry: "Try again",
-      check: "I have reviewed the details and I’m ready to accept this job.",
-      confirm: "Confirm job",
+      check: "By tapping the button, you confirm you have reviewed the details and are ready to accept this job.",
+      confirm: "Verify identity and accept job",
       successKicker: "✓ READY",
       successTitle: "Confirmed",
       successText: "This job is now in Model Dashboard. Check the time and location once more before heading out.",
@@ -198,8 +198,8 @@
       readyKicker: "今晚准备好了吗？",
       loadingStatus: "正在加载工作详情…",
       retry: "重试",
-      check: "我已核对工作详情，并确认可以接单。",
-      confirm: "确认接单",
+      check: "点击按钮即表示你已核对工作详情并确认可以接单。",
+      confirm: "确认身份并接单",
       successKicker: "✓ 已准备",
       successTitle: "已确认",
       successText: "此工作现已显示在 Model Dashboard。出发前请再次确认时间和地点。",
@@ -286,6 +286,7 @@
     const style = document.createElement("style");
     style.dataset.mmdModelI18n = "1";
     style.textContent = `
+      #mmd-model-confirm-v15 [data-m-check]{display:none!important}
       #mmd-model-confirm-v15 .mm15__tools{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
       #mmd-model-confirm-v15 .mmd-lang{display:inline-flex;gap:2px;padding:3px;border:1px solid rgba(217,185,105,.22);border-radius:999px;background:rgba(0,0,0,.2)}
       #mmd-model-confirm-v15 .mmd-lang button{min-width:34px;min-height:28px;border:0;border-radius:999px;padding:0 8px;background:transparent;color:#aaa29a;font:900 10px/1 inherit;cursor:pointer}
@@ -751,20 +752,12 @@ function codedError(code, status = 0) {
     }
   }
 
-  function needsCheck() {
-    return Boolean(el.check) && !el.check.checked;
-  }
-
-  // The checkbox no longer disables the button: a disabled button swallows the
-  // tap and gives no feedback, which is exactly the "nothing happened" report.
+  // The explicit primary action records consent after the authenticated job details load.
   function sync() {
     if (!el.confirm) return;
-    el.confirm.disabled = busy || confirmed || !loaded;
-    const waiting = loaded && !confirmed && !busy && needsCheck();
-    el.confirm.setAttribute("aria-disabled", waiting ? "true" : "false");
-    el.confirm.classList.toggle("is-waiting", waiting);
-    if (!needsCheck() && feedbackKey === "checkFirst") setFeedback("");
-    if (!needsCheck()) (el.check?.closest("label") || el.check)?.classList.remove("is-attention");
+    el.confirm.disabled = busy || confirmed || !loaded || root.dataset.mmdPayout === "missing";
+    el.confirm.setAttribute("aria-disabled", String(el.confirm.disabled));
+    el.confirm.classList.remove("is-waiting");
   }
 
   function showSuccess() {
@@ -946,15 +939,9 @@ function codedError(code, status = 0) {
   }
 
   async function confirm(event) {
-    if (busy || confirmed || !loaded) return;
-    if (needsCheck()) {
-      event?.preventDefault?.();
-      setFeedback("checkFirst", true);
-      (el.check.closest("label") || el.check).classList.add("is-attention");
-      try { el.check.focus({ preventScroll: false }); } catch (_) {}
-      setState("needs_check");
-      return;
-    }
+    event?.preventDefault?.();
+    if (busy || confirmed || !loaded || root.dataset.mmdPayout === "missing") return;
+    if (el.check) el.check.checked = true;
     busy = true;
     stage = "confirm";
     setState("confirming");
@@ -1001,7 +988,7 @@ function codedError(code, status = 0) {
   ensureLangSwitch();
   applyLanguage();
   ensureRetry().addEventListener("click", () => load());
-  el.check?.addEventListener("change", sync);
+  if (el.check) el.check.hidden = true;
   el.confirm?.addEventListener("click", confirm);
   load();
   }

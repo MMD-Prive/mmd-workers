@@ -234,8 +234,19 @@ test('Production Next LV dispatch mounts profiles and injects only mutable Home 
   assert.equal(originRequests.length, 0);
   const home = await routeProductionNextLv(request(MOUNT + '/_home?view=home'), env);
   const homeHtml = await home.text();
-  assert.equal(homeHtml, attachMemberFlushHomeEntry(html));
-  assert.equal(homeHtml.replace('<script id="mmd-member-flush-entry" src="/my-mmd/profiles/entry.js" defer></script>', ''), html);
+  const ownedJobAssets = [
+    '<link rel="stylesheet" href="/my-mmd/_owned-job-lv3.css">',
+    '<script id="mmd-owned-job-view" src="/my-mmd/_owned-job-view.js" defer></script>',
+    '<script id="mmd-owned-job-link" src="/my-mmd/_owned-job-link.js" defer></script>',
+    '<script id="mmd-owned-job-lv3" src="/my-mmd/_owned-job-lv3.js" defer></script>',
+  ];
+  assert.equal(homeHtml, attachMemberFlushHomeEntry(html).replace('</body>', ownedJobAssets.join('') + '</body>'));
+  let unmodifiedHome = homeHtml;
+  for (const asset of ownedJobAssets) {
+    assert.equal(homeHtml.split(asset).length - 1, 1, 'each owned-job overlay asset is injected exactly once');
+    unmodifiedHome = unmodifiedHome.replace(asset, '');
+  }
+  assert.equal(unmodifiedHome.replace('<script id="mmd-member-flush-entry" src="/my-mmd/profiles/entry.js" defer></script>', ''), html);
   assert.equal((homeHtml.match(/id="mmd-member-flush-entry"/g) || []).length, 1);
   assert.equal(attachMemberFlushHomeEntry(homeHtml), homeHtml);
   assert.equal(attachMemberFlushHomeEntry(html + '</body>'), html + '</body>');

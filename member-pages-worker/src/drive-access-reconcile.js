@@ -80,7 +80,7 @@ async function reconcileFolder(token, folderId, email, action, lifecycleGuard = 
       method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ type: "user", role: "reader", emailAddress: email }),
     });
-    return permissionResult(response, action, folderId);
+    return permissionResult(response, action, folderId, token, email);
   }
   if (action === "revoke") {
     if (lifecycleGuard && matches.length && permissionSafetyFor(matches) !== "single_reader") return { ok: false, action, reason: "protected_or_ambiguous_permission", folder_id: folderId };
@@ -89,7 +89,7 @@ async function reconcileFolder(token, folderId, email, action, lifecycleGuard = 
       method: "DELETE", headers: { authorization: `Bearer ${token}` },
     });
     if (response.status === 404) return { ok: true, action, already_absent: true, folder_id: folderId };
-    return permissionResult(response, action, folderId);
+    return permissionResult(response, action, folderId, token, email);
   }
   return { ok: false, action, reason: "unsupported_action", folder_id: folderId };
 }
@@ -110,11 +110,22 @@ function permissionSafetyFor(matches) {
   return "single_reader";
 }
 
-async function permissionResult(response, action, folderId) {
+async function permissionResult(response, action, folderId, token, email) {
   const result = { ok: response.ok, action, folder_id: folderId, http_status: response.status };
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const reason = body?.error?.errors?.[0]?.reason;
+    // A concurrent grant/removal may have won. Never replay a write on
+    // conflict, never treat a policy denial as success, and never change roles.
+    if (response.status === 409 && (!reason || ["conflict","alreadyExists","duplicate"].includes(reason))) {
+      try {
+        const current = matchingPermissions(await listPermissions(token, folderId), email);
+        const confirmed = action === "grant"
+          ? permissionSafetyFor(current) === "single_reader"
+          : action === "revoke" && current.length === 0;
+        if (confirmed) return { ...result, ok: true, conflict_verified: true };
+      } catch { /* Unknown state remains a failure for review. */ }
+    }
     result.reason = /^[a-zA-Z]{1,64}$/.test(reason || "") ? reason : `http_${response.status}`;
   }
   return result;

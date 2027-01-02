@@ -9,6 +9,9 @@
 //
 // The output is a Worker with static assets. It is never deployed by this script.
 //   node my-mmd-vfinal-origin/build.mjs --out <dir>
+import {RUNTIME_PATCHES as approvedPatches} from './approved-6366/patches.mjs';
+import {buildOrigin as assemble} from '../scripts/member-connection-release-20261215/retry/builder-core.mjs';
+import {applyStickyRetry} from '../scripts/member-connection-release-20261215/retry/sticky-retry-transform.mjs';
 import assert from 'node:assert/strict';
 import {customerRuntime} from './customer-runtime.mjs';
 import {createHash} from 'node:crypto';
@@ -45,14 +48,14 @@ export const SIGIL_BOOKING_URL = 'https://sigil.mmdbkk.com/sigil/booking?scope=p
 export const OVERLAY_FILES = ['vfinal-production.css', 'vfinal-production.js'];
 
 // Files the staging gateway serves from its own modules (they win over the skin copy).
-export function moduleFiles() {
+export function moduleFiles(folder = 'overlay') {
   const files = new Map();
   for (const [key, text] of Object.entries(localFiles)) files.set(key, Buffer.from(text));
   for (const [name, data] of Object.entries(reviewHeroAssets)) files.set('hero-review/' + name, b64(data));
   for (const [name, data] of Object.entries(memberCardAssets)) files.set('member-card/' + name, b64(data));
   for (const [key, data] of Object.entries(bookingImages)) files.set(key, b64(data));
   // Production-only overlay (members): read from this folder, loaded after next-runtime.js.
-  const overlay = join(dirname(fileURLToPath(import.meta.url)), 'overlay');
+  const overlay = join(dirname(fileURLToPath(import.meta.url)), folder);
   for (const key of OVERLAY_FILES) {
     assert.ok(!files.has(key), 'overlay shadows a staging file: ' + key);
     files.set(key, readFileSync(join(overlay, key)));
@@ -196,7 +199,27 @@ export function rebase(key, bytes) {
   return Buffer.from(text.split(STAGING_MOUNT).join(PLACEHOLDER));
 }
 
-export function buildOrigin(files = applyRuntimePatches(moduleFiles()), skin = skinDigests()) {
+// Build 48835602723 plus only the reviewed #3529 retry. Never take the
+// CARE BACK candidate transforms or remove a skin pin on this path.
+export function buildOrigin() {
+  assert.equal(arguments.length, 0, 'locked origin does not accept alternate inputs');
+  const input = applyRuntimePatches(moduleFiles('approved-6366'), approvedPatches);
+  const pins = Object.fromEntries(Object.keys(digests).filter(key => !Object.hasOwn(localFiles, key))
+    .sort(byCodePoint).map(key => [key, digests[key]]));
+  const original = assemble(input, pins);
+  assert.equal(original.release, '6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb');
+  input.set('next-runtime.js', Buffer.from(applyStickyRetry(input.get('next-runtime.js').toString())));
+  const built = assemble(input, pins);
+  const read = path => JSON.parse(readFileSync(new URL(path, import.meta.url)));
+  const expected = read('../scripts/member-connection-release-20261215/retry/candidate/manifest.json');
+  assert.deepEqual(read('./release.json'), {release: expected.release, worker: expected.worker});
+  assert.equal(built.release, expected.release);
+  assert.deepEqual(built.manifest, expected.files);
+  assert.deepEqual(built.skin, expected.skin);
+  return built;
+}
+
+export function buildCareBackCandidate(files = applyRuntimePatches(moduleFiles()), skin = skinDigests()) {
   assert.ok(files.has('index.live.html'), 'index.live.html missing');
   for (const [key, digest] of Object.entries(skin)) {
     assert.ok(SAFE.test(key) && typeOf(key), 'unsafe skin path: ' + key);
@@ -281,7 +304,7 @@ export function buildProfileReview() {
   const html = files.get('index.live.html').toString('utf8');
   files.set('index.live.html',Buffer.from(html.replace('</head>',
     '<script src="model-profile-entry.js" defer></script></head>')));
-  return buildOrigin(files);
+  return buildCareBackCandidate(files);
 }
 
 function main() {

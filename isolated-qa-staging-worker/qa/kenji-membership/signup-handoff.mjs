@@ -340,7 +340,21 @@ export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,curr
       }
       const plan=await withProof(account,{package_code:tier,amount_thb:690,total_years:1,bonus_days:0,ref:record?.ref??null,review_required:false});
       if(proof)return saveProof(account,plan,proof);
-      return json({ok:true,simulation:true,production_write:false,...(code?{receipt:plan}:{plans:[plan]})});
+      if(code)return json({ok:true,simulation:true,production_write:false,receipt:plan});
+      const plans=[plan];
+      // Read the account's existing Elite receipt only. No new checkout, proof or grant.
+      const elite=await readReceipt(account,"elite",false);
+      if(elite.key!=="kenji-cta/checkout/v2/"+account.accountKey+"/elite.json")throw Error("owner");
+      const saved=elite.record;
+      if(saved){
+        if(saved.packageCode!=="elite"||!RECEIPT_REF.test(saved.ref)||saved.ref===plan.ref||
+           saved.offer?.amountThb!==4990||saved.offer.totalYears!==2||saved.offer.bonusDays!==0||
+           temporaryCheckout(saved))throw Error("stale");
+        const existing=await withProof(account,{package_code:"elite",amount_thb:4990,total_years:2,
+          bonus_days:0,ref:saved.ref,review_required:false});
+        if(existing.grant?.count===1)plans.push(existing);
+      }
+      return json({ok:true,simulation:true,production_write:false,plans});
     }
     async function getPlan(tier){
       const {record}=await readReceipt(account,tier,false);

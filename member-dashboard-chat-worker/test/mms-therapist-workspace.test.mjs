@@ -182,7 +182,7 @@ class Element {
   async click(){if(!this.disabled){if(this.onclick)await this.onclick();if(this.listeners.click)await this.listeners.click();}}
 }
 function clientHarness({access={therapist_id:'recTestTherapist',can_open:true,matching_enabled:true,verified_skills:['Sport'],availability_status:'Available',display_name:'Boss'},failure=null,profileOverride={},respond=null,responses={},graphics=null}={}) {
-  const ids=['notice','entry','workspace','line-login','greeting','readiness','availability','save-availability','refresh','retry','offers','jobs','profile','offer-list','job-list','profile-form','display-name','intro','base-zone','coverage-zones','zone-status','visibility','courses','photos','upload','save-photos','add-course','logout','detail','zone-retry','zone-toggle','zone-editor','zone-conflict','zone-conflict-copy','zone-conflict-confirm','zone-summary','zone-search','zone-search-state','profile-state','profile-fields','profile-submit'];
+  const ids=['notice','entry','workspace','line-login','greeting','readiness','availability','save-availability','refresh','retry','ready-steps','offers','jobs','profile','offer-list','job-list','profile-form','display-name','intro','base-zone','coverage-zones','zone-status','visibility','courses','photos','upload','save-photos','add-course','logout','detail','zone-retry','zone-toggle','zone-editor','zone-conflict','zone-conflict-copy','zone-conflict-confirm','zone-summary','zone-search','zone-search-state','profile-state','profile-fields','profile-submit'];
   const els=Object.fromEntries(ids.map(id=>[id,new Element()]));els.workspace.hidden=true;els['profile-form'].hidden=true;
   els['profile-form'].submit=els['profile-submit']||new Element('button');
   const tabs=['offers','jobs','profile'].map(tab=>{const el=new Element('button');el.dataset.tab=tab;return el;});
@@ -228,10 +228,22 @@ test('failed job action stays unsuccessful and retry reuses its idempotency key'
   await accept.click();const calls=h.calls.filter(c=>c.url.endsWith('/accept'));assert.equal(calls[0].options.body,calls[1].options.body);
 });
 test('locked app shows approval reason without reading jobs',async()=>{
-  const h=clientHarness({access:{can_open:false,access:'locked'}});await settle();assert.match(h.els.readiness.textContent,/รออนุมัติ/);assert.equal(h.els['save-availability'].disabled,true);assert.equal(h.calls.some(c=>c.url.endsWith('/offers')),false);
+  const h=clientHarness({access:{can_open:false,access:'locked'}});await settle();assert.match(h.els.readiness.textContent,/รอพี่เปอร์อนุมัติ/);assert.equal(h.els['save-availability'].disabled,true);assert.equal(h.calls.some(c=>c.url.endsWith('/offers')),false);
 });
 test('availability self-service sends only the availability field',async()=>{
-  const h=clientHarness();await settle();h.els.availability.value='Paused';await h.els['save-availability'].click();const call=h.calls.find(c=>c.url.endsWith('/availability'));assert.deepEqual(JSON.parse(call.options.body),{availability_status:'Paused'});assert.match(h.els.notice.textContent,/บันทึก/);
+  const h=clientHarness();await settle();assert.equal(h.els['save-availability'].textContent,'พักรับงาน');await h.els['save-availability'].click();const call=h.calls.find(c=>c.url.endsWith('/availability'));assert.deepEqual(JSON.parse(call.options.body),{availability_status:'Paused'});assert.match(h.els.notice.textContent,/พักรับงานแล้ว/);assert.equal(h.els['save-availability'].textContent,'เปิดรับงาน');
+});
+test('the home card shows one checklist, one next step and a direct way to pick areas',async()=>{
+  const steps=(done)=>['approval','line','services','zones','online'].map(key=>({key,done:done.includes(key)}));
+  const base={therapist_id:'recTestTherapist',can_open:true,matching_enabled:true,verified_skills:['Sport'],availability_status:'Paused',display_name:'Boss'};
+  const h=clientHarness({access:{...base,steps:steps(['approval','line','services'])}});await settle();
+  assert.match(h.els.readiness.textContent,/เหลือเลือกเขต/);
+  const items=h.els['ready-steps'].children;assert.equal(items.length,4);assert.deepEqual(items.map(i=>i.dataset.done),['yes','yes','no','no']);
+  assert.equal(items[2].dataset.next,'yes');await findButton(items[2],'เลือกเขต').click();assert.equal(h.els.profile.hidden,false);
+  const waiting=clientHarness({access:{...base,matching_enabled:false,steps:steps(['line','services','zones','online'])}});await settle();
+  assert.match(waiting.els.readiness.textContent,/รอพี่เปอร์อนุมัติ/);
+  const ready=clientHarness({access:{...base,availability_status:'Available',steps:steps(['approval','line','services','zones','online'])}});await settle();
+  assert.match(ready.els.readiness.textContent,/พร้อมรับงานแล้ว/);assert.equal(ready.els['ready-steps'].hidden,true);
 });
 test('profile saves service area codes through the authenticated profile API',async()=>{
   const h=clientHarness();await settle();await h.tabs[2].click();
@@ -602,4 +614,16 @@ test("native AbortError uses auth timeout copy instead of numeric DOMException c
 for(const data of [undefined,{zones:[]}])test('current-main invalid zone catalog never advances progress to ready '+JSON.stringify(data),async()=>{
  let ready=0,failed=0;const h=clientHarness({graphics:{begin(){return 1;},received(){},ready(){ready++;},fail(){failed++;},failCurrent(){}},responses:{'service-zones':()=>Response.json({ok:true,...(data===undefined?{}:{data})})}});
  await settle();const before=ready;await h.tabs[2].click();assert.equal(ready,before+1);assert.equal(failed,1);assert.equal(h.els['base-zone'].dataset.ready,'false');assert.equal(h.els['profile-form'].hidden,false);
+});
+test('job detail explains the split each job was agreed under',async()=>{
+  const detail=async pricing=>{
+    const h=clientHarness({respond:url=>/mmsjob_[a-z0-9]+$/.test(url)?Response.json({ok:true,data:{jobId:url.split('/').at(-1),state:'OFFERED',serviceLabel:'Aroma',payoutLabel:'x',pricing,expiresAt:new Date(Date.now()+60000).toISOString(),disclosure:{locationUnlocked:false}}}):undefined});
+    await settle();await findButton(h.els['offer-list'].children[0],'ดูรายละเอียด').click();
+    return h.els.detail.children.map(el=>el.textContent).join('\n');
+  };
+  const base={course_amount_thb:2000,travel_amount_thb:300,full_amount_thb:2300};
+  const now=await detail({...base,mms_share_thb:600,therapist_share_thb:1700,split_policy:'course_70_travel_100_v2'});
+  assert.match(now,/ค่าคอร์ส 70% \+ ค่าเดินทางเต็ม 100% = 1,700 บาท/);assert.match(now,/MMS 30% ของค่าคอร์ส: 600 บาท/);
+  const old=await detail({...base,mms_share_thb:690,therapist_share_thb:1610});
+  assert.match(old,/MMS 30%: 690 · ส่วนของคุณ 70%: 1,610 บาท/);assert.doesNotMatch(old,/100%/);
 });

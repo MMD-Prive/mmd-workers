@@ -13,7 +13,7 @@ const runtime={ok:true,controls:{model_keyword_auto_reply:true}};
 const event=text=>({type:'message',mode:'active',timestamp:Date.now(),replyToken:'fixture',source:{type:'user',userId:'U'+'1'.repeat(32)},message:{type:'text',text}});
 test('outer wrapper excludes exact category commands before operational early return',()=>{
   const source=readFileSync(new URL('../src/kenji-line-redelivery-recovery.mjs',import.meta.url),'utf8');
-  assert.match(source,/const publicCategory = restrictedReplyCategories\(env\) && events.length === 1 &&\s*\(isExplicitCategoryCommand\(events\[0\], env\) \|\|/);
+  assert.match(source,/const publicCategory = restrictedReplyCategories\(env\) && events.length === 1 &&\s*\(richMenuNavigation\(events\[0\]\) \|\| isExplicitCategoryCommand\(events\[0\], env\) \|\|/);
   const guard=source.indexOf('!publicCategory && !exactEntry');
   assert.ok(guard>0 && guard<source.indexOf('const operational = await tryHandleKenjiLv5LineOperationalRequest'));
   assert.match(source.slice(guard),/handleKenjiSeedLineRequest\(request, seedEnv, ctx, legacyWorker, perTurn\)/);

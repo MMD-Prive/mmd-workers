@@ -131,8 +131,8 @@ test("deposit approval sends each confirmation URL to the correct verified LINE 
     assert.match(customerTelegram.body.text, /miniapp\.line\.me\/2010862595-yT4DCEMc/);
     assert.match(customerTelegram.body.text, /return_to=.*job-confirmation/);
     assert.doesNotMatch(customerTelegram.body.text, /job-model\?t=model-secret/);
-    assert.match(modelTelegram.body.text, /miniapp\.line\.me\/2010864854-N34SgCqq/);
-    assert.match(modelTelegram.body.text, /return_to=.*job-model/);
+    assert.ok(modelTelegram.body.text.includes("https://mmdbkk.com/sigil/confirm/job-model?t=model-secret"));
+    assert.doesNotMatch(modelTelegram.body.text, /miniapp\.line\.me|return_to=/);
     assert.doesNotMatch(modelTelegram.body.text, /job-confirmation\?t=member-secret/);
     for (const call of telegramCalls) {
       assert.equal(call.headers.get("x-internal-token"), "admin-telegram-test");
@@ -142,7 +142,9 @@ test("deposit approval sends each confirmation URL to the correct verified LINE 
     assert.match(telegram.body.text, /ลิงก์ลูกค้า/);
     assert.match(telegram.body.text, /https:\/\/miniapp\.line\.me\/2010862595-yT4DCEMc/);
     assert.match(telegram.body.text, /ลิงก์โมเดล/);
-    assert.match(telegram.body.text, /https:\/\/miniapp\.line\.me\/2010864854-N34SgCqq/);
+    assert.doesNotMatch(telegram.body.text, /2010864854-N34SgCqq/);
+    assert.equal(telegram.body.text.match(/job-model/g)?.length, 1);
+    assert.ok(telegram.body.text.includes("https://mmdbkk.com/sigil/confirm/job-model?t=model-secret"));
     assert.match(telegram.body.text, /ส่งผิดคนไม่ได้/);
     assert.match(telegram.body.text, /ลิงก์สำรอง \(เว็บ\)/);
     assert.match(telegram.body.text, /job-confirmation\?t=member-secret/);
@@ -258,7 +260,8 @@ for (const scenario of ["matched", "mismatched", "provider_forbidden"]) {
       const ops = providerCalls.find((call) => call.chat_id === env.TELEGRAM_CHAT_ID);
       assert.match(customer.text, /return_to=.*job-confirmation/);
       assert.doesNotMatch(customer.text, /job-model/);
-      assert.match(model.text, /return_to=.*job-model/);
+      assert.ok(model.text.includes("https://mmdbkk.com/sigil/confirm/job-model?t=model-secret"));
+      assert.doesNotMatch(model.text, /miniapp\.line\.me/);
       assert.doesNotMatch(model.text, /job-confirmation/);
       assert.match(ops.text, /job-confirmation/);
       assert.match(ops.text, /job-model/);
@@ -546,4 +549,39 @@ test("Curated full payment after the job does not resend booking confirmations",
   assert.equal(result.status, "not_applicable");
   assert.equal(result.dispatched, false);
   assert.equal(result.retry_queued, false);
+});
+
+test("a queued Telegram delivery reads the replacement model link without replaying customer messages", async t => {
+  const record = sessionRecord();
+  const env = { ...envFor(record), LINE_SLIP_EVIDENCE: memoryR2() };
+  const messages = [];
+  let outage = true;
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const body = await (input instanceof Request ? input : new Request(input, init)).json();
+    if (body.chat_id) {
+      if (outage && String(body.chat_id) !== "111111111") throw new Error("offline");
+      messages.push(body);
+    }
+    return Response.json({ ok: true });
+  });
+  const first = await dispatchApprovedJobLinks(env, { session_id: "sess_approved_1", payment_stage: "deposit", payment_ref: "pay_approved_1" });
+  assert.equal(first.retry_queued, true);
+  record.fields[SESSION_FIELDS.modelUrl] = "https://www.mmdbkk.com/confirm/job-model?t=replacement";
+  outage = false;
+  assert.equal((await drainApprovedJobLinkNotifications(env, { now: Date.now() + 120000 })).delivered, 1);
+  assert.equal(messages.length, 3);
+  assert.equal(messages.filter(m => String(m.chat_id) === "111111111").length, 1);
+  for (const message of messages.slice(1)) {
+    assert.ok(message.text.includes("https://mmdbkk.com/sigil/confirm/job-model?t=replacement"));
+    assert.doesNotMatch(message.text, /model-secret|2010864854-N34SgCqq/);
+  }
+});
+
+test("ambiguous model links are held before sending", async t => {
+  const record = sessionRecord();
+  record.fields[SESSION_FIELDS.modelUrl] += "&t=other";
+  const sender = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
+  const result = await dispatchApprovedJobLinks(envFor(record), { session_id: "sess_approved_1", payment_stage: "full", payment_ref: "pay_approved_1" });
+  assert.equal(result.dispatched, false);
+  assert.equal(sender.mock.callCount(), 0);
 });

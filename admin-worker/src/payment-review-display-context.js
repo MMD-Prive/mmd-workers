@@ -1,4 +1,6 @@
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
+import { isWebMembershipNote, webMembershipClaimedName, webMembershipOrder, webMembershipPaidDay } from "../../shared/web-membership-order.mjs";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -88,7 +90,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     const expected = amount(p.amount_thb ?? p.Amount);
     const serviceTotal = amount(s.amount_thb ?? s.Amount ?? s["Amount"]);
     const evidenceAmount = amount(item.evidence_amount_thb);
-    const minimumDeposit = stage === "deposit" && serviceTotal !== null ? Math.ceil(serviceTotal * 0.30) : null;
+    const depositStandard = stage === "deposit" ? jobDepositStandard(serviceTotal, s.note, s.notes) : null;
+    const minimumDeposit = depositStandard?.minimum_thb ?? null;
     const depositPercent = stage === "deposit" && serviceTotal !== null && evidenceAmount !== null
       ? Number(((evidenceAmount / serviceTotal) * 100).toFixed(2))
       : null;
@@ -121,6 +124,11 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     if (serviceStages.has(stage) && !session) issues.push("canonical_session_context_missing");
     if (linkedSessions.length > 1 || (session && linkedSessions.length === 1 && linkedSessions[0] !== session.id)) issues.push("payment_context_mismatch");
     const status = text(p["Payment Status"] || p.status).toLowerCase();
+    const notes = p.Notes || p.notes || p.fldjsZIKoJPawlb2u;
+    const webOrder = webMembershipOrder(sessionId);
+    const webBill = stage === "membership" && webOrder && isWebMembershipNote(webOrder, notes) ? webOrder : null;
+    // MY MMD writes the plan into its own bill too, but no name or email to show.
+    const appBill = stage === "membership" && !webBill && /^source=line_liff;/.test(String(notes ?? "")) ? receiptPurpose(stage, sessionId, notes) : "";
     const settlementRecovery = ["paid", "verified", "approved"].includes(status);
     if (["cancelled", "canceled", "rejected", "void", "failed", "refunded"].includes(status)) issues.push("payment_not_pending");
     if (["cancelled", "canceled", "rejected", "void"].includes(text(s["Session Status"] || s.status).toLowerCase())) issues.push("session_cancelled");
@@ -131,7 +139,10 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       customer_aliases: [...new Set([item.customer_name, text(s.client_name)].filter(Boolean))],
       model_record_id: ids(s["Canonical Model"]).length === 1 ? ids(s["Canonical Model"])[0] : null,
       model_name: text(s.model_name),
-      receipt_purpose: receiptPurpose(stage, sessionId, p.Notes || p.notes || p.fldjsZIKoJPawlb2u),
+      receipt_purpose: receiptPurpose(stage, sessionId, notes),
+      ...(webBill ? { membership_bill: webBill.audience, claimed_customer: webMembershipClaimedName(sessionId, notes),
+        ...(item.paid_at ? {} : { paid_at: webMembershipPaidDay(p["Created At"] || payment.createdTime, item.created_at) || null }) } : {}),
+      ...(["signup", "renewal"].includes(appBill) ? { app_membership_bill: appBill } : {}),
       receipt_job_linked: Boolean(session),
       job_type: text(s.job_type),
       job_date: text(s.job_date),
@@ -142,7 +153,7 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       payment_stage: stage,
       expected_amount_thb: expected,
       service_total_thb: serviceTotal,
-      deposit_standard_percent: stage === "deposit" ? 30 : null,
+      deposit_standard_percent: depositStandard?.percent ?? null,
       deposit_standard_minimum_thb: minimumDeposit,
       deposit_received_percent: depositPercent,
       deposit_shortfall_thb: depositShortfall,

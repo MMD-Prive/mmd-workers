@@ -2,7 +2,7 @@
 import { createPremium90Authority } from '../payments-worker/care-back-premium90-authority.mjs';
 import { readRenewalGrant, verifiedRenewalService } from '../payments-worker/care-back-verified-renewal.mjs';
 import { dispatchCareBackRenewal } from '../admin-worker/src/care-back-renewal-dispatch.mjs';
-import { previewCanonicalPremium90 } from '../shared/care-back-premium-plan.mjs';
+import { previewCanonicalPremium90 } from './care-back-phase2-premium-evidence.mjs';
 import { evidenceFor } from '../shared/care-back-payment-evidence.mjs';
 import { resolveMemberEntitlements } from '../auth-worker/src/member-entitlement-resolver.js';
 import { readCareBackRenewalStatus, renewalPaymentRef } from '../member-pages-worker/src/care-back-renewal-status.js';

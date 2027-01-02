@@ -18,7 +18,8 @@ export function paymentProofNote(value) {
 export function paymentProofIdentity(proof = {}) {
   const f = proof.fields || {}, n = paymentProofNote(f.note), x = n.extraction || {};
   const trusted = evidenceSchemas.has(n.schema);
-  const hash = trusted ? text(n.evidence_sha256).toLowerCase() : "";
+  // Saving a transfer time or job on a web slip turns its note into JSON and keeps the first note, with the picture hash, inside it.
+  const hash = trusted ? text(n.evidence_sha256 || paymentProofNote(n.original_note).evidence_sha256).toLowerCase() : "";
   const ref = trusted ? text(x.bank_transaction_ref || x.provider_txn_id || n.manual_evidence_review?.bank_reference) : "";
   const at = text(x.paid_at || n.manual_evidence_review?.paid_at || f.paid_at);
   return { hash: /^[a-f0-9]{64}$/.test(hash) ? hash : "", bankRef: /^[A-Za-z0-9][A-Za-z0-9._/ -]{2,179}$/.test(ref) ? ref : "", bank: text(x.sender_bank || x.provider).toLowerCase(), receiverBank: text(x.receiver_bank).toLowerCase(),

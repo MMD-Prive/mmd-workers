@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 // Exercise the actual writer in this checkout rather than a historical copy.
 // Fail closed if the extraction boundaries change; never silently use stale code.
 const source=readFileSync(new URL('../admin-worker/src/index.js',import.meta.url),'utf8');
-const startMarker='async function handleModelSessionAction(req, env) {';
+const startMarker='async function handleModelSessionAction(req, env, webJob = null) {';
 const endMarker='\nfunction schemaPatchError(';
 const helpersStart=source.indexOf('const MODEL_COMPLETION_ACTIONS = ');
 const helpersEnd=source.indexOf('async function resolveModelSessionContext(',helpersStart);

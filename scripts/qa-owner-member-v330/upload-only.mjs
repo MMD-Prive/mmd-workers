@@ -7,7 +7,7 @@ export const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashes=o=>Object.fromEntries(Object.entries(o).map(([n,z])=>[n,sha(z)]).sort());
 export const pin=o=>sha(JSON.stringify(Object.entries(hashes(o)).sort()));
 const file=name=>readFileSync(new URL(name,import.meta.url));
-const seal='418704df890587290a79bfa2ce6d3372be0c8f4a66858720bcd064e09a9e0df7';
+const seal='9be4cd98dda74f0de228063e1a34e94370252854c6c16d9ca8d5674b9bcff879';
 export function manifest(){
   const bytes=file('release-manifest.json');
   assert.equal(sha(bytes),seal,'unreviewed manifest');
@@ -85,6 +85,11 @@ export function owner(m,p){
     p.approval_ref==='Per-3805-3812-v'+m.baseline.number+'-'+m.candidate.hash+'-upload-only','owner proof');
 }
 // Artifact stays outside the checkout. Hash original bytes before parsing.
+export function inheritanceMetadata(b){
+  assert.equal(b.latest,b.version,'latest differs from baseline');
+  assert.deepEqual(b.versions,[{version_id:b.version,percentage:100}],'traffic differs from baseline');
+  return b.bindings.map(({name,type})=>type==='assets'?{name,type}:{name,type:'inherit'});
+}
 function form(m,artifact){
   const b=m.baseline,raw=readFileSync(artifact);
   assert.equal(raw.length,m.candidate.jsonBytes);
@@ -95,7 +100,7 @@ function form(m,artifact){
   assert.deepEqual(hashes(code),expected(m));
   const meta={main_module:b.entry,compatibility_date:b.runtime.compatibility_date,
     compatibility_flags:b.runtime.compatibility_flags??[],usage_model:b.runtime.usage_model,keep_assets:true,
-    bindings:b.bindings.map(({name,type})=>type==='assets'?{name,type}:{name,type:'inherit',version_id:b.version})};
+    bindings:inheritanceMetadata(b)};
   const f=new FormData();
   f.set('metadata',JSON.stringify(meta));
   for(const [k,v] of Object.entries(code))f.set(k,new Blob([v],{type:'application/javascript+module'}),k);

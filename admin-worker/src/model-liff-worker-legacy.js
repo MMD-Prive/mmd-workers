@@ -1,4 +1,4 @@
-import { approvedMediaLanes, mediaVisible } from "./model-media-access.mjs";
+import { approvedMediaLanes, mediaVisible, perDevicePreview } from "./model-media-access.mjs";
 import { readCanonicalCurrentSession } from "./model-current-session.js";
 import dashboardWorker from "./dashboard-worker.js";
 import { planPrivateUpload, uploadPrivateMedia } from "../../shared/private-media.mjs";
@@ -11,8 +11,9 @@ import { maybeSendModelTelegramBindLink } from "./model-telegram-bind-link-push.
 import { writeSigilAvailabilitySnapshot } from "./sigil-availability-snapshot.js";
 import { enqueuePrimaryCard, readModelCardStatus } from "./model-card-automation.js";
 import { handleModelTravelApi, isModelTravelPath } from "./model-travel-api.js";
-import { readTravelSession, ETA_AUTHORITY_HEADER, declaredEtaAuthority } from "../../shared/model-travel-store.mjs";
-import { notifyTravelEvent } from "./model-travel-notification.js";
+import { handleModelHelpApi, isModelHelpPath } from "./model-help-api.js";
+import { handleModelTap, isModelTapPath } from "./model-tap-api.js";
+import { sendVerifiedModelEta } from "./model-session-eta.js";
 
 const EXCHANGE_PATH = "/v1/model/liff/exchange";
 const CURRENT_PATH = "/v1/model/session/current";
@@ -59,12 +60,14 @@ const MODEL_MEDIA_PER_APPROVAL_TYPES = new Set(["private_gallery", "flash_previe
 const MODEL_IMAGE_MIME_ALLOWLIST = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const MODEL_VIDEO_MIME_ALLOWLIST = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 
-export default {
+const modelLiffWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
 
+    if (isModelTapPath(path)) return handleModelTap(request, env, Date.now(), modelLiffWorker, ctx);
+    if (isModelHelpPath(path)) return handleModelHelpApi(request, env, ctx, requireModelSession, isAllowedOrigin);
     if (isModelTravelPath(path)) return handleModelTravelApi(request, env, requireModelSession, isAllowedOrigin);
 
     if (["/v1/model/media/private-upload-plan", "/v1/model/media/private-upload"].includes(path)) {
@@ -163,6 +166,7 @@ export default {
     return dashboardWorker.fetch(request, env, ctx);
   },
 };
+export default modelLiffWorker;
 
 export function resolveLineChannelId(env = {}, environment = "") {
   const value = String(environment || "").trim().toLowerCase();
@@ -798,7 +802,11 @@ async function mediaAccess(env, auth, request, lane) {
   try {
     const model = await airtableGetRecord(env, modelsTable(env), id);
     if (!model.ok) throw new Error("model_lookup_failed");
-    const lanes = isActiveModel(model.record.fields || {}, env) ? await approvedMediaLanes(env, id) : [];
+    const active = isActiveModel(model.record.fields || {}, env);
+    const lanes = active ? await approvedMediaLanes(env, id) : [];
+    if (active && !lane && !lanes.length && await perDevicePreview(auth.payload)) {
+      return { lanes: [], devicePreview: true };
+    }
     if (lane && !lanes.includes(lane)) return { denial: json({ ok: false, error: "media_unavailable" }, 403, request, env) };
     return { lanes };
   } catch {
@@ -811,7 +819,9 @@ async function handleMediaList(request, env) {
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
   const access = await mediaAccess(env, auth, request);
   if (access.denial) return access.denial;
-  if (!access.lanes.length) return json({ ok: true, media: [], lanes: [] }, 200, request, env);
+  if (!access.lanes.length) return json({
+    ok: true, media: [], lanes: [], ...(access.devicePreview ? { device_preview: true } : {}),
+  }, 200, request, env);
 
   const result = await listOwnedMedia(env, auth.payload.model_record_id);
   if (!result.ok) return json({ ok: false, error: "media_lookup_unavailable" }, 503, request, env);
@@ -1251,36 +1261,8 @@ async function handleSendEta(request, env, ctx, body) {
   if (!sessionId) return json({ ok: false, error: "active_session_not_found" }, 404, request, env);
   if (body?.session_id && body.session_id !== sessionId) return json({ ok: false, error: "session_changed" }, 409, request, env);
 
-  if (!env.EVENTS_WORKER || typeof env.EVENTS_WORKER.fetch !== "function") {
-    return json({ ok: false, error: "eta_service_not_ready" }, 503, request, env);
-  }
-  const serviceToken = clean(env.AUTH_SERVICE_ADMIN_TO_EVENTS || env.CONFIRM_KEY);
-  if (!serviceToken) return json({ ok: false, error: "eta_service_auth_not_ready" }, 503, request, env);
-
-  const upstream = await env.EVENTS_WORKER.fetch(new Request("https://events-worker.internal/__internal/model/session/eta", {
-    method: "POST",
-    headers: { "content-type": "application/json", "X-Internal-Token": serviceToken, [ETA_AUTHORITY_HEADER]: declaredEtaAuthority(env) },
-    body: JSON.stringify({
-      session_id: sessionId,
-      eta_minutes: etaMinutes,
-      intent_key:body.intent_key,
-      expected_eta_updated_at:body.expected_eta_updated_at??null,
-      model_record_id: auth.payload.model_record_id,
-      source: "model_liff",
-    }),
-  }));
-  const eta = await upstream.json().catch(() => ({}));
-  if (!upstream.ok) return json({ ok: false, error: eta.error || "eta_update_failed", detail: eta }, upstream.status, request, env);
-
-  let delivery = { delivered: false, status: "unavailable" };
-  try { delivery = await notifyTravelEvent(env, await readTravelSession(env, sessionId), `eta:${eta.eta_updated_at}`, "eta"); } catch {}
-
-  return json({
-    ok: true,
-    session,
-    eta: { owner: "events-worker", eta_minutes: etaMinutes, updated_at: eta.eta_updated_at || null, arrival_at: eta.eta_arrival_at || null, server_now: eta.server_now || null },
-    delivery,
-  }, 200, request, env);
+  const { data, status } = await sendVerifiedModelEta(env, auth.payload.model_record_id, sessionId, etaMinutes, body);
+  return json(data.ok ? { ...data, session } : data, status, request, env);
 }
 
 async function attachDashboardMedia(env, profile) {

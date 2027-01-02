@@ -330,3 +330,40 @@ test("projectFinance exposes customer/model acknowledgement times only", async (
   assert.equal(f.customer_ack_at, "2026-10-09T01:00:00.000Z");
   assert.equal(f.model_ack_at, null);
 });
+
+test("today's queue follows the appointment, with jobs that are over below it", () => {
+  const job = (id, date, time, state = "confirmed") => ({ id, fields: { session_id: id, job_date: date, start_time: time, session_state: state } });
+  const rows = [job("late", "2026-12-24", "20:00"), job("off", "2026-12-24", "08:00", "cancelled"), job("next", "2026-12-25", "09:00", "cancelled"),
+    job("early", "2026-12-24", "9:00"), job("next2", "2026-12-25", "19:00"), job("none", "", "")];
+  assert.deepEqual(projectJobs(rows, new Date("2026-12-24T05:00:00Z")).map((j) => j.session_id), ["early", "late", "off", "next", "next2", "none"]);
+});
+
+test("today puts all canonical post-work states below remaining appointments", () => {
+  const states = ["work_finished", "separated", "under_review", "payout_pending"];
+  const rows = [...states, "confirmed"].map((state, i) => ({
+    id: state, fields: { session_id: state, job_date: "2026-12-24",
+      start_time: i === 4 ? "20:00" : "0" + (i + 6) + ":00", session_state: state },
+  }));
+  assert.deepEqual(projectJobs(rows, new Date("2026-12-24T05:00:00Z")).map(j => j.session_id), ["confirmed", ...states]);
+});
+
+test("All Jobs shows a reconciled partial deposit instead of the initial 30% quote", () => {
+  const fields = {
+    [FIN.amount]: 20000, [FIN.paidReceived]: 10000, [FIN.balanceDue]: 10000,
+    [FIN.paymentStatus]: { name: "partial" },
+    [FIN.noteA]: '[SIGIL Pricing v1] {"deposit_due_thb":6000,"deposit_received_thb":0,"balance_thb":14000}',
+  };
+  const page = buildJobsPage([{ id: "recA", fields: { session_id: "s-a" } }], { extrasById: { recA: fields } });
+  const f = page.items[0].finance;
+  assert.deepEqual([f.amount_thb, f.deposit_due_thb, f.deposit_received_thb, f.balance_thb], [20000, 10000, 10000, 10000]);
+  assert.equal(projectFinance({ ...fields, [FIN.noteA]: null }).deposit_due_thb, 10000);
+  for (const change of [
+    { [FIN.paymentStatus]: "pending" }, { [FIN.paymentStatus]: "refunded" },
+    { [FIN.paymentStatus]: "paid", [FIN.paidReceived]: 20000, [FIN.balanceDue]: 0 },
+    { [FIN.balanceDue]: 9000 }, { [FIN.paidReceived]: null },
+  ]) {
+    const other = projectFinance({ ...fields, ...change });
+    assert.equal(other.deposit_due_thb, 6000);
+    assert.equal(other.deposit_received_thb, 0);
+  }
+});

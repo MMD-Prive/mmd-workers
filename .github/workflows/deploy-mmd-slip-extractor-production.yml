@@ -1,4 +1,4 @@
-name: Release Slip Extractor Warm OCR & Standard-2 to Existing Production
+name: Release Slip Extractor OCR PR-4029 to Existing Production
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
       inputs.deploy == true &&
-      inputs.confirm_release_sha == 'ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf'
+      inputs.confirm_release_sha == '98f036db8a1e318788980f791aa5211062caba70'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -35,14 +35,14 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
       WRANGLER_SEND_METRICS: "false"
       NO_COLOR: "1"
-      EXTRACTOR_RELEASE_SHA: ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf
-      EXTRACTOR_REVIEW_BASE_SHA: 76dd81751778545cbd897f8ba454e7f7763a3cce
-      EXTRACTOR_EXPECTED_PREVIOUS_IMAGE: registry.cloudflare.com/b176eda1172b741fd2e58904cc9d77c5/mmd-slip-extractor-slipextractorcontainer@sha256:3e6cf6e0325832f2c578c102ad6aac5a4edcc0c07e2a8dd2854592a150617638
-      EXTRACTOR_EXPECTED_PREVIOUS_VERSION: 05c3dcd9-3f3b-431a-9deb-0beba316ea6c
+      EXTRACTOR_RELEASE_SHA: 98f036db8a1e318788980f791aa5211062caba70
+      EXTRACTOR_REVIEW_BASE_SHA: 206da927d0f7630c59784c6aa8a03eebaa118ba4
+      EXTRACTOR_EXPECTED_PREVIOUS_IMAGE: registry.cloudflare.com/b176eda1172b741fd2e58904cc9d77c5/mmd-slip-extractor-slipextractorcontainer@sha256:0cfb960e47e47a3d37b5c6060195db8a589ff5ce16c6d522103d0e3cea06298c
+      EXTRACTOR_EXPECTED_PREVIOUS_VERSION: 1c418285-4d61-45e0-96ab-b1329aafb8c7
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf
+          ref: 98f036db8a1e318788980f791aa5211062caba70
           fetch-depth: 0
       - name: Validate exact reviewed source
         run: |
@@ -52,9 +52,9 @@ jobs:
           python - <<'PY'
           import os
           from pathlib import Path
-          expected=set(["services/mmd-slip-extractor/PRIVACY.md","services/mmd-slip-extractor/cloudflare/container-server.mjs","services/mmd-slip-extractor/cloudflare/wrangler.production.jsonc","services/mmd-slip-extractor/lib/extractor.mjs","services/mmd-slip-extractor/test/extractor.test.mjs"])
+          expected=set(["services/mmd-slip-extractor/lib/extractor.mjs","services/mmd-slip-extractor/lib/slip-text-fields.mjs","services/mmd-slip-extractor/package-lock.json","services/mmd-slip-extractor/package.json","services/mmd-slip-extractor/test/extractor.test.mjs"])
           actual=set(Path(os.environ['RUNNER_TEMP'],'extractor-files.txt').read_text().splitlines())
-          assert actual==expected, 'Unexpected extractor source changes; only the five reviewed PR #3857 extractor files are allowed'
+          assert actual==expected, 'Unexpected extractor source changes; only the five reviewed PR #4029 extractor files are allowed'
           PY
       - uses: actions/setup-node@v4
         with:
@@ -130,7 +130,7 @@ jobs:
           fs.writeFileSync(api.file,JSON.stringify(before),{mode:0o600});
           const deployments=await api.read('/workers/scripts/mmd-slip-extractor/deployments'),active=deployments.deployments?.[0];
           if(before.app.configuration.image!==process.env.EXTRACTOR_EXPECTED_PREVIOUS_IMAGE||active?.versions?.length!==1||active.versions[0].percentage!==100||active.versions[0].version_id!==process.env.EXTRACTOR_EXPECTED_PREVIOUS_VERSION)throw Error('Production image/version moved; review the new baseline before releasing');
-          if(before.app.id!=='a03cfd9f-78b5-4840-afa7-510d30367e66'||before.app.durable_objects?.namespace_id!=='8f70a7ac154e4e4d8817375c8f739097'||before.app.max_instances!==2||before.instanceType!=='basic')throw Error('Production resource identity/capacity moved; release blocked');
+          if(before.app.id!=='a03cfd9f-78b5-4840-afa7-510d30367e66'||before.app.durable_objects?.namespace_id!=='8f70a7ac154e4e4d8817375c8f739097'||before.app.max_instances!==2||before.instanceType!=='standard-2')throw Error('Production resource identity/capacity moved; release blocked');
           const rollback=`Previous Worker version: ${active.versions[0].version_id}\nPrevious container image: ${before.app.configuration.image}\nExisting application: ${before.app.id}\nRelease source: ${process.env.EXTRACTOR_RELEASE_SHA}\n`;
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,rollback);
           config.containers[0].max_instances=before.app.max_instances;

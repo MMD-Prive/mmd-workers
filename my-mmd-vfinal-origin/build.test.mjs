@@ -2,12 +2,12 @@ import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readFileSync} from 'node:fs';
+import {appendFileSync, mkdtempSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digests, localFiles} from '../isolated-qa-staging-worker/next-lv/next-lv-assets.mjs';
-import {buildOrigin, skinDigests, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, SKIN_WORKER, SKIN_HOST} from './build.mjs';
+import {buildCareBackCandidate, buildOrigin, skinDigests, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, SKIN_WORKER, SKIN_HOST} from './build.mjs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const fakeFiles = () => moduleFiles();
@@ -20,14 +20,14 @@ test('skin files the staging modules do not carry are pinned by digest and read 
     assert.equal(digest, digests[key]);
   }
   assert.equal(SKIN_WORKER, 'my-mmd-skin-qa-20261117');
-  assert.throws(() => buildOrigin(moduleFiles(), {...skin, 'next-lv.css': skin[Object.keys(skin)[0]]}), /shadows a module file/);
-  assert.throws(() => buildOrigin(moduleFiles(), {...skin, '../x.webp': 'a'.repeat(64)}), /unsafe skin path/);
+  assert.throws(() => buildCareBackCandidate(moduleFiles(), {...skin, 'next-lv.css': skin[Object.keys(skin)[0]]}), /shadows a module file/);
+  assert.throws(() => buildCareBackCandidate(moduleFiles(), {...skin, '../x.webp': 'a'.repeat(64)}), /unsafe skin path/);
   const changed = {...skin}; changed[Object.keys(skin)[0]] = 'f'.repeat(64);
-  assert.notEqual(buildOrigin(moduleFiles(), changed).release, buildOrigin().release);
+  assert.notEqual(buildCareBackCandidate(moduleFiles(), changed).release, buildCareBackCandidate().release);
 });
 
 test('V Final skin from staging is what ships: SĪGIL palette, Kenji booking cover, Thai dates', () => {
-  const {files} = buildOrigin(fakeFiles());
+  const {files} = buildCareBackCandidate(fakeFiles());
   const css = files.get('next-runtime.css').toString();
   assert.match(css, /background:#0d0b0a/, 'SĪGIL warm-black palette (#3439)');
   assert.ok(files.has('kenji-booking/private-booking-cover.webp'), 'Kenji booking cover (#3440)');
@@ -37,7 +37,7 @@ test('V Final skin from staging is what ships: SĪGIL palette, Kenji booking cov
 });
 
 test('every staging mount is rebased onto the release mount; release is stable and content-addressed', () => {
-  const a = buildOrigin(fakeFiles()), b = buildOrigin(fakeFiles());
+  const a = buildCareBackCandidate(fakeFiles()), b = buildCareBackCandidate(fakeFiles());
   assert.equal(a.release, b.release);
   assert.match(a.release, /^[a-f0-9]{64}$/);
   assert.equal(a.base, MOUNT + a.release + '/');
@@ -47,11 +47,11 @@ test('every staging mount is rebased onto the release mount; release is stable a
   for (const [key, bytes] of a.files) if (/\.(?:html|js|css)$/.test(key)) assert.ok(!bytes.toString().includes(STAGING_MOUNT), key);
   assert.ok(!a.files.has('index.live.html'));
   const changed = fakeFiles(); changed.set('next-lv.css', Buffer.from(changed.get('next-lv.css').toString() + '\n/* x */'));
-  assert.notEqual(buildOrigin(changed).release, a.release);
+  assert.notEqual(buildCareBackCandidate(changed).release, a.release);
 });
 
 test('origin serves the two pages and pinned files only, always with the release header', async () => {
-  const built = buildOrigin(fakeFiles());
+  const built = buildCareBackCandidate(fakeFiles());
   const out = mkdtempSync(join(tmpdir(), 'vfinal-'));
   write(out, built);
   const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
@@ -101,6 +101,12 @@ test('origin serves the two pages and pinned files only, always with the release
   assert.equal((await get('/', 'HEAD')).body, null);
 });
 
+test('CARE BACK stays reproducible as an isolated review fixture', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./care-back-fixture.json', import.meta.url)));
+  assert.equal(buildCareBackCandidate().release, fixture.release);
+  assert.notEqual(fixture.release, buildOrigin().release);
+});
+
 test('the offline build reproduces the pinned release, so the deploy can only ship what was reviewed', () => {
   const pin = JSON.parse(readFileSync(new URL('./release.json', import.meta.url), 'utf8'));
   const built = buildOrigin();
@@ -124,7 +130,7 @@ test('production runtime patches: world from the verified LIFF profile, booking 
 });
 
 test('member overlay (owner review) ships after next-runtime.js and only reads live member endpoints', () => {
-  const {files} = buildOrigin();
+  const {files} = buildCareBackCandidate();
   const html = files.get('index.html').toString();
   const at = name => html.indexOf(`<script src="${name}" defer></script>`);
   assert.ok(at('next-runtime.js') > 0 && at('vfinal-production.js') > at('next-runtime.js') && at('vfinal-production.js') > at('next-intro.js'));
@@ -170,7 +176,7 @@ async function enterMemberApp({search = '', raw = 404, code = 'MEMBER_PROFILE_NO
   };
   const context = {window, fetch, location, URL, URLSearchParams, AbortSignal, state:{access:'unchecked'},
     current:location.searchParams.get('view') || 'home', world:'curated', history:{replaceState(){}}, render(){}};
-  const codeText = buildOrigin().files.get('next-runtime.js').toString().split('const rtPriorContent =')[0];
+  const codeText = buildCareBackCandidate().files.get('next-runtime.js').toString().split('const rtPriorContent =')[0];
   const rt = runInNewContext(codeText + '\nRT', context);
   await rt.boot();
   for (const [path,method,cache,credentials] of calls) {
@@ -217,7 +223,7 @@ test('a retry discards the error view and returns to the verified world only', a
 test('V Final renders account coupons without deriving eligibility or granting a second renewal', async () => {
   const RT = {rt:{session:'checking', brand:'sigil'}};
   const location = {search:'?view=coupon'};
-  const {files} = buildOrigin();
+  const {files} = buildCareBackCandidate();
   const calls = [];
   const fetch = async (url,options) => {
     calls.push(url);
@@ -270,4 +276,18 @@ test('V Final renders account coupons without deriving eligibility or granting a
     assert.match(html, /กำลังตรวจสอบ/);
     assert.doesNotMatch(html, /ไปยืนยันยอด|example.invalid|เพิ่มสิทธิ์แล้ว|2572/);
   }
+});
+
+test('locked package rejects other inputs and modified Worker bytes before sealing', async () => {
+  const {seal, verify} = await import('./artifact.mjs');
+  const pin = JSON.parse(readFileSync(new URL('./release.json', import.meta.url)));
+  assert.throws(() => buildOrigin(moduleFiles()), /alternate inputs/);
+  const dir = mkdtempSync(join(tmpdir(), 'locked-origin-'));
+  const source = 'a'.repeat(40);
+  write(dir, buildOrigin());
+  const digest = seal(dir, pin, source);
+  verify(dir, pin, source, digest);
+  appendFileSync(join(dir, 'worker.mjs'), ' ');
+  assert.throws(() => verify(dir, pin, source, digest), /packaged files differ/);
+  assert.throws(() => seal(dir, pin, source), /packaged files differ/);
 });

@@ -1,3 +1,4 @@
+import { testJob, testPath, testEndpoint } from "./test-job.js";
 import { tartReviewAssetResponse } from './tart-review-asset.js';
 import { MODEL_HISTORY_JS, MODEL_HISTORY_CSS } from "./model-history-presentation.js";
 import { modelOnboardingPhaseAHtml } from "./model-onboarding-phase-a-page.js";
@@ -566,6 +567,15 @@ function safeModelConfirmationReturnTo(request) {
   return normalizeModelConfirmationReturnTo(boundedParam(source, "return_to"));
 }
 
+// Navigation only. Never use this marker as proof of identity or media access.
+function photosCallback(request) {
+  const u = new URL(request.url);
+  if (normalizePath(u.pathname) !== UI_PREFIX || !["GET", "HEAD"].includes(request.method)) return false;
+  if (boundedParam(u, "source") !== "model_dashboard_photos") return false;
+  return !["session_id", "return_to", "handoff", "intent", "activation", "job_id", "brief_id", "briefs", "account"]
+    .some(key => boundedParam(u, key));
+}
+
 function rememberedSelectedJobReturnTo(request) {
   return normalizeModelConfirmationReturnTo(cookieValue(request, MODEL_SELECTED_JOB_INTENT_COOKIE));
 }
@@ -597,10 +607,19 @@ function sessionIdFromModelConfirmationReturnTo(returnTo = "") {
   }
 }
 
+function matchingJobReturn(request) {
+  const current = safeModelConfirmationReturnTo(request);
+  if (current) return current;
+  const remembered = rememberedSelectedJobReturnTo(request);
+  return remembered && sessionIdFromModelConfirmationReturnTo(remembered) === selectedJobSessionId(request) ? remembered : "";
+}
+
 function selectedJobSessionId(request) {
   let source;
   try { source = new URL(request.url); } catch { return ""; }
   const direct = normalizeSelectedSessionId(boundedParam(source, "session_id"));
+  const current = safeModelConfirmationReturnTo(request);
+  if (current) return sessionIdFromModelConfirmationReturnTo(current);
   if (direct) return direct;
   const remembered = normalizeSelectedSessionId(cookieValue(request, MODEL_SELECTED_JOB_SESSION_COOKIE, 220));
   if (remembered) return remembered;
@@ -675,17 +694,20 @@ export function isModelR5AccountPage(request, env = {}) {
 
 export function liffPrimaryBootstrapHtml(request, env = {}) {
   const environment = resolveLiffEnvironmentFromRequest(request);
-  const foldAfterVerify = isModelR5FoldEntry(request, env);
+  const photos = photosCallback(request);
+  const foldAfterVerify = !photos && isModelR5FoldEntry(request, env);
   const accountChoice = foldAfterVerify && boundedParam(new URL(request.url), "account") === "change";
   const jobBoard = foldAfterVerify ? null : resolveJobBoardContextFromRequest(request);
   const html = modelLiffDigitalBootstrapHtml({
     liffId: MODEL_LIFF_IDS[environment],
-    fallback: accountChoice
+    photos,
+    fallback: photos ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ source: "model_dashboard_photos" }))
+      : accountChoice
       ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ flow: "verify", liff_env: environment }))
       : safeMiniAppUrlForBootstrap(request),
     sdk: LIFF_SDK_URL,
-    returnTo: foldAfterVerify || jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
-    selectedSessionId: foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
+    returnTo: photos || foldAfterVerify || jobBoard ? "" : matchingJobReturn(request) || modelConsoleReturnTo(request),
+    selectedSessionId: photos || foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
     jobBoard,
     environment,
     mode: "primary",
@@ -737,10 +759,10 @@ function liffPrimaryBootstrapResponse(request, env) {
     "x-robots-tag": "noindex, nofollow",
   });
   const selectedJob = safeModelConfirmationReturnTo(request);
-  if (selectedJob) {
+  if (selectedJob && selectedJob !== testPath) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_INTENT_COOKIE}=${encodeURIComponent(selectedJob)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
-  const selectedSession = selectedJobSessionId(request);
+  const selectedSession = photosCallback(request) ? "" : selectedJobSessionId(request);
   if (selectedSession) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_SESSION_COOKIE}=${encodeURIComponent(selectedSession)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
@@ -801,10 +823,20 @@ function modelLineBriefsPageResponse(request) {
 
 export function shouldResumeSelectedJobAfterBootstrap(request) {
   const url = new URL(request.url);
-  return normalizePath(url.pathname) === UI_PREFIX
-    && hasLiffPrimaryBootstrapCookie(request)
+  if (normalizePath(url.pathname) !== UI_PREFIX || isPwaLaunchRequest(request)) return false;
+
+  // An explicit selected-job entry must not be swallowed by the dashboard
+  // merely because the LINE WebView already has a model session. The selected
+  // job bootstrap still verifies the current LINE identity and exact Session
+  // with the existing backend; this is navigation only.
+  const explicitJob = Boolean(safeModelConfirmationReturnTo(request)
+    || normalizeSelectedSessionId(boundedParam(url, "session_id")));
+  if (explicitJob && hasModelSessionCookie(request)) return true;
+
+  // Keep ordinary authenticated Home navigation unchanged. Only the original
+  // unauthenticated OAuth reload can resume a remembered (short-lived) intent.
+  return hasLiffPrimaryBootstrapCookie(request)
     && !hasModelSessionCookie(request)
-    && !isPwaLaunchRequest(request)
     && Boolean(selectedJobReturnTo(request) || selectedJobSessionId(request));
 }
 
@@ -1227,6 +1259,10 @@ async function fetchUpstream(request, upstreamUrl, { runtime = false } = {}) {
   return globalThis.fetch(new Request(upstreamUrl, init));
 }
 
+function guideLink(confirmation) {
+  return confirmation ? '<nav hidden data-model-guide style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/confirmation">คู่มือ Job Confirmation ↗</a></nav><script defer src="/v1/model/profile/job-day-guide/link.js"></script>' : '<nav hidden data-model-guide style="text-align:center;padding:10px;background:#151b23;font:14px system-ui"><a style="color:#eee1c9" rel="noreferrer" href="/v1/model/profile/job-day-guide/model">MY MODEL GUIDE ↗</a></nav><script defer src="/v1/model/profile/job-day-guide/link.js"></script>';
+}
+
 function digitalDashboardResponse(request, protectProfile = false) {
   const method = request.method.toUpperCase();
   if (!new Set(["GET", "HEAD"]).has(method)) {
@@ -1240,7 +1276,7 @@ function digitalDashboardResponse(request, protectProfile = false) {
     mediaJsPath: MODEL_MEDIA_UPLOAD_JS_PATH,
     miniAppUrl: MODEL_LIFF_URL,
   });
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : protectProfile ? attachModelProfileReadiness(html) : html, {
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : (protectProfile ? attachModelProfileReadiness(html) : html).replace(/<body\b[^>]*>/i, tag => tag + guideLink(false)), {
     status: 200,
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -1319,9 +1355,16 @@ async function proxyWebflowModelDocument(request, pagePath, pageName) {
   headers.set("x-mmd-ui-source", pageName === "model-dashboard" ? "webflow-dashboard-proxy" : "webflow-model-entry-proxy");
   headers.set("x-mmd-page", pageName);
   headers.set("x-mmd-page-source", `${WISH_PRESENTATION_ORIGIN}${pagePath}`);
-  return new Response(method === "HEAD" ? null : upstream.body, {
+  const response = new Response(method === "HEAD" ? null : upstream.body, {
     status: upstream.status, statusText: upstream.statusText, headers,
   });
+  if (pageName === "model-login" || method !== "GET" || upstream.status !== 200 ||
+      !headers.get("content-type")?.includes("text/html") || typeof HTMLRewriter === "undefined") return response;
+  response.headers.delete("content-length");
+  response.headers.delete("etag");
+  return new HTMLRewriter().on("body", {
+    element(el) { el.prepend(guideLink(pageName === "model-confirmation"), { html: true }); },
+  }).transform(response);
 }
 
 async function proxyModelWishPage(request) {
@@ -1526,6 +1569,10 @@ function unavailable() {
 
 export default {
   async fetch(request, env) {
+    const target = new URL(request.url);
+    if (target.pathname === testEndpoint) {
+      return testJob(request, MODEL_LIFF_IDS.published);
+    }
     const tart = await tartReviewAssetResponse(request, env);
     if (tart) return tart;
     const docsVerification = modelDocsVerificationResponse(request);
@@ -1551,6 +1598,7 @@ export default {
     if (isModelMediaUploadAssetPath(path)) return modelMediaUploadAssetResponse(path, request.method);
     if (isPresentationAssetPath(path) || isPresentationRootRuntimePath(path)) return proxyRuntime(request);
     if (isPresentationUiPath(path)) {
+      if (photosCallback(request)) return liffPrimaryBootstrapResponse(request, env);
       if (isModelR5FoldEntry(request, env)) {
         // Let the SDK consume the primary callback before exchanging identity.
         // Cookie presence and LINE user-agent are navigation hints, never proof.

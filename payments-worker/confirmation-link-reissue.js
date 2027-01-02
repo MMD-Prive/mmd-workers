@@ -1,4 +1,5 @@
 import { createConfirmTokenRecord, getConfirmTokenTtlSeconds, signConfirmToken } from "./index.js";
+import { modelChangedAt } from "../shared/model-link-currency.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const CONFIRM_REISSUE_PATH = "/v1/internal/confirm/reissue";
@@ -234,7 +235,12 @@ export async function handleModelConfirmationReissue(request, env = {}) {
 
     const payment = await findSingle(env, paymentsTable, "payment_ref", paymentRef);
     if (!payment?.id) return json({ ok: false, error: "payment_not_found" }, 409);
-    if (!approvedForConfirmation(session, payment, sessionId)) {
+    const approved = approvedForConfirmation(session, payment, sessionId);
+    // After a model change the stored link no longer works, also before the
+    // deposit is approved. Replace the stored one, but do not hand it out yet.
+    const heldReplacement = !approved && modelChangedAt(session.fields) > 0
+      && clean(payment.fields?.[PAYMENT_FIELDS.sessionId], 220) === sessionId;
+    if (!approved && !heldReplacement) {
       return json({ ok: false, error: "payment_approval_required" }, 409);
     }
 
@@ -283,7 +289,7 @@ export async function handleModelConfirmationReissue(request, env = {}) {
       payment_ref: paymentRef,
       payment_type: paymentType,
       expires_at: expiresAt,
-      model_confirmation_url: modelUrl,
+      ...(approved ? { model_confirmation_url: modelUrl } : { held_until_payment_approval: true }),
       customer_confirmation_url_mutated: false,
       payment_state_mutated: false,
       notification_sent: false,

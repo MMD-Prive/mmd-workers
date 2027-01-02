@@ -299,3 +299,23 @@ test("CARE BACK renewal GET reaches the existing authenticated member payments h
   assert.equal(response.status,401);
   assert.equal(response.headers.get("cache-control"),"no-store");
 });
+
+test("only the www dashboard page may read the member dashboard with cookies", async () => {
+  const env = { MEMBER_PAGES_WORKER: { fetch: async () => Response.json({ ok: false }, { status: 401, headers: { "set-cookie": "a=b" } }) } };
+  const read = (path, origin, method = "GET") => worker.fetch(new Request(`https://mmdbkk.com${path}`, { method, headers: origin ? { origin } : {} }), env);
+  const allowed = await read("/api/member/dashboard", "https://www.mmdbkk.com");
+  assert.equal(allowed.status, 401);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://www.mmdbkk.com");
+  assert.equal(allowed.headers.get("access-control-allow-credentials"), "true");
+  assert.match(allowed.headers.get("vary"), /Origin/);
+  assert.equal(allowed.headers.get("set-cookie"), "a=b");
+  for (const [path, origin, method] of [
+    ["/api/member/dashboard", "https://mmdprive.webflow.io"],
+    ["/api/member/dashboard", "https://www.mmdbkk.com.evil.test"],
+    ["/api/member/dashboard", "null"],
+    ["/api/member/dashboard", ""],
+    ["/api/member/dashboard", "https://www.mmdbkk.com", "POST"],
+    ["/member/api/liff/profile", "https://www.mmdbkk.com"],
+    ["/v1/member/payments", "https://www.mmdbkk.com"],
+  ]) assert.equal((await read(path, origin, method)).headers.get("access-control-allow-credentials"), null, `${method || "GET"} ${path} ${origin}`);
+});

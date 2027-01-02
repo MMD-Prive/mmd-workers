@@ -213,6 +213,8 @@ function ownerDirectory(routing) {
     ["Job Board · Broadcast", "/internal/admin/jobs/job-board"],
     ["พื้นที่จัดการงาน", "/internal/admin/work"],
     ["ราคาและโปรโมชัน", "/internal/admin/work/promotions"],
+    ["แจ้งสมาชิกทาง LINE", "/internal/admin/work/line-notices"],
+    ["แก้ระดับและวันหมดอายุสมาชิก", "/internal/admin/work/membership"],
     ["MMD Memory · ค้นประวัติลูกค้าและชื่อที่เปอร์เรียก", "/internal/admin/member-intelligence"],
     ["ตรวจปิดงาน", "/internal/admin/jobs/completion"],
     ["MMS / WMS · จัดการงานนวด รวม Women Massage", "/internal/admin/mms"],
@@ -239,7 +241,7 @@ function ownerDirectory(routing) {
     if (["/docs/manage", "/internal/admin/member-intelligence"].includes(path)) group = "MMD Memory · ประวัติลูกค้าและเอกสาร";
     else if (path.startsWith("/internal/admin/mms")) group = "MMS / WMS · งานนวดและ Partner";
     else if (/jobs|partners|calendar|control-room/.test(path) || ["/internal/admin/work", "/internal/admin/recovery"].includes(path)) group = "MMD · งานและคิว";
-    else if (/payment|refund|shop|promotions/.test(path)) group = "MMD · การเงินและร้านค้า";
+    else if (/payment|refund|shop|promotions|line-notices/.test(path)) group = "MMD · การเงินและร้านค้า";
     else if (/member|customer|my-mmd|audience|relink|telegram|hype/.test(path)) group = "MMD · ลูกค้าและสมาชิก";
     else if (/model|studio|drive|compcard|applications/.test(path)) group = "MMD · โมเดลและ Studio";
     if (!groups.has(group)) groups.set(group, []);

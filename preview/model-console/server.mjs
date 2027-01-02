@@ -23,6 +23,7 @@ import coreWorker from '../../admin-worker/src/index.js';
 import eventsWorker from '../../events-worker/src/model-eta-wrapper.js';
 import {createHmac} from 'node:crypto';
 import {meetingBinding} from '../../shared/model-travel-store.mjs';
+import {buildModelHelpEmbed} from '../../scripts/build-model-console-help.mjs';
 import {drainOwnerTravelAlerts} from '../../admin-worker/src/model-travel-owner.js';
 import {drainOwnerPayoutInstructions} from '../../admin-worker/src/model-payout-destination.js';
 import {listNotificationReviews,resolveNotificationReview} from '../../admin-worker/src/notification-manual-review.js';
@@ -85,7 +86,7 @@ function setStep(index){
   fixture.travel=[];
   fixture.travelBucket=new TravelTestBucket();
   fixture.etaMinutes=35;fixture.etaUpdatedAt=new Date().toISOString();
-  fixture.job={id:'recPreviewJob',fields:{session_id:sid,events_json:JSON.stringify([{event:'eta_update',eta_minutes:35,ts:fixture.etaUpdatedAt}])}};
+  Object.assign(fixture.session.fields,{model_eta_minutes:35,model_eta_updated_at:fixture.etaUpdatedAt});
   fixture.session.fields.line_user_id='U1234567890abcdef1234567890abcdef';
   Object.assign(fixture.session.fields,{amount_thb:9000,payment_ref:'PREVIEW-DEPOSIT',model_work_lane:'private_model'});
   const jobDate=new Date(Date.now()+7*3600000).toISOString().slice(0,10),schedule=buildReconfirmSchedule(jobDate);
@@ -163,11 +164,6 @@ globalThis.fetch=async(input,init={})=>{
   }
   if(url.hostname!=='api.airtable.com')throw Error('preview_external_network_blocked');
   const parts=url.pathname.split('/'),table=parts[3],id=parts[4],byId=url.searchParams.get('returnFieldsByFieldId')==='true';
-  if(table==='Jobs'){
-    if(req.method==='GET')return json(id?structuredClone(fixture.job):{records:[structuredClone(fixture.job)]});
-    if(req.method!=='PATCH')throw Error('preview_job_write_not_allowed');
-    const data=await req.json();Object.assign(fixture.job.fields,data.fields);return json(structuredClone(fixture.job));
-  }
   if(table==='tblI4B0bI446vp9GX')return json(structuredClone(fixture.model));
   const sessionTable=table==='Sessions'||table==='tblC98mKWbzmPuNzX';
   let rows=sessionTable?[fixture.session]:table==='tblWGGJJOx5eBvBZJ'?fixture.payments:table==='tblMvsl7qYozD05e5'?fixture.payouts:table==='tbltWzMBhWev4JR13'?fixture.care:table==='tblfJfM4Sqag9zrLi'?fixture.proofs:table==='Points_Ledger'?fixture.extra:null;
@@ -190,7 +186,7 @@ globalThis.fetch=async(input,init={})=>{
 };
 setStep(0);
 const adapter=fs.readFileSync(path.join(here,'adapter.js'),'utf8');
-const consoleEmbed=buildConsoleDeclineEmbed()+buildConsoleEmbed();
+const consoleEmbed=buildConsoleDeclineEmbed()+buildConsoleEmbed()+buildModelHelpEmbed();
 const nightlineSkin=process.env.MMD_NIGHTLINE_SKIN==='1'?buildModelNightlineSkin():'';
 const heroConcept=process.env.MMD_CONSOLE_HERO_DESIGN==='1'?'<style>'+source('webflow/sigil/model/model-console-hero-nightline.css')+'</style>':'';
 function page(body,title='MMD Preview'){return '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>body{margin:0;font-family:system-ui}*,*:before,*:after{box-sizing:border-box}[hidden]{display:none!important}</style><script>'+adapter+'</script></head><body>'+body+'</body></html>';}
@@ -228,6 +224,10 @@ async function api(req,body,pathWithQuery,bytes){
       return result;
     }
     return Response.json({ok:false,error:'preview_action_not_supported'},{status:400});
+  }
+  if(pathname==='/v1/model/session/help'){
+    const signed=new URL(modelRequest(pathname).url).searchParams.get('t');
+    return modelTravelWorker.fetch(new Request('https://mmdbkk.com'+pathname,{method:req.method,headers:{origin:'https://mmdbkk.com','content-type':'application/json',cookie:'mmd_model_session_v1='+signed},body:JSON.stringify(body)}),env,{});
   }
   if(['/v1/model/session/travel','/api/member/app/session/travel'].includes(pathname)||pathname.endsWith('/session/travel/photo')){
     const travelEnv={...env,PRIVATE_MODEL_MEDIA:fixture.travelBucket},record=fixture.session,modelId=record.fields['Canonical Model'][0];

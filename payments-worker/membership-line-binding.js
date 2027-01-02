@@ -6,14 +6,16 @@
 // A Members row created here grants nothing: access still comes only from the
 // entitlement written after the money is recorded.
 import { isProtectedPrivateMembership } from "../shared/membership-promotion-policy.mjs";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { liffPaidPackage } from "../shared/liff-signup-package.mjs";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices } from "./membership-promotions-read.js";
+import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { airtableRequest as request, airtableRows as list, clean, code, ids, tables } from "./lib/membership-airtable.js";
 
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
 export const KNOWN_CUSTOMER_ERROR = "line_binding_known_customer_review_required";
-const AIRTABLE_API = "https://api.airtable.com/v0";
 export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 });
 const PUBLIC_LEVELS = new Set(["mmd_member", "elite"]);
 const RENEWAL_AMOUNT = Object.freeze({ standard: 1000, premium: 2500 });
@@ -24,9 +26,10 @@ export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENAB
 export async function bindMemberByVerifiedLine(env, input) {
   const { proof, paymentRef, packageCode, amountThb, renewalRecordId, knownCustomerChecked } = input;
   if (!lineBindingEnabled(env)) throw httpError(400, "member_email_required_for_membership_payment");
-  if (!SIGNUP_AMOUNT[packageCode]) throw httpError(409, "line_binding_package_not_supported");
+  const publicRenewal = isPublicRenewalPrice(packageCode, amountThb);
+  if (!SIGNUP_AMOUNT[packageCode] && !publicRenewal) throw httpError(409, "line_binding_package_not_supported");
   const prices = await paymentPrices(env), isSignupPrice = amountThb === SIGNUP_AMOUNT[packageCode] || acceptedPrices(prices, "signup", packageCode).has(amountThb);
-  if (!isSignupPrice && amountThb !== RENEWAL_AMOUNT[packageCode] && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) throw httpError(409, "line_binding_amount_not_supported");
+  const priceAccepted = isSignupPrice || publicRenewal || amountThb === RENEWAL_AMOUNT[packageCode] || acceptedPrices(prices, "renewal", packageCode).has(amountThb);
 
   // The term starts from the transfer date and web slips arrive without one.
   // Stop here: later the money would be recorded with no rights granted.
@@ -55,16 +58,32 @@ export async function bindMemberByVerifiedLine(env, input) {
     || code(pf.payment_stage) !== "membership" || code(pf["Package Code"]) !== packageCode || Number(pf.Amount) !== amountThb) {
     throw httpError(409, "line_binding_payment_context_mismatch");
   }
+  // An owner-issued renewal link is valid only while its approval is current, and may carry
+  // a price the public lists do not have.
+  const renewalSessionId = clean(sf.renewal_session_id) || clean(sf.payment_intent_session_id);
+  const ownerSession = Boolean(ownerRenewalApprovalId(renewalSessionId));
+  const approval = ownerSession
+    ? await paymentRenewalApproval(env, { sessionId: renewalSessionId, lineUserId, packageCode, amountThb }) : null;
+  if (ownerSession && !approval) throw httpError(409, "owner_renewal_approval_required");
+  if (!priceAccepted && !approval) throw httpError(409, "line_binding_amount_not_supported");
+
+  const renews = publicRenewalPackage(paymentSession) === packageCode && code(sf.liff_intent) === "renew";
+  if (publicRenewal !== renews) throw httpError(409, "line_binding_payment_context_mismatch");
 
   const members = await membersByLine(env, lineUserId);
   if (members.length > 1) throw httpError(409, "canonical_member_ambiguous");
   if (members.length === 1) {
+    if (approval && (approval.member_id !== clean(members[0].fields?.member_id) || approval.line_user_id !== lineUserId)) {
+      throw httpError(409, "line_binding_owner_approval_mismatch");
+    }
     // A Public level is approved here only for the row createMember makes (a retry,
     // its next term, or MMD Member moving to Elite). Any other member keeps their level until a person looks.
-    if (PUBLIC_LEVELS.has(packageCode) && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
+    // A renewal keeps the same level, and is granted only when that level is found in the member's history.
+    if (!renews && PUBLIC_LEVELS.has(packageCode) && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
       || !["", ...PUBLIC_LEVELS].includes(code(members[0].fields?.["Membership Tier"])))) throw httpError(409, "line_binding_existing_member_review_required");
     return existingMember(members[0], lineUserId);
   }
+  if (approval) throw httpError(409, "canonical_member_not_found");
 
   // No member yet: only a real signup may create one.
   if (code(sf.liff_intent) !== "signup" || !isSignupPrice) throw httpError(409, "canonical_member_not_found");
@@ -154,41 +173,3 @@ async function membersByLine(env, lineUserId) {
   const rows = await list(env, tables(env).members, `{line_id}='${formulaValue(lineUserId)}'`);
   return rows.filter(row => clean(row.fields?.line_id) === lineUserId);
 }
-
-function tables(env) {
-  const pick = (name, fallback) => clean(env[`AIRTABLE_TABLE_${name}_ID`] || env[`AIRTABLE_TABLE_${name}`] || fallback);
-  return {
-    members: pick("MEMBERS", "tblgWc5VRon5o8Mhk"),
-    clients: pick("CLIENTS", "tblVv58TCbwh5j1fS"),
-    entitlements: pick("MEMBER_ENTITLEMENTS", "tblNImdF9PKAxhXGi"),
-    sessions: pick("LIFF_RENEWAL_SESSIONS", "tblXjQFwo0A2cHseh"),
-    payments: pick("PAYMENTS", "tblWGGJJOx5eBvBZJ"),
-    renames: pick("PRIVATE_CUSTOMERS_STAGING", "tblOs8yyLK09SKrCt"),
-    evidence: clean(env.AIRTABLE_MEMBERSHIP_EVIDENCE_REVIEW_TABLE) || "tblWoodj1nWEzazCi",
-  };
-}
-
-async function list(env, table, formula) {
-  const data = await request(env, table, { formula });
-  if (!Array.isArray(data.records)) throw httpError(502, "airtable_malformed");
-  return data.records;
-}
-
-async function request(env, table, { method = "GET", record = "", formula = "", body } = {}) {
-  if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) throw httpError(503, "airtable_not_ready");
-  const url = new URL([AIRTABLE_API, clean(env.AIRTABLE_BASE_ID), table, record].filter(Boolean).map((p, i) => i ? encodeURIComponent(p) : p).join("/"));
-  if (formula) { url.searchParams.set("filterByFormula", formula); url.searchParams.set("maxRecords", "3"); }
-  const req = new Request(url, {
-    method,
-    headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(req) : await fetch(req);
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw httpError(response.status >= 400 ? response.status : 502, `airtable_${response.status}`);
-  return data;
-}
-
-const clean = value => String(value ?? "").trim();
-const code = value => clean(value).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-const ids = value => (Array.isArray(value) ? value : value ? [value] : []).map(v => clean(v?.id || v)).filter(Boolean);

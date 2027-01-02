@@ -7,7 +7,7 @@ import {subjectDigest} from './private-handoff/customer-identity.mjs';
 register('./staging-entry-test-loader.mjs',import.meta.url);
 const {QaLineProfile}=await import('../member-pages-worker/src/model-console-live-entrypoint.js');
 const {ApprovedQaProfile}=await import('../auth-worker/src/qa-approved-profile-entry.mjs');
-const {default:gateway}=await import('./dist/entry3250.mjs');
+const {default:gateway}=await import('qa-source:/entry3250.mjs');
 test('a staging fixture cannot assert Premium grace outside the approved Reader link',async t=>{
   const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
   const id=crypto.randomUUID(), subject='U'+'a'.repeat(32), expiry=Date.now()+60000;
@@ -232,4 +232,48 @@ test('only exact Premium states can select PRIVATE and the staging flag is requi
     assert.equal(await rpc.readHomeAudience(subject),null);
     assert.equal(await rpc.readPremiumGrace(subject),null);
   }
+});
+
+// The source cases above verify the independent registry Reader (active & grace).
+// The recorded gateway uses a receipt-only projection for ordinary Home requests.
+import {browser, stagingBindings, homePath} from './staging-browser-fixture.mjs';
+test('recorded staging: LINE bootstrap, verified Home, switch and incomplete receipt isolation', async t => {
+  const {default: recorded} = await import('./dist/entry3250.mjs');
+  const users = ['U'+'a'.repeat(32), 'U'+'b'.repeat(32)];
+  const env = {
+    ...stagingBindings(), QA_ENABLED:'true', QA_PROFILE_PREVIEW:'true',
+    MY_MMD_QA_MEMBER_SESSION:'true', PRIVATE_HANDOFF_QA:'true',
+    QA_LINE_SUBJECT:users[0], QA_LIFF_ID:'12345-qa', QA_LINE_CHANNEL_ID:'12345',
+    QA_AUTH_RESOLVER_SECRET:'fixture'.repeat(5), QA_AUTH:{},
+    PRIVATE_QA_CLIENT_BY_SUBJECT:{[users[0]]:'qa-private-line-fixture',[users[1]]:'qa-private-line-second-fixture'},
+  };
+  t.mock.method(globalThis,'fetch',async (input,init)=>{
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.href==='https://api.line.me/oauth2/v2.1/verify') {
+      const subject=users[Number(init.body.get('id_token'))];
+      return Response.json({aud:'12345',sub:subject,exp:Math.floor(Date.now()/1000)+900});
+    }
+    assert.equal(url.hostname,'api.airtable.com');
+    const client=['qa-private-line-fixture','qa-private-line-second-fixture'].find(id=>url.searchParams.get('filterByFormula')==='{QA Client}='+JSON.stringify(id));
+    assert.ok(client);
+    return Response.json({records:[{fields:{'QA Client':client,Active:true,Home:client==='qa-private-line-second-fixture'?'Private':'Curated'}}]});
+  });
+  const tab=browser(recorded,env);
+  const profile='/member/api/liff/profile';
+  const start='/member/api/liff/start';
+  const post=id_token=>({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id_token})});
+  assert.equal((await tab.send(start,post('0'))).status,401);
+  await tab.start('0');
+  const home=await tab.send('/my-mmd/home');
+  assert.equal(home.status,303);
+  assert.equal(new URL(home.headers.get('location')).pathname,homePath);
+  assert.equal((await tab.send(homePath)).status,200);
+  const old=tab.cookie();
+  assert.equal((await tab.send(start,post('1'))).status,200);
+  assert.notEqual(tab.cookie(),old);
+  assert.equal((await tab.send(profile,{headers:{Cookie:old}})).status,401);
+  const pending=await tab.send(profile);
+  assert.equal(pending.status,503);
+  assert.deepEqual(await pending.json(),{ok:false,state:'checking'});
+  assert.equal((await tab.send('/my-mmd/entry')).status,503);
 });

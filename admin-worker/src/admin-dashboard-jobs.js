@@ -17,6 +17,8 @@ export const JOB_FINANCE_FIELD_IDS = Object.freeze({
   paymentStatus: "fldTY5lE6m0kQf72n",
   sessionStatus: "fldmwuvOaiCFdzzRa",
   amount: "fldhwC79ndbnEXSZz",
+  paidReceived: "fldAdtXEaedGdfOKc",
+  balanceDue: "fldR4e1DrhO4bNnrS",
   modelPayout: "fldlTO5aNfqUmlNWm",
   noteA: "fldEcDkF7CH9VixWM",
   noteB: "fldwl9Gs5tYlXG5ls",
@@ -292,15 +294,24 @@ export function projectFinance(extra) {
   const note = [extra[ids.noteA], extra[ids.noteB]].filter((v) => typeof v === "string").join("\n");
   const pricing = parsePricingHistory(note);
   const sigil = markerJson(note, SIGIL_PRICING_MARKER) || {};
+  const status = choiceName(extra[ids.paymentStatus]) || null;
+  const total = money(extra[ids.amount]);
+  const received = money(extra[ids.paidReceived]);
+  const balance = money(extra[ids.balanceDue]);
+  // Payments projects deposit as partial. Only use the session's reconciled
+  // pair on that stage; a final/full receipt is not a deposit.
+  const partial = status === "partial" && received > 0 && balance > 0 &&
+    total !== null && money(received + balance) === total;
+  // The All Jobs chip consumes deposit_due_thb, even after collection.
   return {
     payment_ref: String(extra[ids.paymentRef] || "").slice(0, 120) || null,
-    payment_status: choiceName(extra[ids.paymentStatus]) || null,
+    payment_status: status,
     session_status: choiceName(extra[ids.sessionStatus]) || null,
-    amount_thb: money(extra[ids.amount]) ?? pricing?.client_net_thb ?? null,
+    amount_thb: total ?? pricing?.client_net_thb ?? null,
     model_payout_thb: money(extra[ids.modelPayout]),
-    deposit_due_thb: money(sigil.deposit_due_thb),
-    deposit_received_thb: money(sigil.deposit_received_thb),
-    balance_thb: money(sigil.balance_thb),
+    deposit_due_thb: partial ? received : money(sigil.deposit_due_thb),
+    deposit_received_thb: partial ? received : money(sigil.deposit_received_thb),
+    balance_thb: partial ? balance : money(sigil.balance_thb),
     customer_ack_at: isoOrNull(extra[ids.customerAck]),
     model_ack_at: isoOrNull(extra[ids.modelAck]),
     pricing,
@@ -372,6 +383,9 @@ function sortJobs(items, now) {
       if (aBucket === 2) return String(b.job_date).localeCompare(String(a.job_date));
       return String(a.job_date).localeCompare(String(b.job_date));
     }
+    // Today's queue is what is still to come: over or cancelled goes below it.
+    const over = (job) => aBucket === 0 && /^(?:cancell?ed|void|declined|rejected|expired|finished|work_finished|separated|under_review|payout_pending|done|closed|completed)$/.test(lower(job.raw_status)) ? 1 : 0;
+    if (over(a) !== over(b)) return over(a) - over(b);
     return String(a.time_only || "99:99").localeCompare(String(b.time_only || "99:99"));
   });
 }

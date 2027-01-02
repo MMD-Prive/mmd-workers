@@ -1,7 +1,9 @@
+export { handleModelSessionCurrent, handleModelSessionAction };
 import { CURATED_DEPOSIT_POLICY, isNoDepositPayBeforeStart, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { validateModelWorkLane } from "../../shared/model-work-lane.mjs";
 import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
+import { withPaymentsCredit } from "./verified-payment-balance.js";
 import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
 import { sigilAftercarePage } from "../../shared/sigil-aftercare-page.mjs";
 import { resolveChosenJobPartner } from './create-job-drive-discovery.js';
@@ -11,7 +13,7 @@ import {readModelCustomerPayment} from './model-customer-payment-read.js';
 import { normalizeModelDecline } from "../../shared/model-decline-options.mjs";
 import {normalizeWrongLocation} from "../../shared/model-meeting-details.mjs";
 import {notifyOwnerWrongLocation} from './model-travel-owner.js';
-import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority,readTravelSession} from '../../shared/model-travel-store.mjs';
+import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority,readTravelSession,resolveTravelEta,travelState} from '../../shared/model-travel-store.mjs';
 import { notifyTravelEvent } from "./model-travel-notification.js";
 import { notifyModelCompletionOwner } from "./model-completion-notification.js";
 import { withSessionCompletionLock } from "../../shared/session-completion.mjs";
@@ -196,6 +198,7 @@ const MODEL_SESSION_MODEL_ALLOWED_ACTIONS = new Set([
   "accept_job",
   "decline_job",
   "start_travel",
+  "mark_nearby",
   "mark_arrived",
   "mark_met_customer",
   "mark_work_finished",
@@ -2479,12 +2482,31 @@ function modelCompletionAlreadyRecorded(action, state) {
     (MODEL_SEPARATED_STATES.has(state) || (action === "mark_work_finished" && state === "work_finished"));
 }
 
-async function resolveModelSessionContext(req, env, body = null) {
-  const t = readModelSessionT(req, body);
+async function resolveModelSessionContext(req, env, body = null, webJob = null) {
+  const t = webJob ? webJob.t : readModelSessionT(req, body);
   const payload = await verifyModelSessionT(t, env);
   if (!payload) return { ok: false, status: 401, error: "unauthorized" };
 
   const tables = modelSessionTables(env);
+  if (webJob) {
+    // A signed model_confirm identifies a job, not the model. Only the in-process
+    // LINE gate supplies this identity. Recheck the assignment on every reread.
+    const denied = { ok: false, status: 409, error: "session_context_changed" };
+    if (payload.kind !== "model_confirm" || payload.session_id !== webJob.sessionId ||
+        (payload.model_record_id && payload.model_record_id !== webJob.modelId) ||
+        (payload.model_id && payload.model_id !== webJob.modelId)) return denied;
+    const session = await readTravelSession(env, webJob.sessionId);
+    const verified = { ...payload, model_record_id: webJob.modelId };
+    const fields = session.fields, names = tables.sessions.fields;
+    if (session.id !== webJob.recordId || fields.job_id !== webJob.jobId ||
+        fields[names.modelWorkLane] !== webJob.lane || !modelSessionOwnsRecord(env, verified, session)) return denied;
+    // Payments seeds model_session_state. Never write a generic status column
+    // or advance conflicting lifecycle fields.
+    const canonical = str(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state");
+    names.state = fields[canonical] ? canonical : "session_state";
+    if (!fields[names.state] || normalizeSessionState(fields[names.state]) !== travelState(session)) return denied;
+    return { ok: true, payload: verified, session, tables };
+  }
   const formulas = modelSessionLookupFormulas(env, payload);
 
   // A LINE-verified Model session is valid even when it was issued before the
@@ -3000,8 +3022,8 @@ async function handleModelSigilAftercare(req, env) {
   } catch (error) { return sigilAftercareError(error); }
 }
 
-async function handleModelSessionCurrent(req, env) {
-  const context = await resolveModelSessionContext(req, env);
+async function handleModelSessionCurrent(req, env, webJob = null) {
+  const context = await resolveModelSessionContext(req, env, null, webJob);
   if (!context.ok) return modelSessionJson({ ok: false, error: context.error }, context.status);
 
   const selectedId = new URL(req.url).searchParams.get("session_id");
@@ -3014,8 +3036,15 @@ async function handleModelSessionCurrent(req, env) {
     return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
   }
 
-  const extension = await findPublicExtensionForSession(env, context.session);
   const view=modelSessionResponseSession(context.tables, context.session);
+  if (webJob) {
+    const {status, arrival_at, updated_at} = await resolveTravelEta(env, context.session);
+    const minutes = (Date.parse(arrival_at) - Date.parse(updated_at)) / 60000;
+    const eta = {status, arrival_at};
+    if (Number.isInteger(minutes) && minutes >= 1 && minutes <= 240) eta.eta_minutes = minutes;
+    return modelSessionJson({ ok: true, session: view, eta });
+  }
+  const extension = await findPublicExtensionForSession(env, context.session);
   view.payout=await readModelPayout(env,context.session,view);
   view.customer_payment=await readModelCustomerPayment(env,context.session,view);
   return modelSessionJson({
@@ -3083,9 +3112,10 @@ function modelSessionActionTargetsContext(body, context) {
     && expected === modelSessionResponseSession(context.tables, context.session)?.session_id;
 }
 
-async function handleModelSessionAction(req, env) {
+async function handleModelSessionAction(req, env, webJob = null) {
   const body = await safeJson(req);
-  const authContext = await resolveModelSessionContext(req, env, body);
+  if (webJob && !["start_travel","mark_arrived","mark_met_customer","start_work","mark_work_finished"].includes(body?.action)) return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
+  const authContext = await resolveModelSessionContext(req, env, body, webJob);
   if (!authContext.ok) return modelSessionJson({ ok: false, error: authContext.error }, authContext.status);
 
   if (!modelSessionActionTargetsContext(body, authContext)) {
@@ -3115,7 +3145,7 @@ async function handleModelSessionAction(req, env) {
     return modelSessionJson({ ok: false, error: "decline_options_invalid" }, 400);
   }
 
-  const input = { req, env, body, authContext, action, decline, locationReport };
+  const input = { req, env, body, authContext, action, decline, locationReport, webJob };
   const completionAction = MODEL_COMPLETION_ACTIONS.has(action);
   const hasCompletionStorage = env.SESSION_COMPLETION_STATE || env.PRIVATE_MODEL_MEDIA;
   if (!completionAction || !hasCompletionStorage) return applyModelSessionAction(input);
@@ -3133,8 +3163,8 @@ async function activateCuratedClosingBalance(env, session) {
   return { ok: activation.ok, ...(activation.ok ? {} : { error: activation.error }) };
 }
 
-async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport }) {
-  let reread = await resolveModelSessionContext(req, env, body);
+async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport, webJob }) {
+  let reread = await resolveModelSessionContext(req, env, body, webJob);
   if (!reread.ok) return modelSessionJson({ ok: false, error: reread.error }, reread.status);
 
   if (reread.session.id !== authContext.session.id || !modelSessionActionTargetsContext(body, reread)) {
@@ -3171,6 +3201,11 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   }
 
   const currentSession = modelSessionResponseSession(reread.tables, reread.session);
+  if (action === "mark_nearby" && (
+    currentSession.model_work_lane !== "private_model" || state !== "en_route" ||
+    !isBangkokJobDay(currentSession.job_date) ||
+    !modelSessionOwnsRecord(env, { ...reread.payload, session_id: body.session_id }, reread.session)
+  )) return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
   let locationEta=null;
   if (locationReport) {
     const modelId=str(reread.payload.model_record_id),models=canonicalModelIds(reread.session);
@@ -3202,7 +3237,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     const pending = privateDepositConfirmationPending(env, reread.session.fields);
     if (pending) return modelSessionJson({ ok: false, error: pending }, 409);
     try {
-      const balance = await readVerifiedSessionBalance(env, reread.session);
+      const balance = await readVerifiedSessionBalance(withPaymentsCredit(env), reread.session);
       if (balance.verified_deposit_thb < depositDue) {
         return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
       }
@@ -3220,7 +3255,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
       return modelSessionJson({ ok: false, error: "curated_confirmation_required" }, 409);
     }
     try {
-      const ledger = await readVerifiedSessionBalance(env, reread.session);
+      const ledger = await readVerifiedSessionBalance(withPaymentsCredit(env), reread.session);
       // A customer may have upgraded the agreed deposit to a verified full
       // payment. Full money satisfies the deposit gate without creating a
       // synthetic deposit row.
@@ -3259,6 +3294,15 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   if (MODEL_COMPLETION_ACTIONS.has(action) &&
       normalizeSessionState(modelSessionStateFromRecord(reread.tables, savedRecord).state) !== transition.to) {
     return modelSessionJson({ ok: false, error: "completion_write_unconfirmed" }, 503);
+  }
+  // Money approved before the meeting, or paid 100% up front, has no later approval to open
+  // "start work". Ask Payments once the model has met the customer; it moves the state itself.
+  if (action === "mark_met_customer" && !deferredCollection) {
+    const payment = await verifyStartWorkPaymentTruth(env, currentSession).catch(() => ({ ok: false }));
+    if (payment.ok) {
+      const fresh = await resolveModelSessionContext(req, env, body).catch(() => null);
+      if (fresh?.ok && fresh.session.id === savedRecord.id) savedRecord.fields = fresh.session.fields;
+    }
   }
   const delivery = action === "confirm_separated"
     ? await modelCompletionNotices(env, savedRecord)
@@ -6544,6 +6588,7 @@ async function createAdminJob(env, body) {
   const payload = {
     client_name,
     model_name,
+    job_visibility: jobVisibility,
     model_work_lane: modelWorkLane,
     job_type,
     job_date,

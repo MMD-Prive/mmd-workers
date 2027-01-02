@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
@@ -7,12 +7,19 @@ const html = fs.readFileSync(new URL('./sigil-member-login-2027.html', import.me
 const footer = fs.readFileSync(new URL('./sigil-member-login-2027.footer.html', import.meta.url), 'utf8');
 const REF = 'IMR-0123456789ABCDEF0123';
 const settle = () => new Promise(r => setTimeout(r, 25));
+// Stop the OTP countdown and pending browser timers when each case ends.
+const windows = new Set();
+afterEach(() => {
+  for (const win of windows) win.close();
+  windows.clear();
+});
 
 async function page({ mode = 'page', wrap = '', url = 'https://www.mmdbkk.com/sigil/member/login', loggedIn = true, replies = {}, ua, tail = '' } = {}) {
   const calls = [], line = { login: [], logout: 0 };
   const dom = new JSDOM('<!doctype html><body><div ' + wrap + '>' + html.replace('data-line-return="liff"\n', `data-line-return="${mode}"\n`) + '</div>' + tail, {
     url, runScripts: 'dangerously', pretendToBeVisual: true,
     beforeParse(w) {
+      windows.add(w);
       if (ua) Object.defineProperty(w.navigator, 'userAgent', { value: ua });
       w.liff = { init: async () => {}, isLoggedIn: () => loggedIn, getIDToken: () => 'id-token', login: o => line.login.push(o), logout: () => { line.logout++; loggedIn = false; } };
       w.AbortController = AbortController;
@@ -156,12 +163,21 @@ test('the Webflow block attribute switches to page mode without a code change', 
 });
 test('page footer: browsers outside LINE retain status22; LINE and recovery keep MY STATUS', async () => {
   const status = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
-  const web = await page({ mode: 'liff', tail: footer });
+  const web = await page({ mode: 'liff', tail: footer + footer });
   assert.equal(web.$('[data-act=line]').href, status);
+  assert.equal(web.dom.window.document.querySelectorAll('[data-browser-note]').length, 1);
   assert.equal(web.$('[data-browser-note] a'), null);
   assert.equal(web.$('[data-fold=recovery] [data-act=line]').href, status);
   const inLine = await page({ mode: 'liff', tail: footer, ua: 'Mozilla/5.0 (iPhone) Safari Line/15.1.0' });
   assert.equal(inLine.$('[data-act=line]').href, status); assert.equal(inLine.$('[data-browser-note]'), null);
+  assert.equal(inLine.$('[data-fold=recovery] [data-act=line]').href, status);
+});
+test('the footer respects page-mode sign-in and does not add a LINE handoff note', async () => {
+  const p = await page({ mode: 'liff', wrap: 'data-line-return="page"', loggedIn: false, tail: footer });
+  assert.equal(p.$('[data-browser-note]'), null);
+  p.$('[data-act=line]').click(); await settle();
+  assert.equal(p.line.login.length, 1);
+  assert.equal(p.line.login[0].redirectUri, 'https://www.mmdbkk.com/sigil/member/login');
 });
 
 const dashboard = fs.readFileSync(new URL('../dashboard/sigil-member-dashboard-2027.html', import.meta.url), 'utf8');
@@ -170,6 +186,7 @@ for (const [code, tier, state] of [[401], [403], [404], [200,'Elite'], [200,'Pre
     const dom = new JSDOM(dashboard, {
       url: 'https://www.mmdbkk.com/sigil/member/dashboard', runScripts:'dangerously',
       beforeParse(w) {
+        windows.add(w);
         w.matchMedia = () => ({matches:false});
         w.fetch = async () => ({status:code, json:async () => ({
           error: code === 404 ? {code:'MEMBER_PROFILE_NOT_FOUND'} : undefined,
@@ -183,6 +200,6 @@ for (const [code, tier, state] of [[401], [403], [404], [200,'Elite'], [200,'Pre
     if (state !== 'active' && code !== 503)
       assert.equal(get('go').href, 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
     if (code === 503) assert.match(get('go').href, /^https:\/\/lin\.ee\//);
-    dom.window.close();
+    assert.equal(dom.window.location.pathname, '/sigil/member/dashboard');
   });
 }

@@ -1,15 +1,20 @@
 // The deployed entry point answers the renewal routes from live-baseline/, not
 // from src/. These tests go through that file and compare it with the shared
 // policy that approval uses, so the two cannot drift apart again.
-import { registerHooks } from "node:module";
+import { register } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withSpend } from "./fixtures/renewal-spend.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion } from "../../shared/membership-promotion-policy.mjs";
 
-registerHooks({ resolve: (specifier, context, next) => specifier === "cloudflare:workers"
-  ? { url: "data:text/javascript,export class WorkerEntrypoint{};export class DurableObject{};export const env={};", shortCircuit: true }
-  : next(specifier, context) });
+// Node 20 and 22 both support asynchronous ESM resolution hooks.
+register("data:text/javascript," + encodeURIComponent(`export function resolve(specifier, context, next) {
+  if (specifier === "cloudflare:workers") return {
+    url: "data:text/javascript,export class WorkerEntrypoint{};export class DurableObject{};export const env={};",
+    shortCircuit: true
+  };
+  return next(specifier, context);
+}`), import.meta.url);
 const worker = (await import("../live-baseline/member-pages-worker.js")).default;
 
 const RealDate = Date;

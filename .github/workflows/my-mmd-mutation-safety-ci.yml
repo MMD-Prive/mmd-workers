@@ -7,6 +7,12 @@ on:
       - 'member-pages-worker/src/member-attention.js'
       - 'member-pages-worker/test/member-attention-entrypoint.test.mjs'
       - '.github/workflows/**'
+      - 'member-dashboard-chat-worker/src/**'
+      - 'member-dashboard-chat-worker/wrangler.toml'
+      - 'my-mmd-standby-worker/**'
+      - 'isolated-qa-staging-worker/member-locale.mjs'
+      - 'scripts/member-flush-profile-link/baseline/**'
+      - 'scripts/vfinal-entry-lock/**'
       - 'scripts/admin-production-approval*'
       - 'scripts/admin-workflow-safety.test.mjs'
       - 'scripts/redirect-route-retirement*'
@@ -18,6 +24,12 @@ on:
       - 'member-pages-worker/src/member-attention.js'
       - 'member-pages-worker/test/member-attention-entrypoint.test.mjs'
       - '.github/workflows/**'
+      - 'member-dashboard-chat-worker/src/**'
+      - 'member-dashboard-chat-worker/wrangler.toml'
+      - 'my-mmd-standby-worker/**'
+      - 'isolated-qa-staging-worker/member-locale.mjs'
+      - 'scripts/member-flush-profile-link/baseline/**'
+      - 'scripts/vfinal-entry-lock/**'
       - 'scripts/admin-production-approval*'
       - 'scripts/admin-workflow-safety.test.mjs'
       - 'scripts/redirect-route-retirement*'
@@ -28,7 +40,7 @@ permissions:
 
 jobs:
   contracts:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 3941 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/wip-vfinal-owned-booking-receipts' && 'ubuntu-latest' || github.event_name == 'pull_request' && github.event.pull_request.number == 3940 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/curated-private-boundary' && 'ubuntu-latest' || github.event_name == 'pull_request' && github.event.pull_request.number == 3939 && github.event.pull_request.head.repo.full_name == 'MMD-Prive/mmd-workers' && github.head_ref == 'codex/sigil-private-13-d713c0ad' && 'mmd-pr3939-ubuntu-ephemeral' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
@@ -42,3 +54,9 @@ jobs:
           node --experimental-vm-modules --test member-pages-worker/test/member-attention-entrypoint.test.mjs scripts/redirect-route-retirement-execution.test.mjs
           node --check scripts/redirect-route-retirement-scope.mjs
           node --test scripts/redirect-route-retirement-scope.test.mjs scripts/my-mmd-workflow-guards.test.mjs
+      - name: Owner-scoped booking receipt contracts
+        run: node --test member-dashboard-chat-worker/test/my-mmd-owned-job-receipts.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-dispatch.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-gateway.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-view.test.mjs member-dashboard-chat-worker/test/my-mmd-owned-job-center.test.mjs member-dashboard-chat-worker/test/my-mmd-payment-center-panel.test.mjs member-dashboard-chat-worker/test/my-mmd-payment-center-gateway.test.mjs member-dashboard-chat-worker/test/my-mmd-payment-owner-integration.test.mjs member-pages-worker/test/owned-payment-center-read.test.mjs member-pages-worker/test/member-payments-bff.test.mjs
+      - name: Account switch signal contracts
+        run: node --test member-dashboard-chat-worker/test/my-mmd-session-epoch.test.mjs isolated-qa-staging-worker/qa/payment-evidence/compose-account-epoch.test.mjs
+      - name: Check V Final pin and replay the 113 MY MMD entry URLs
+        run: node --test scripts/vfinal-entry-lock/entry.test.mjs

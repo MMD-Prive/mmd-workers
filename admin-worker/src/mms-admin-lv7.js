@@ -16,12 +16,12 @@ export function rebuildMmsAdminLv7(page) {
   html = html.replace("var catalogTask=call('/catalog').then", "var catalogTask=lv7Track(call('/catalog')).then");
   const tools = [];
   for (const [marker, title, hint] of [
-    ['data-mms-workspace-admin-v1', 'ความพร้อมและงานในแอป', 'ผูก LINE · ตรวจสิทธิ์'],
+    ['data-mms-workspace-admin-v1', 'ใครรับงานได้แล้ว', 'อนุมัติ · ผูก LINE · ดูว่าติดขั้นไหน'],
     ['data-mms-ai-ops-v1', 'Kenji AI + HENNA', 'สถานะการทำงานและข้อความสำหรับตอบลูกค้า'],
   ]) {
     const pattern = new RegExp('<section[^>]*' + marker + '[\\s\\S]*?</section>');
     html = html.replace(pattern, section => {
-      tools.push('<details class="lv7-tool"><summary><span><strong>' + title + '</strong><small>' + hint + '</small></span><span aria-hidden="true">＋</span></summary>' + section + '</details>');
+      tools.push('<details class="lv7-tool"' + (marker === 'data-mms-workspace-admin-v1' ? ' open' : '') + '><summary><span><strong>' + title + '</strong><small>' + hint + '</small></span><span aria-hidden="true">＋</span></summary>' + section + '</details>');
       return '';
     });
   }

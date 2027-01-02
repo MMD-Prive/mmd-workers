@@ -2,7 +2,7 @@ import { register } from 'node:module';
 import { origin } from './gateway.mjs';
 
 register('./staging-entry-test-loader.mjs', import.meta.url);
-const { default: entry } = await import('./dist/entry3250.mjs');
+const { default: entry } = await import('qa-source:/entry3250.mjs');
 
 export { origin };
 

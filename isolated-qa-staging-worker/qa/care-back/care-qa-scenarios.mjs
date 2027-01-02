@@ -1,12 +1,31 @@
 // The QA switcher reads fixed examples only. The signed-in member's personal
 // receipt comes from premiumD1Qa.status(), never from these three examples.
-import { CAMPAIGN, FINAL_CALL_START_MS, previewPremium90 } from './scripts/care-back-phase2-premium-preview.mjs';
+import { CAMPAIGN, FINAL_CALL_START_MS, PHASE2_CONFIRMED_BEFORE_MS, previewPremium90 } from './scripts/care-back-phase2-premium-preview.mjs';
 import { finalCallStatus } from './shared/renewal-final-call.mjs';
 import { subjectDigest } from './private-handoff/customer-identity.mjs';
 
 const review = () => ({onePlusOne:'review', premium90:'review'});
 const sameDay = (instant, date) => Number.isFinite(Date.parse(instant)) &&
   new Date(Date.parse(instant) + 7 * 3600000).toISOString().slice(0,10) === date;
+
+// Read only: historical signup receipts cannot authorize a new grant.
+function recordedSignupMatches(row, term, receipt) {
+  const key = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+  const instant = value => {
+    if (typeof value !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(value)) return NaN;
+    const day = new Date(value.slice(0,10) + 'T00:00:00Z');
+    return Number.isFinite(+day) && day.toISOString().slice(0,10) === value.slice(0,10) ? Date.parse(value) : NaN;
+  };
+  const paid = instant(row.provenPaidLowerBoundAt);
+  const confirmed = instant(row.earliestProvenConfirmedAt);
+  const after = instant(receipt.after);
+  return key(row.memberId) && key(row.paymentRef) && key(term.id) &&
+    term.uniqueCurrentTerm === true && term.tier === 'premium' && row.tier === 'premium' &&
+    typeof term.revision === 'string' && term.revision.trim().length > 0 &&
+    paid >= FINAL_CALL_START_MS && confirmed >= paid && confirmed < PHASE2_CONFIRMED_BEFORE_MS &&
+    after - instant(receipt.before) === 90 * 86400000 && new Date(after).toISOString() === receipt.after;
+}
 
 export function assessCare(record, memberId, now) {
   const p = record?.premium90;
@@ -49,8 +68,14 @@ export function assessCare(record, memberId, now) {
   const r = p.receipt, term = p.entitlement;
   if (r.memberId !== memberId || r.campaign !== CAMPAIGN || r.entitlementId !== term.id ||
       r.revision !== term.revision || r.paymentRef !== term.paymentRef || r.after !== term.expireAt) return result;
+  const linked = recent.filter(row => row.paymentRef === r.paymentRef);
+  if (linked.length !== 1) return result;
+  if (linked[0].action === 'signup') {
+    return recordedSignupMatches(linked[0],term,r)
+      ? {...result,premium90:'applied',expiresAt:record.accountExpiry} : result;
+  }
   const original = previewPremium90({...p,grantState:'absent',
-    evidence:recent.filter(row => row.paymentRef === r.paymentRef),
+    evidence:linked,
     entitlement:{...term,expireAt:r.before}});
   if (original.status !== 'preview' || original.after !== r.after) return result;
   return {...result,premium90:'applied',expiresAt:record.accountExpiry};

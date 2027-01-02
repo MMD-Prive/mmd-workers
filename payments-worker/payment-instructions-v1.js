@@ -97,7 +97,8 @@ export async function handlePaymentInstructions(request, env = {}, fetchConfirma
   }
 
   if (payment.accepting_payment === false) {
-    return responseJson({ ...base, available: false, reason: "payment_not_accepting" }, 200, responseHeaders);
+    return responseJson({ ...base, available: false, reason: "payment_not_accepting",
+      ...(payment.price_ended === true ? { price_ended: true } : {}) }, 200, responseHeaders);
   }
   if (payment.verified) {
     return responseJson({ ...base, available: false, reason: "payment_verified" }, 200, responseHeaders);

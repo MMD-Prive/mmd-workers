@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 const confirm = readFileSync(new URL("./model-direct-first-job-gate-v1.js", import.meta.url), "utf8");
 const jobDay = readFileSync(new URL("../model/job-day-direct-first-gate-v1.js", import.meta.url), "utf8");
@@ -21,6 +22,49 @@ test("Job Day acknowledgement returns only to exact signed model confirmation pa
   assert.match(jobDay,/ฉันอ่านและเข้าใจแล้ว/);
   assert.match(jobDay,/เปิดรายละเอียดงาน/);
 });
+
+for (const [query, htmlLang, english] of [["en", "th", true], ["th", "en", false], ["", "en-GB", true]]) {
+  test(`Job Day acknowledgement and retry follow ${query || htmlLang} and keep the same job`, async () => {
+    const status = {};
+    const button = {dataset: {}, setAttribute() {}, addEventListener(_, fn) { this.click = fn; }};
+    const root = {querySelector: s => s.includes("btn-primary") ? button : status};
+    const replies = [{status: 500}, {status: 401, error: "model_session_expired"}, {status: 200, ok: true}];
+    const dest = "/sigil/confirm/job-model?t=test-only";
+    let target;
+    runInNewContext(jobDay, {
+      URL,
+      document: {documentElement: {lang: htmlLang}, getElementById: () => root},
+      location: {
+        href: "https://qa.invalid/guide?source=direct_first_job&t=test-only&lang=" + query,
+        replace: url => { target = url; },
+      },
+      fetch: async () => {
+        const reply = replies.shift();
+        return {...reply, json: async () => reply};
+      },
+      setTimeout: fn => fn(),
+    });
+    const label = english ? "I’ve read and understood the guide" : "ฉันอ่านและเข้าใจแล้ว";
+    const click = () => button.click({preventDefault() {}});
+    assert.equal(button.textContent, label);
+    const saving = click();
+    assert.equal(button.textContent, english ? "Saving…" : "กำลังบันทึก…");
+    await click();
+    await saving;
+    assert.equal(replies.length, 2);
+    assert.equal(button.textContent, label);
+    assert.match(status.textContent, english ? /try again/ : /ลองอีกครั้ง/);
+    await click();
+    const login = new URL(target);
+    assert.equal(login.searchParams.get("return_to"), dest);
+    if (english) assert.equal(login.searchParams.get("lang"), "en");
+    button.dataset.busy = "0";
+    await click();
+    assert.equal(button.textContent, english ? "Open job details" : "เปิดรายละเอียดงาน");
+    assert.match(status.textContent, english ? /Returning to your job/ : /กำลังกลับไปที่งาน/);
+    assert.equal(target, dest);
+  });
+}
 
 test("Model Console exposes only the two world-level rules links",()=>{
   assert.match(consoleLinks,/href="\/rules\/model"/);

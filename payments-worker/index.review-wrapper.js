@@ -1,7 +1,10 @@
+import { prepareWebMembershipIntent } from "./web-membership-intent.js";
 import { CARD_PATH, handleCard, cardWidget } from "./paypal-card.js";
 import { CURRENT_PROMOTIONS_PATH, handleCurrentPromotions } from "./membership-promotions-read.js";
 import {ownedJobHistory,jobReaderUrl} from './owned-job-history.js';
 import { handleRedCardCheckout, isRedCardCheckoutPath } from "./red-card-checkout.js";
+import { publicRenewalPackage } from "../shared/public-renewal.mjs";
+import { publicRenewalIntentProblem } from "./public-renewal-intent.js";
 import { runBlackCardPreferenceMaintenance, handleBlackCardRetentionAdmin, BLACKCARD_RETENTION_ADMIN_PATH } from "./blackcard-preference-lifecycle.js";
 import { handleKbankSandbox } from "./kbank-sandbox.mjs";
 export { KbankSandboxCoordinator } from "./kbank-sandbox.mjs";
@@ -241,7 +244,14 @@ export default {
 
     if (isUnifiedPaymentIntentRequest(path, method)) {
       const intent = await request.clone().json().catch(() => null);
-      if (String(intent?.session_id || "").trim().startsWith("publicmem_red_card_") ||
+      if (String(intent?.session_id || "").trim().startsWith("webmem_")) {
+        const web = await prepareWebMembershipIntent(request, env, intent);
+        return web.response || handleUnifiedPaymentIntent(web.request, env, (nextRequest) => phase1Worker.fetch(nextRequest, env, ctx));
+      }
+      if (publicRenewalPackage(intent?.session_id)) {
+        const error = await publicRenewalIntentProblem(env, intent);
+        if (error) return Response.json({ ok: false, error }, { status: error.endsWith("_unavailable") ? 503 : 409 });
+      } else if (String(intent?.session_id || "").trim().startsWith("publicmem_red_card_") ||
         String(intent?.package_code || intent?.package || "").trim().toLowerCase() === "red_card") {
         return Response.json({ ok: false, error: "red_card_verified_account_required" }, { status: 409 });
       }

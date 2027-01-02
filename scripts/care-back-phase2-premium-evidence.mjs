@@ -1,8 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { fields, iso } from '../shared/care-back-payment-evidence.mjs';
-import { previewCanonicalPremium90 } from '../shared/care-back-premium-plan.mjs';
-export { previewCanonicalPremium90 };
+import { createHash } from 'node:crypto';
+import { planWithFingerprint } from '../shared/care-back-premium-plan.mjs';
+export function previewCanonicalPremium90(snapshot, options) {
+  return planWithFingerprint(snapshot, options, (input, finish) => finish(createHash('sha256').update(input).digest('hex')));
+}
 
 // Local-only aggregate mode. Export provenance/completeness must be checked by
 // the operator; unknown grant state is forced and no PII is printed to stdout.

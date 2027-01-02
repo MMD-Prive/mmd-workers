@@ -1,4 +1,5 @@
 import { exactRows } from "./payment-review-display-context.js";
+import { webMembershipEmail } from "../../shared/web-membership-order.mjs";
 
 const unique = values => [...new Set(values.filter(Boolean))];
 const links = (fields, ...keys) => unique(keys.flatMap(key => Array.isArray(fields[key]) ? fields[key] : []));
@@ -16,6 +17,7 @@ export function paymentCustomerEvidence(item, proof, payment = {}) {
     clients: unique([...links(proof, "Client", "client"), ...links(payment, "Client", "client"), item.client_record_id]),
     members: unique([...links(proof, "Member", "member"), ...links(payment, "Member", "member")]),
     line: fromLine,
+    email: item.membership_bill ? webMembershipEmail(payment.session_id, payment.Notes || payment.notes) : "",
     unavailable: item.context_issues?.includes("review_context_unavailable"),
     conflict: item.context_issues?.some(issue => [
       "canonical_payment_ambiguous", "canonical_client_link_ambiguous", "payment_context_mismatch",
@@ -27,11 +29,28 @@ function display(item, state, name = null, status = null) {
   return { ...item, customer_display_state: state, verified_customer_display: name, verified_membership_status: status };
 }
 
+// A web membership bill that nobody linked yet: one member with the typed email, and that
+// member's one client, may be shown. Anything else stays unlinked for the owner.
+async function linkByEmail(list, membersTable, evidence) {
+  const open = evidence.filter(x => x.email && !x.clients.length && !x.members.length && !x.conflict && !x.unavailable);
+  if (!open.length) return;
+  const rows = await exactRows(list, membersTable, "Contact Email", open.map(x => x.email));
+  for (const x of open) {
+    const found = rows.filter(row => label(row.fields?.["Contact Email"]).toLowerCase() === x.email);
+    const clients = found.length === 1 ? links(found[0].fields, "Clients") : [];
+    if (clients.length !== 1) continue;
+    x.members = [found[0].id];
+    x.clients = clients;
+    x.byEmail = true;
+  }
+}
+
 export async function enrichPaymentCustomerDisplay(items, evidence, { list, clientsTable, membersTable, indexTable }) {
   const matches = items.map(item => evidence.get(item.proof_record_id));
   const supported = matches.filter(Boolean);
   if (!supported.length) return items;
   try {
+    await linkByEmail(list, membersTable, supported);
     const [linkedClients, linkedMembers] = await Promise.all([
       exactRows(list, clientsTable, "RECORD_ID()", supported.flatMap(x => x.clients)),
       exactRows(list, membersTable, "RECORD_ID()", supported.flatMap(x => x.members)),
@@ -80,7 +99,8 @@ export async function enrichPaymentCustomerDisplay(items, evidence, { list, clie
       const name = preferred[0] || label(fields.mmd_client_name || fields["Client Name"] || fields.line_display_name);
       const member = line(client.fields?.line_user_id) === sender && sender ? linkedMember || lineMembers[0] : null;
       const status = label(member?.fields?.["Membership Status"] || member?.fields?.membership_status);
-      return display(item, "matched", name || null, status || null);
+      const shown = display(item, "matched", name || null, status || null);
+      return evidence.byEmail ? { ...shown, client_record_id: clientIds[0], matched_by_email: true } : shown;
     });
   } catch {
     return items.map((item, index) => matches[index] ? display(item, "unavailable") : item);

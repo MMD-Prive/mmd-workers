@@ -1,10 +1,11 @@
 import {readVerifiedSessionBalance,BALANCE_FIELDS as F} from '../../payments-worker/verified-session-balance.js';
+import {withPaymentsCredit} from './verified-payment-balance.js';
 
 // Reuse Payments' verified-ledger calculation, without its lifecycle-writing status endpoint.
 export async function readModelCustomerPayment(env,record,session){
  const unavailable={status:'unavailable'};
  try{
-  const summary=await readVerifiedSessionBalance(env,record);
+  const summary=await readVerifiedSessionBalance(withPaymentsCredit(env),record);
   if(summary.session_id!==session.session_id)return unavailable;
   const equal=(fields,id,name)=>fields[id]===undefined||fields[name]===undefined||fields[id]===fields[name];
   if(!equal(record.fields,F.total,'amount_thb')||!equal(record.fields,F.sessionId,'session_id'))return unavailable;
