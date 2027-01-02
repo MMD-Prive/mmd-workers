@@ -1,6 +1,7 @@
 import currentWorker from "./front-gate-index.js";
 import { isMarkedApplyProfileImage } from "./kenji-line-intake-commands.mjs";
 export { KenjiModelIdempotency } from "./front-gate-index.js";
+import { membershipReviewHint } from "../../shared/line-membership-review.mjs";
 import { classifyPaymentOpsRoute, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
 import { bindLineJobEvidence } from "./line-job-evidence-binding.mjs";
 import { analyzeProductionPaymentProof } from "./payment-proof-intelligence.mjs";
@@ -9,6 +10,7 @@ import { heldEvidenceAuditRecord, holdUncertainEvidence, reprocessHeldEvidence, 
 import { runPaymentObserverHealth } from "./payment-observer-health.mjs";
 import { resolveLineCanonicalPayment, withPaymentEvidenceLock } from "../../shared/canonical-payment-evidence.mjs";
 import { inspectPaymentProof, paymentProofReviewUrl, proofPrecheckLines } from "../../shared/payment-proof-precheck.mjs";
+import { slipStages } from "../../shared/slip-words.mjs";
 import { webTwins } from "../../shared/web-slip-twin.mjs";
 import { paymentProofOpsSummary, lineReceiptPurpose, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { PAYMENT_PROOF_OPS_COPY_TH } from "./mmd-i18n.mjs";
@@ -37,8 +39,8 @@ async function verifyLineSignature(rawBody, signature, secret) { return timingSa
 function sourceType(event = {}) { const type = asString(event?.source?.type).toLowerCase(); return ["user", "group", "room"].includes(type) ? type : "unknown"; }
 function messageType(event = {}) { return event?.type === "message" ? asString(event?.message?.type).toLowerCase() || "unknown" : "none"; }
 function messageText(event = {}) { return event?.type === "message" && messageType(event) === "text" ? asString(event?.message?.text) : ""; }
-function hasPaymentContext(value = "") { return PAYMENT_CONTEXT_RE.test(asString(value)); }
-function hasPaymentFollowupContext(value = "") { const text = asString(value); return PAYMENT_FOLLOWUP_RE.test(text) || /\d/.test(text); }
+function hasPaymentContext(value = "") { const text = asString(value); return PAYMENT_CONTEXT_RE.test(text) || slipStages(text).length > 0; }
+function hasPaymentFollowupContext(value = "") { const text = asString(value); return PAYMENT_FOLLOWUP_RE.test(text) || /\d/.test(text) || slipStages(text).length > 0; }
 function hasMembershipPaymentContext(value = "") { return MEMBERSHIP_PAYMENT_CONTEXT_RE.test(asString(value)); }
 function positiveNumericAmount(value) { const amount = Number(value); return Number.isFinite(amount) && amount > 0 ? amount : null; }
 
@@ -696,8 +698,9 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   const analysis = evidence.analysis || {};
   const route = analysis.ops_route || evidence.paymentOpsRoute || classifyPaymentOpsRoute({ source_context: evidence.sourceContext, context_text: evidence.paymentContextText });
   const extraction = analysis.extraction || {};
-  const isMembership = route.should_alert !== true
-    && (route.topic === "membership" || hasMembershipPaymentContext(evidence.paymentContextText));
+  const hint = membershipReviewHint(evidence, route, result);
+  const isMembership = Boolean(hint) || (route.should_alert !== true
+    && (route.topic === "membership" || hasMembershipPaymentContext(evidence.paymentContextText)));
   const threadId = isMembership ? membershipOpsThreadId(env) : paymentOpsThreadId(env);
   const purpose = asString(analysis.payment_intelligence?.inferred_label) || membershipInferenceLabel(route.inference) || (isMembership ? "Membership / Renewal" : "Payment / Service");
   const summary = paymentProofOpsSummary({ customer: { display_name: evidence.payerName, ...analysis.customer }, extraction, intelligence: analysis.payment_intelligence, copy: PAYMENT_PROOF_OPS_COPY_TH });
@@ -726,26 +729,32 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
     nextStep = isMembership ? "ตรวจลูกค้าและประเภทสมาชิกก่อนยืนยันเงินเข้า (Official Verify)" : "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
   }
   const twin = route.should_alert !== true && analysis.web_slip_twin;
+  // The LINE payment group carries customer slips and model payouts alike, and the sender is not the payer.
+  const directionUnknown = evidence.sourceType === "group" && route.should_alert !== true && !twin
+    && analysis.classification?.image_class === "bank_transfer_slip" && unresolved && analysis.proof_precheck?.status !== "duplicate";
+  if (directionUnknown) nextStep = "ดูว่าเป็นเงินลูกค้าเข้า หรือเงินจ่ายโมเดล ถ้าเป็นเงินจ่ายโมเดล อย่ากดยืนยันเงินเข้า";
+  if (hint) nextStep = "ตรวจแชตและประวัติสมาชิก หากตรงกันให้เลือก «ค่าสมาชิก» ใน Admin แล้วตรวจผู้ชำระ แพ็กเกจ และยอดเข้าธนาคาร หากไม่ชัดเจนให้ถามลูกค้าก่อน";
   const text = twin ? webTwinOpsText(evidence, result, summary, customer, twin) : [
+    hint ? "🧾 พบลูกค้าแล้ว · รอตรวจค่าสมาชิก" :
     analysis.classification?.image_class === "bank_transfer_slip"
-      ? (unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
+      ? (directionUnknown ? "↔️ สลิปจากกลุ่ม LINE · ยังไม่รู้ว่าเงินเข้าหรือจ่ายโมเดล" : unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
     `ลูกค้า: ${customer}`,
     ...(membershipDetails ? [`ชื่อ LINE: ${membershipDetails.line_display_name || "ยังไม่พบ"}`] : []),
     `ยอด: ${summary.amount}`,
     `สถานะเงิน: ${summary.bankStatus}`,
-    ...(isMembership ? [
+    ...(hint ? [`ยอดตรงกับ ${hint}`, "คาดจากยอดเท่านั้น · ยังไม่เปิดสิทธิ์"] : isMembership ? [
       `แพ็กเกจตามข้อมูลสลิป: ${({ standard: "Standard", premium: "Premium" })[membershipDetails?.package_code] || "รอตรวจสอบ"}`,
       `ประเภทเงิน: ${unresolved ? "รอตรวจสอบ" : category}`,
     ] : []),
-    "ได้รับสลิปแล้ว · รอเช็กยอด",
+    !hint && "ได้รับสลิปแล้ว · รอเช็กยอด",
     `ขั้นต่อไป: ${nextStep}`,
     `เปิดรายการในหลังบ้าน: ${analysis.proof_precheck?.review_url || paymentProofReviewUrl(result.proofId || evidence.proofId)}`,
     ...proofPrecheckLines(analysis.proof_precheck),
-    `ประเภท: ${category}`,
+    !hint && `ประเภท: ${category}`,
     ...(!isMembership ? paymentJobCorrelationLines(analysis) : []),
     `ที่มา: ${evidence.sourceType === "user" ? "แชต LINE OA" : "กลุ่มชำระเงิน LINE"}`,
     `รหัสหลักฐาน: ${evidence.proofId}`,
-    unresolved ? `เบาะแสเท่านั้น: ${purpose}` : `ผลจัดประเภท: ${purpose} (${route.reason})`,
+    hint ? "" : unresolved ? `เบาะแสเท่านั้น: ${purpose}` : `ผลจัดประเภท: ${purpose} (${route.reason})`,
   ].filter(Boolean).join("\n");
   const notificationPurpose = paymentNotificationPurpose({ isMembership, settlementStatus: settlement?.status });
   const main = await sendOpsMessage(env, { chatId, threadId, flow: isMembership ? "membership" : "payment_proof", text, eventKey: evidence.proofId, purpose: notificationPurpose });

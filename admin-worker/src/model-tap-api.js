@@ -2,8 +2,8 @@
 // so the model taps once; accepting or declining a job always needs its own tap on the page.
 import { readBoundedTravelBody, travelError, travelJson } from '../../shared/model-travel-store.mjs';
 import { MODEL_TAP_PATH, readTapLink, recordTap } from '../../shared/model-line-checkin.mjs';
-import { ETA_CHOICES, jobView, scopeField, stepsOn } from '../../shared/model-line-steps.mjs';
-import { caretaker, tapPage } from '../../shared/model-line-page.mjs';
+import { ETA_CHOICES, jobBrief, jobView, stepsOn } from '../../shared/model-line-steps.mjs';
+import { tapPage } from '../../shared/model-line-page.mjs';
 import { escapeTelegram, ictClock, jobLink, sendOwnerSafetyMessage } from '../../shared/model-safety-alert.mjs';
 import { helpMessage, jobContext } from './model-help-api.js';
 import { handleModelReconfirmRequest } from './model-reconfirm-runtime.js';
@@ -77,9 +77,9 @@ async function answer(request, env, now, worker, ctx) {
   // The safety record comes first: a payment or system problem below must never lose it.
   const saved = safety ? await recordTap(env, link, now) : null;
   if (saved?.first && now - link.expected >= LATE_MS) await tell(`✅ ${name} กด "${LABEL[link.kind]}" แล้ว ${ictClock(now)} น.`, 'model_safety_answered');
-  if (!steps) { if (!safety) throw travelError('tap_invalid', 400); return travelJson({ ok: true }); }
+  if (!steps) { if (!safety && body.a !== 'view') throw travelError('tap_invalid', 400); return travelJson({ ok: true }); }
 
-  const view = session => jobView(session, { times: jobTimes(session), who: caretaker(link.world), scope: record?.fields[scopeField(env)] });
+  const view = session => jobView(session, { times: jobTimes(session), ...jobBrief(record?.fields) });
   let client, session;
   try { client = await jobClient(env, link, worker, ctx, now); session = await client.current(); }
   catch (error) { if (safety) return travelJson({ ok: true }); throw error; }
@@ -96,7 +96,7 @@ async function answer(request, env, now, worker, ctx) {
     const stuck = failed || link.kind === 'left' && !WENT_HOME.includes(session.normalized_state);
     if (stuck && (link.kind === 'travel' || saved?.first)) await tell([`<b>${name} กด "${LABEL[link.kind]}" แล้ว แต่ขั้นตอนงานยังไม่ขยับ</b>`,
       `ขั้นตอนตอนนี้: ${escapeTelegram(session.normalized_state)}${failed ? ` · ${escapeTelegram(failed)}` : ''}`, 'เปิดงานเพื่อเช็กยอดหรือปิดงาน', jobLink(link.session_id)].join('\n'), 'model_step_stuck');
-    return travelJson({ ok: true, view: stuck ? { big: 'รับทราบครับ', title: `${caretaker(link.world)}จะดูต่อให้`, buttons: [], help: link.kind !== 'left' } : view(session) });
+    return travelJson({ ok: true, view: stuck ? { big: 'รับทราบครับ', title: 'เปอร์จะดูต่อให้', buttons: [], help: link.kind !== 'left' } : view(session) });
   }
   if (body.a === 'step') {
     const current = view(session), eta = body.action === 'send_eta';

@@ -208,7 +208,9 @@ async function separatePayoutProofs(env, proofs) {
     const hash = safeText(note.evidence_sha256 || f.evidence_sha256 || f.image_sha256, 65).toLowerCase();
     const hits = new Map([...(keys.get("id:" + id) || []), ...(keys.get("hash:" + hash) || [])]);
     const group = note.source_type === "group" || note.source_context === "allowlisted_payment_group";
-    if (!unavailable && !hits.size && !group) continue;
+    // จ่าย on the proof itself is the owner saying this is money out.
+    const markedOut = f["ประเภทหลักฐาน"] === "จ่าย";
+    if (!unavailable && !hits.size && !group && !markedOut) continue;
     const [entry] = hits.values();
     const amount = positiveAmount(f.amount_thb ?? note.extraction?.amount_thb);
     const payout = positiveAmount(entry?.amount);
@@ -1620,7 +1622,13 @@ function parseNote(value) {
   if (!/^schema=mmd_(?:web|shop)_payment_proof_v1(?:;|$)/.test(raw)) return {};
   const note = {};
   for (const part of raw.split(";")) {
-    const match = /^\s*(schema|r2_key|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    const match = /^\s*(schema|r2_key|evidence_sha256|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    if (match?.[1] === "evidence_sha256") {
+      // Ambiguous or malformed metadata must never authorize extraction.
+      note.evidence_sha256 = !Object.hasOwn(note, "evidence_sha256") && /^[a-f0-9]{64}$/i.test(match[2])
+        ? match[2].toLowerCase() : "";
+      continue;
+    }
     if (!match || Object.hasOwn(note, match[1])) continue;
     note[match[1]] = match[2];
   }

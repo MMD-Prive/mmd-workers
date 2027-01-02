@@ -182,3 +182,100 @@ test("cross-origin callers outside the configured Model Hub origin are rejected"
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { ok: false, error: "origin_not_allowed" });
 });
+
+test("HITO pages deliver only the permitted guide and never write ACK", async () => {
+  for (const page of ["model", "confirmation"]) {
+    const url = MODEL_JOB_DAY_GUIDE_STATUS_PATH + "/" + page;
+    assert.ok(isModelJobDayGuideRequest(url));
+    assert.equal((await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" + url), env)).status, 401);
+    assert.equal((await handleModelJobDayGuideRequest(request(url, {method:"POST"}), env)).status, 405);
+    for (const [pub, priv, query, expected, status = "active"] of [
+      [true,false,"","CURATED"], [false,true,"","SĪGIL"],
+      [true,false,"?lane=sigil",null], [false,true,"?lane=curated",null],
+      [true,true,"?lane=curated","CURATED"], [true,true,"?lane=sigil","SĪGIL"],
+      [true,true,"?lane=sigil&lane=curated",null], [false,false,"",null],
+      [false,"true","",null], [true,true,"",null,"suspended"], [true,true,"",null,""],
+    ]) {
+      await withMockFetch(async (_,init) => {
+        assert.equal(init?.method || "GET", "GET");
+        return Response.json(modelRecord({status,can_work_public:pub,can_work_private:priv}));
+      }, async () => {
+        const probe = await handleModelJobDayGuideRequest(request(url + query, {method:"HEAD"}), env);
+        assert.equal(probe.status, expected ? 204 : 403);
+        assert.equal(probe.headers.get("x-model-guide-access"), expected ? "allowed" : null);
+        const res = await handleModelJobDayGuideRequest(request(url + query), env);
+        assert.equal(res.status, expected ? 200 : 403);
+        assert.match(res.headers.get("cache-control"), /no-store/);
+        const html = await res.text();
+        if (!expected) return assert.doesNotMatch(html, /base64|CURATED|SĪGIL/);
+        assert.ok(html.includes("<title>" + (page === "model" ? "MY MODEL GUIDE" : "Job Confirmation") + " · " + expected + "</title>"));
+        assert.ok(!html.includes(expected === "CURATED" ? "SĪGIL" : "CURATED"));
+      });
+    }
+  }
+});
+
+test("HITO access probes cannot enable links anonymously or update ACK", async () => {
+  const path = MODEL_JOB_DAY_GUIDE_STATUS_PATH;
+  for (const suffix of ["/model", "/confirmation"]) {
+    const res = await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" + path + suffix, { method:"HEAD" }), env);
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get("x-model-guide-access"), null);
+  }
+  for (const suffix of ["", "/ack"]) {
+    assert.equal((await handleModelJobDayGuideRequest(request(path + suffix, {method:"HEAD"}), env)).status, 405);
+  }
+  const script = await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" + path + "/link.js"), env);
+  assert.match(script.headers.get("content-type"), /javascript/);
+  assert.doesNotMatch(await script.text(), /CURATED|SĪGIL|base64/);
+});
+
+test("R5 mounts the guide after the shell is replaced and drops stale grants", async () => {
+  const response = await handleModelJobDayGuideRequest(new Request("https://mmdbkk.com" +
+    MODEL_JOB_DAY_GUIDE_STATUS_PATH + "/link.js"), env);
+  const { runInNewContext } = await import("node:vm");
+  const events = {}, pending = [], shell = { isConnected: true };
+  let visible = false, rendered = false, onRender;
+  const link = { href: MODEL_JOB_DAY_GUIDE_STATUS_PATH + "/model",
+    removeAttribute() {}, remove() { visible = false; } };
+  const nav = { hidden: true, matches: () => true, querySelector: () => link };
+  const history = { isConnected: true, after(a) { assert.equal(a, link); visible = true; } };
+  const listen = (name, fn) => { events[name] = fn; };
+  const document = {
+    currentScript: { previousElementSibling: nav }, addEventListener: listen,
+    querySelector: selector => selector === "[data-r5-fold-shell]" ? shell :
+      selector === "a[data-r5-history-link]" && rendered ? history : null,
+  };
+  runInNewContext(await response.text(), {
+    document, window: { addEventListener: listen }, AbortSignal,
+    MutationObserver: class { constructor(fn) { onRender = fn; } observe() {} disconnect() {} },
+    fetch(url, options) {
+      assert.equal(url, link.href);
+      assert.equal(options.method, "HEAD");
+      return new Promise(resolve => pending.push(resolve));
+    },
+  });
+  const answer = async (status, grant) => {
+    pending.shift()(new Response(null, {status, headers: {"x-model-guide-access": grant}}));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await events.pageshow();
+  assert.equal(pending.length, 0);
+  shell.isConnected = false;
+  rendered = true;
+  onRender();
+  assert.equal(visible, false);
+  await answer(204, "allowed");
+  assert.equal(visible, true);
+  events.pagehide();
+  assert.equal(visible, false);
+  events.pageshow();
+  events.visibilitychange();
+  await answer(204, "allowed");
+  assert.equal(visible, false);
+  await answer(403, "");
+  assert.equal(visible, false);
+  events.pageshow();
+  await answer(204, "");
+  assert.equal(visible, false);
+});

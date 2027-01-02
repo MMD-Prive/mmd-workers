@@ -1641,10 +1641,12 @@ test("unresolved Status Verify submits evidence with its session binding", async
   assert.equal(form.removed, undefined);
   assert.match(notices.at(-1), /ยังยืนยันไม่ได้ว่าคำขอเข้าคิว/);
   requestId = "IMR-0123456789ABCDEF0123";
+  form.children[0].children[0].value = " test@example.com ";
+  form.children[1].children[0].value = " 0812345678 ";
   await form.submit({ preventDefault() {} });
   assert.deepEqual(requests.slice(-1), [{
     url: "/member/api/liff/recovery", method: "POST", credentials: "same-origin",
-    body: { nickname: "Fixture", recovery_binding: "fixture-session-binding" },
+    body: { email: "test@example.com", phone: "0812345678", nickname: "Fixture", recovery_binding: "fixture-session-binding" },
   }]);
   assert.equal(form.removed, true);
   assert.equal(notices.at(-1), "ส่งข้อมูลให้เปอร์ตรวจแล้วครับ · เลขคำขอ " + requestId);

@@ -2398,8 +2398,8 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
           event.preventDefault();
           if (busy) return;
           const evidence = fields.map(input => [input.name, input.value.trim()]).filter(([, value]) => value);
-          if (evidence.length < 1 || evidence.length > 2) {
-            show("กรอกข้อมูลเดิม 1–2 อย่างเพื่อให้เปอร์ช่วยตรวจบัญชีครับ");
+          if (evidence.length < 1) {
+            show("กรอกข้อมูลเดิมอย่างน้อย 1 ช่องเพื่อให้เปอร์ช่วยตรวจบัญชีครับ");
             return;
           }
           setBusy(true);

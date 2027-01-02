@@ -8,6 +8,7 @@ import {
   isRenewalRoute,
   renderRenewalResponse,
 } from "./renderers/single-renewal-renderer.js";
+import { dispatch } from "./private-lead.mjs";
 import { KenjiModelIdempotency } from "./kenji-model-idempotency.js";
 import {
   handleKenjiConversationShadowReceipt,
@@ -1917,7 +1918,7 @@ function getStableLineMessageId(event = {}) {
   return asString(event?.message?.id || event?.webhookEventId);
 }
 
-async function sha256Hex(value) {
+export async function sha256Hex(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value || "")));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -4029,6 +4030,14 @@ export async function processDurableLineCardUnsend(eventId, env = {}, subjectHas
 export default {
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/__internal/private-lead/ack") {
+      if (request.method !== "POST" || !hasServiceBindingAuth(request, ["telegram-worker"]) ||
+          !env.AUTH_SERVICE_LINE_TO_TELEGRAM ||
+          request.headers.get("authorization") !== "Bearer " + env.AUTH_SERVICE_LINE_TO_TELEGRAM)
+        return json({ok:false},403);
+      const {subject,token} = await request.json();
+      return json({ok:await dispatch(env,{action:"ack",subject,token})});
+    }
     if (url.pathname === NOTICE_RPC) {
       if (!hasServiceBindingAuth(request, ["admin-worker"]) || !hasBearerInternalAuth(request, env)) {
         return json({ ok: false, error: "internal_auth_required" }, 401);

@@ -42,6 +42,6 @@ export function checkinMessage(kind, link, clock) {
   const label = { offer: 'ดูงาน', ack: 'ดูงาน', travel: 'ออกเดินทางแล้ว', arrived: 'ถึงแล้ว', left: 'กลับแล้ว' }[kind];
   return { type: 'template', altText: text, template: { type: 'buttons', text, actions: [
     { type: 'uri', label, uri: link + (['offer', 'ack'].includes(kind) ? '&a=view' : '&a=ok') },
-    ...(['offer', 'ack'].includes(kind) ? [] : [{ type: 'uri', label: 'ช่วยด้วย', uri: link + '&a=help' }]),
+    ...(['offer', 'ack'].includes(kind) ? [] : [{ type: 'uri', label: 'Help!', uri: link + '&a=help' }]),
   ] } };
 }

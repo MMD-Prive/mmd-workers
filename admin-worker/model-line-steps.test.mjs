@@ -10,7 +10,7 @@ const labels = result => result.view.buttons.map(button => button.label);
 test('the whole job, one button at a time, and payment still guards the start', () => world({ state: 'offered' }, async (w, f) => {
   assert.equal((await w.watch(Date.now())).asked, 1);
   let url = w.card()[0], r = await w.post(url, { a: 'view' });
-  assert.deepEqual(labels(r), ['รับงาน', 'ไม่รับ']); assert.deepEqual([r.view.place, r.view.scope, r.view.pay], ['ร้านอาหารย่านสาทร', 'กินข้าวอย่างเดียว ไม่ถ่ายรูป', '5,000 บาท']); assert.equal(f.model_session_state, 'offered', 'looking accepts nothing');
+  assert.deepEqual(labels(r), ['รับงาน', 'ไม่รับ']); assert.deepEqual([r.view.place, r.view.scope, r.view.pay], ['ร้านอาหารย่านสาทร\nจุดนัด หน้าร้าน', 'กินข้าวอย่างเดียว ไม่ถ่ายรูป', '5,000 บาท']); assert.equal(f.model_session_state, 'offered', 'looking accepts nothing');
   r = await w.step(url, 'accept_job'); assert.equal(f.model_session_state, 'confirmed', JSON.stringify(r));
   if (r.view.buttons[0]?.action === 'acknowledge_reconfirm') r = await w.step(url, 'acknowledge_reconfirm');
   assert.equal((await w.watch(Date.now())).asked, 1); url = w.card()[0];
@@ -29,7 +29,7 @@ test('payment is asked again at the moment of starting', () => world({ state: 'f
   await w.watch(Date.parse(f.end_time)); const r = await w.step(w.card()[0], 'start_work');
   assert.equal(r.ok, false); assert.equal(r.error, 'payment_not_confirmed'); assert.equal(f.model_session_state, 'final_payment_confirmed');
 }));
-test('an offer that does not say what the job is cannot be accepted', () => world({ state: 'offered', fields: { model_job_scope: '' } }, async (w, f) => {
+test('an offer that does not say what the job is cannot be accepted', () => world({ state: 'offered', fields: { note: '[MMD Model Remark v1] {"text":"","meeting_point":"Lobby"}' } }, async (w, f) => {
   await w.watch(Date.now()); const url = w.card()[0], r = await w.post(url, { a: 'view' });
   assert.deepEqual(labels(r), ['ไม่รับ']); assert.match(r.view.note, /งานนี้ทำอะไรบ้าง/);
   await w.step(url, 'accept_job'); assert.equal(f.model_session_state, 'offered');
@@ -59,8 +59,8 @@ test('the day before: one card, one acknowledgement, then nothing to press', () 
     w.env.MODEL_LINE_STEPS_ENABLED = 'false'; await pushModelReconfirm(w.env, w.record, false); assert.equal(w.pushed[1].messages.length, 2, 'unchanged when off');
   });
 });
-test('SĪGIL jobs get their own page, without the other brand or Per by name', () => world({ state: 'offered', fields: { model_work_lane: 'private_model' } }, async (w, f) => {
+test('SĪGIL jobs get their own page, without the other brand', () => world({ state: 'offered', fields: { model_work_lane: 'private_model' } }, async (w, f) => {
   await w.watch(Date.now()); const html = await (await w.request(new Request(w.card()[0]))).text(), copy = html.replace(/url\([^)]*\)/g, '');
-  assert.match(copy, /class="sigil"/); assert.doesNotMatch(copy, /MMD|เปอร์|ทีมงาน/); assert.doesNotMatch(html, /https?:\/\//);
-  f.model_session_state = 'met_customer'; const r = await w.post(w.card()[0], { a: 'view' }); assert.doesNotMatch(JSON.stringify(r), /เปอร์|MMD/);
+  assert.match(copy, /class="word sigil"/); assert.doesNotMatch(copy, /MMD|ทีมงาน/); assert.deepEqual(html.match(/https?:\/\/[^"']+/g), ['https://line.me/ti/p/LpWd-MVcJA']);
+  f.model_session_state = 'met_customer'; const r = await w.post(w.card()[0], { a: 'view' }); assert.doesNotMatch(JSON.stringify(r), /MMD/);
 }));

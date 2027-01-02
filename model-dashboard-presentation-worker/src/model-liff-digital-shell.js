@@ -239,6 +239,9 @@ export function modelLiffDigitalBootstrapHtml({
       ? "ข้อมูลและรูปใช้ประกอบการพิจารณางาน ไม่ได้เปิดเป็นโปรไฟล์สาธารณะ"
       : "กำลังเตรียมงานและโปรไฟล์ของคุณ";
   const pageTitle = selectedJobMode ? "MY MODEL · งานที่เลือกคุณ" : publicJobApplicant ? "MY MODEL · พี่เปอร์ดูแลงานให้" : "MY MODEL";
+  // Only the plain R5 dashboard may hand off. Never replay a callback or job URL.
+  const allowLineHandoff = primary && foldAfterVerify && !photos && !returnTo && !jobBoard && !selectedSessionId
+    && fallback === "https://miniapp.line.me/" + liffId;
   const initOptions = primary ? `{liffId:${safeId}}` : `{liffId:${safeId},withLoginOnExternalBrowser:true}`;
 
   return `<!doctype html>
@@ -261,13 +264,13 @@ export function modelLiffDigitalBootstrapHtml({
     ${publicJobApplicant ? '<div class="mmd-welcome-art"><img src="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6abe018f9cd0657b75e96242_Bangkok%2027-p-800.webp" alt="" width="500" height="281" decoding="async"/><span>MY MODEL</span></div>' : ""}
     <p class="mmd-digital-kicker">${kicker}</p>
     <h1 class="mmd-digital-title">${title}</h1>
-    <p class="mmd-digital-sub">${copy}</p>
+    <p class="mmd-digital-sub" id="handoff-sub">${copy}</p>
     ${publicJobApplicant ? '<ol class="mmd-welcome-steps" aria-label="ขั้นตอนเริ่มต้น"><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>ส่งข้อมูล</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>เปอร์ดูให้</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3"/></svg><span>คุยต่อ</span></li></ol>' : ''}
     <section class="mmd-digital-card" aria-live="polite">
       <div class="mmd-digital-row">
         <span class="mmd-digital-orb" aria-hidden="true"></span>
         <div>
-          <strong id="status">${statusLead}</strong>\n          <p>${statusHelp}</p>
+          <strong id="status">${statusLead}</strong>\n          <p id="handoff-help">${statusHelp}</p>
         </div>
       </div>
       <div class="mmd-digital-meter" id="loading-meter" aria-hidden="true"><span></span></div>
@@ -327,11 +330,41 @@ export function modelLiffDigitalBootstrapHtml({
 
 ${MODEL_JSON_DEADLINE_RUNTIME}
 
+  ${allowLineHandoff ? `
+  // Capture before init: the SDK can remove callback parameters.
+  var plainLineEntry=window.location && window.location.pathname==="/sigil/model/dashboard"
+    && !window.location.search && !window.location.hash
+    && /\\bLine[/]/i.test(window.navigator && window.navigator.userAgent || "");
+  function openRegisteredMiniApp(){
+    try{
+      if(!plainLineEntry || typeof window.liff.isInClient!=="function" || window.liff.isInClient()!==false)return false;
+      var key="my-model:line-handoff:v1";
+      var now=Date.now();
+      var recent=now-Number(window.sessionStorage.getItem(key)||0)<120000;
+      if(!recent){
+        window.sessionStorage.setItem(key,String(now));
+        window.location.replace(${safeFallback});
+      }
+      // LINE can keep this webview alive under the Mini App. Elapsed time
+      // tells us nothing about the result. Leave a manual link on return.
+      if(meter)meter.hidden=true;
+      pill.textContent="MY MODEL";
+      document.getElementById("handoff-sub").hidden=true;
+      status.textContent="ถ้าแอปยังไม่เปิด ให้กดปุ่มด้านล่าง";
+      document.getElementById("handoff-help").textContent="ถ้าใช้งานเสร็จแล้ว ปิดหน้านี้ได้เลยครับ";
+      detail.textContent="";
+      fallback.textContent="เปิด MY MODEL";
+      fallback.hidden=false;
+      return true;
+    }catch(_){return false;}
+  }` : ""}
   async function continueIntoApp(){
     try{
       fallback.hidden=true;
       if(meter)meter.hidden=false;
+      ${allowLineHandoff ? "var initializing=true;" : ""}
       await initializeLine();
+      ${allowLineHandoff ? "initializing=false;" : ""}
       pill.textContent=${JSON.stringify(readyPill)};
       status.textContent=${JSON.stringify(success)};
       ${jobBoardScript}
@@ -347,6 +380,7 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
     }catch(error){
       // Never echo SDK errors: they can include credential-bearing URLs.
       var code=String(error&&error.message||"");
+      ${allowLineHandoff ? 'if((code==="id_token_missing" || (initializing && code!=="line_init_timeout" && !code.startsWith("line_sdk_"))) && openRegisteredMiniApp())return;' : ""}
       var safeCode=code==="identity_review_required"?code:/^line_(sdk_timeout|sdk_unavailable|init_timeout)$/.test(code)?code:code==="model_job_request_timeout"?code:code==="selected_job_owner_confirmation_timeout"?code:"line_connection_failed";
       showFailure(safeCode);
       if(${JSON.stringify(preserveJob)}){

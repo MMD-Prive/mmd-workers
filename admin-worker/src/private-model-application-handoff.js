@@ -120,7 +120,7 @@ export async function maybeHandlePrivateModelAdminRequest(request, env = {}, pri
   if (path === PAGE_PATH && (method === "GET" || method === "HEAD") && wantsPrivate) {
     const actor = await readAllowedActor(request, env);
     if (!actor) return priorResponse;
-    const response = html(renderPrivateReviewPage());
+    const response = html(renderPrivateReviewPage(actor.id === "per" && actor.role === "owner" && actor.auth_method === "credential"));
     return method === "HEAD" ? new Response(null, { status: 200, headers: response.headers }) : response;
   }
 
@@ -519,7 +519,7 @@ function safeModelSummary(model) {
   };
 }
 
-export function renderPrivateReviewPage() {
+export function renderPrivateReviewPage(canMatch = false) {
   return String.raw`<!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private Model Review | MMD</title>
 <style>
@@ -536,7 +536,47 @@ ${applicationStyle(true)}
   function load(){fetchJson('/v1/admin/model-applications?application_type=private_model&limit=50').then(function(d){var items=d.applications||[];if(!items.length){list.innerHTML='<div class="empty">ยังไม่มี Private Model application ใน queue</div>';return}list.innerHTML=items.map(function(a){return '<button class="row" data-id="'+esc(a.application_id)+'"><strong>'+esc(a.nickname||a.application_id)+'</strong><div class="meta">'+esc(a.submitted_at||'')+'</div>'+chip(a.review_status)+chip(a.handoff_status)+'</button>'}).join('');Array.prototype.forEach.call(list.querySelectorAll('[data-id]'),function(btn){btn.onclick=function(){select(btn.getAttribute('data-id'),btn)}});mountApplications(list,items,fetchJson,true)}).catch(function(e){list.innerHTML='<div class="empty">'+esc(e.message)+'</div>'})}
   function select(id,btn){selected=id;Array.prototype.forEach.call(list.querySelectorAll('.row'),function(x){x.classList.remove('active')});if(btn)btn.classList.add('active');detail.innerHTML='<div class="empty">กำลังโหลด…</div>';fetchJson('/v1/admin/model-applications/'+encodeURIComponent(id)).then(render).catch(function(e){detail.innerHTML='<div class="empty">'+esc(e.message)+'</div>'})}
   function field(label,value){return '<div class="fact"><b>'+esc(label)+'</b><span>'+esc(value||'—')+'</span></div>'}
-  function render(d){var a=d.application||{};var model=a.canonical_model||null;var assets=(a.assets||[]).filter(function(x){return x.reviewable});detail.innerHTML='<div class="eyebrow">'+esc(a.application_id)+'</div><h2>'+esc(a.nickname||'Private Model')+'</h2><div>'+chip(a.status)+chip(a.review_status)+chip(a.handoff_status)+'</div><h3>APPLICATION</h3><div class="facts">'+field('Age',a.age)+field('Height / Weight',(a.height_cm||'—')+' / '+(a.weight_kg||'—'))+field('Occupation',a.occupation)+field('Location',a.location)+field('Phone',a.phone)+field('LINE',a.line_id)+field('Instagram',a.instagram)+field('MMD MODEL',model?(model.working_name+(model.line_linked?' · LINE linked':' · waiting LINE')):'จะสร้างเมื่อ Approve')+'</div><h3>PROFILE</h3><div class="copy">'+esc([a.intro,a.experience,a.skills,a.strengths].filter(Boolean).join('\n\n')||'—')+'</div><h3>FILES</h3><div class="assets">'+(assets.length?assets.map(function(x){return '<a class="asset" target="_blank" rel="noopener" href="'+esc(x.url)+'"><b>'+esc(x.role||x.kind||'file')+'</b><div class="small">'+esc(x.file_name||'open')+'</div></a>'}).join(''):'<div class="small">ไม่มีไฟล์ที่พร้อม review</div>')+'</div><h3>OWNER DECISION</h3><textarea class="note" id="note" placeholder="Internal note (optional)"></textarea><div class="actions"><button class="primary" data-decision="approve">Approve → MMD MODEL + LINE Published</button><button data-decision="screening">Keep in screening</button><button class="danger" data-decision="reject">Reject</button></div><div id="result"></div>';Array.prototype.forEach.call(detail.querySelectorAll('[data-decision]'),function(b){b.onclick=function(){decide(b.getAttribute('data-decision'),b)}})}
+  function drivePicker(a){
+    const panel=document.getElementById('drivePicker');
+    if(!panel)return;
+    const query=panel.querySelector('input'), results=panel.querySelector('[role=status]');
+    query.value=a.nickname||'';
+    const request=payload=>fetchJson('/v1/admin/model-applications/'+encodeURIComponent(a.application_id)+'/decision',
+      {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+    panel.querySelector('button').onclick=async function(){
+      this.disabled=true;
+      results.textContent='กำลังค้นหา…';
+      try{
+        const data=await request({decision:'search_private_drive',query:query.value});
+        results.textContent=data.items.length?'ตรวจชื่อและรูปในโฟลเดอร์ก่อนจับคู่':'ไม่พบโฟลเดอร์ที่อนุมัติ ลองใช้ชื่อที่ใช้ทำงานใน Drive';
+        for(const item of data.items){
+          const row=document.createElement('p'), link=document.createElement('a'), button=document.createElement('button');
+          link.href='https://drive.google.com/drive/folders/'+encodeURIComponent(item.id);
+          link.target='_blank';link.rel='noopener noreferrer';link.textContent=(item.path||item.name)+' · '+item.lane+
+            (item.priority==='primary'?' · หลัก':item.priority==='fallback'?' · สำรอง':'')+' ↗';
+          button.textContent=data.model?'ผูกโฟลเดอร์กับโปรไฟล์เดิม':'จับคู่กับใบสมัครนี้';button.className='primary';
+          row.append(link,document.createElement('br'),button);results.append(row);
+          button.onclick=async()=>{
+            if(selected!==a.application_id || !confirm('จับคู่ '+a.nickname+' กับ '+link.textContent+' โดยคงสถานะและไม่ส่ง LINE ใช่ไหม'))return;
+            results.textContent='กำลังตรวจสอบ…';
+            try{
+              await request({decision:'match_private_drive',folder:item.id,name:item.name,path:item.path,model:data.model,confirm:true});
+              if(panel.isConnected && selected===a.application_id){
+                if(data.model)results.textContent='ผูกโฟลเดอร์กับโปรไฟล์เดิมแล้ว';
+                else select(selected,list.querySelector('.row.active'));
+              }
+            }catch(e){results.textContent=e.message}
+          };
+        }
+      }catch(e){results.textContent=e.message}finally{this.disabled=false}
+    };
+  }
+  function render(d){var a=d.application||{};if(a.application_id!==selected)return;
+    const ready=a.review_status==='accepted' && a.handoff_status==='ready' && a.canonical_model && !a.canonical_model.line_linked;
+    const pending=!a.canonical_model && !['accepted','rejected'].includes(a.review_status) && !['ready','linked'].includes(a.handoff_status);
+    const picker=${canMatch} && (ready || pending)
+      ? '<details class="drive-match" id="drivePicker"><summary>จับคู่กับโปรไฟล์เดิมใน Drive</summary><p>ค้นด้วยชื่อใน Drive หรือชื่อที่ใช้ทำงาน ซึ่งอาจต่างจากชื่อในใบสมัคร การจับคู่จะไม่เปลี่ยนสถานะหรือส่ง LINE</p><input aria-label="ชื่อหรือชื่อโฟลเดอร์" maxlength="100"><button class="primary">ค้นหาใน Drive</button><p role="status"></p></details>' : '';
+    var model=a.canonical_model||null;var assets=(a.assets||[]).filter(function(x){return x.reviewable});detail.innerHTML='<div class="eyebrow">'+esc(a.application_id)+'</div><h2>'+esc(a.nickname||'Private Model')+'</h2><div>'+chip(a.status)+chip(a.review_status)+chip(a.handoff_status)+'</div><h3>APPLICATION</h3><div class="facts">'+field('Age',a.age)+field('Height / Weight',(a.height_cm||'—')+' / '+(a.weight_kg||'—'))+field('Occupation',a.occupation)+field('Location',a.location)+field('Phone',a.phone)+field('LINE',a.line_id)+field('Instagram',a.instagram)+field('MMD MODEL',model?(model.working_name+(model.line_linked?' · LINE linked':' · waiting LINE')):'ยังไม่ได้จับคู่')+'</div>'+picker+'<h3>PROFILE</h3><div class="copy">'+esc([a.intro,a.experience,a.skills,a.strengths].filter(Boolean).join('\n\n')||'—')+'</div><h3>FILES</h3><div class="assets">'+(assets.length?assets.map(function(x){return '<a class="asset" target="_blank" rel="noopener" href="'+esc(x.url)+'"><b>'+esc(x.role||x.kind||'file')+'</b><div class="small">'+esc(x.file_name||'open')+'</div></a>'}).join(''):'<div class="small">ไม่มีไฟล์ที่พร้อม review</div>')+'</div><h3>OWNER DECISION</h3><textarea class="note" id="note" placeholder="Internal note (optional)"></textarea><div class="actions"><button class="primary" data-decision="approve">Approve → MMD MODEL + LINE Published</button><button data-decision="screening">Keep in screening</button><button class="danger" data-decision="reject">Reject</button></div><div id="result"></div>';drivePicker(a);Array.prototype.forEach.call(detail.querySelectorAll('[data-decision]'),function(b){b.onclick=function(){decide(b.getAttribute('data-decision'),b)}})}
   function decide(decision,btn){if(!selected)return;var note=document.getElementById('note');var result=document.getElementById('result');btn.disabled=true;result.innerHTML='<div class="result">กำลังดำเนินการ…</div>';fetchJson('/v1/admin/model-applications/'+encodeURIComponent(selected)+'/decision',{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({decision:decision,note:note?note.value:''})}).then(function(d){var html='<div class="result"><b>'+esc(d.decision||'done')+'</b><div class="small">handoff: '+esc(d.handoff_status||'—')+' · next: '+esc(d.next_step||'—')+'</div>';if(d.activation_url){html+='<p><a id="activation" href="'+esc(d.activation_url)+'" target="_blank" rel="noopener" style="color:#d9c29a">LINE Published activation link ↗</a></p><button class="copybtn" id="copy">Copy activation link</button><div class="small">expires '+esc(d.expires_at||'')+'</div>'}html+='</div>';result.innerHTML=html;var copy=document.getElementById('copy');if(copy){copy.onclick=function(){navigator.clipboard.writeText(d.activation_url).then(function(){copy.textContent='Copied'})}}load()}).catch(function(e){result.innerHTML='<div class="result">'+esc(e.message)+'</div>'}).finally(function(){btn.disabled=false})}
   load();
 })();
@@ -634,6 +674,36 @@ function json(data, status = 200) {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store, private",
       "x-mmd-private-model-handoff": "v2",
+    },
+  });
+}
+
+export async function handlePrivateDriveReview(env, body, applicationId) {
+  const { reviewDrive } = await import("./private-drive-review.js");
+  return reviewDrive(env, body, applicationId, {
+    find: findApplicationById, fields: PRIVATE_MODEL_HANDOFF_FIELDS, patch: patchApplication, appendNote,
+    async readModel(env, id) {
+      const record = await airtableGetRecord(env, modelsTable(env), id);
+      return record?.id === id && record.fields && !record.fields[PRIVATE_MODEL_CANONICAL_MODEL_FIELDS.lineUserId];
+    },
+    async attach(env, id, fields) {
+      const url = airtableUrl(env, modelsTable(env) + "/" + id);
+      const result = await airtableRequest(env, url.toString(), {
+        method: "PATCH", headers: {"content-type":"application/json"}, body: JSON.stringify({fields}),
+      });
+      return result?.id === id && result.fields?.drive_folder_id === fields.drive_folder_id;
+    },
+    async lookup(env, folder, model) {
+      const url = airtableUrl(env, modelsTable(env));
+      const conditions = [`{drive_folder_id}="${folder}"`, `{folder_scope_key}="private:drive:${folder}"`,
+        `{folder_scope_key}="exclusive:drive:${folder}"`, `{unique_key}="drive:${folder}"`];
+      if (model) conditions.push(`RECORD_ID()="${model}"`);
+      url.searchParams.set("filterByFormula", "OR(" + conditions.join(",") + ")");
+      url.searchParams.set("maxRecords", "2");
+      for (const field of ["drive_folder_id","folder_scope_key","unique_key","drive_folder_url","source_folder","folder_name"]) {
+        url.searchParams.append("fields[]", field);
+      }
+      return (await airtableRequest(env,url.toString(),{method:"GET"})).records;
     },
   });
 }

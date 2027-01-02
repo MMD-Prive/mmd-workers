@@ -80,7 +80,20 @@ test('activation workflow keeps owner approval, exact SHA and default mode prote
  assert.match(text,/default: approval_boundary_only/);assert.match(text,/environment: member-pages-code-only-owner/);
  assert.match(text,/inputs\.approved_sha == github\.sha/);assert.match(text,/if: inputs.execution_mode == 'renewal-activation'\n\s+env:/);
  assert.match(text,/node scripts\/member-pages-renewal-activation.mjs --execute-approved/);
- assert.deepEqual([...text.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),Array(17).fill('CLOUDFLARE_API_TOKEN'));
+ const profiles=text.match(/^  profiles-4030-upload:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
+ assert.ok(profiles, 'missing profiles upload job');
+ const credentials=source=>[...source.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]);
+ assert.deepEqual(credentials(text),Array(23).fill('CLOUDFLARE_API_TOKEN'));
+ assert.deepEqual(credentials(profiles),['CLOUDFLARE_API_TOKEN']);
+  const recovery=text.slice(text.indexOf('  recovery-4040-release:'));
+  assert.deepEqual(credentials(recovery),['CLOUDFLARE_API_TOKEN']);
+  assert.match(recovery,/needs: \[production-approval\]\s+environment: member-pages-code-only-owner/);
+  assert.match(recovery,/inputs\.execution_mode == 'recovery-4040-release'/);
+ const promotion=text.match(/^  profiles-4030-promote:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
+ assert.ok(promotion);
+ assert.deepEqual(credentials(promotion),['CLOUDFLARE_API_TOKEN']);
+ assert.doesNotMatch(promotion,/renewal-activation|--execute-approved|--upload-approved|rollback/i);
+ assert.doesNotMatch(profiles,/renewal-activation|--execute-approved|promote|rollback/i);
  const home=text.slice(text.indexOf('  my-mmd-home-release:'),text.indexOf('  private-liff-signup-release:'));
  assert.deepEqual([...home.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
  assert.match(home,/inputs.execution_mode == 'my-mmd-home-delta'/);
@@ -104,4 +117,23 @@ test('actual activation checkout rejects dirty files, wrong root and wrong SHA',
   mkdirSync(join(root,'nested'));assert.throws(()=>inspectActivationCheckout(sha,join(root,'nested')));
   writeFileSync(join(root,'untracked.txt'),'fixture');assert.throws(()=>inspectActivationCheckout(sha,root),/dirty activation checkout/);
  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+// The deployment overlay transforms the serialized renderer only.
+import {applyRenewalLayout} from './liff-2027-production-rc/renewal-layout.mjs';
+test('private renewal layout preserves quote, fallback, and non-renewal screens', () => {
+  const original = readFileSync(new URL('./liff-2027-production-rc/signup22-client.js',import.meta.url),'utf8');
+  const head = '<link rel="stylesheet" href="${asset("mobile.css")}"></head><body><main class="phone-screen" data-mmd-app="2027"';
+  const input = 'var LIFF_SIGNUP22_CLIENT = '+JSON.stringify(original)+';\n'+head;
+  const output = applyRenewalLayout(input);
+  const client = JSON.parse(output.split('var LIFF_SIGNUP22_CLIENT = ')[1].split(';\n')[0]);
+  assert.doesNotThrow(() => new Function(client));
+  assert.equal(client.slice(client.indexOf('const termText')),original.slice(original.indexOf('const termText')));
+  assert.equal(client.split('function page(')[0],original.split('function page(')[0]);
+  const page = client.split('function page(')[1].split('const termText')[0];
+  for (const text of ["i === 7 && !pub && MODE === 'renew'",'Hito-SIGIL-Smile.webp','hero.className = originalClass','status.after(guide)','฿1,000','฿2,500','฿10,000','฿20,000','365 วัน','90 วัน']) assert.ok(page.includes(text),text);
+  assert.doesNotMatch(page,/CARE BACK|previewButton|simulation|fetch\\?\(/);
+  assert.ok(output.includes('config.mode === "renew" ?'));
+  assert.throws(()=>applyRenewalLayout(output));
+  assert.throws(()=>applyRenewalLayout(input+input));
 });

@@ -1,5 +1,6 @@
 // Evidence-only LINE job binding. No Payment, verification or settlement writes.
 import { paymentProofIdentity } from "../../shared/payment-proof-precheck.mjs";
+import { slipStages } from "../../shared/slip-words.mjs";
 import { balancePayment } from "../../payments-worker/verified-session-balance.js";
 const text = v => String(v ?? "").trim();
 const ids = v => Array.isArray(v) ? v.map(text) : [];
@@ -73,7 +74,7 @@ export async function bindLineJobEvidence(env, analysis, { proofId, contextText 
       duplicate = { proof_id: text(of.proof_id), proof_record_id: original.id, payment_ref: pay.ref, amount_thb: Number(pay.amount) };
     } else {
       // An amount, a display name, or an inferred stage alone never selects a job.
-      const explicitStages = [/(?:มัดจำ|\bdeposit\b)/i.test(contextText) && "deposit", /(?:ยอดคงเหลือ|ค่าจบ|\bfinal\b|\bbalance\b)/i.test(contextText) && "final", /(?:เต็มจำนวน|\bfull\b)/i.test(contextText) && "full"].filter(Boolean);
+      const explicitStages = slipStages(contextText);
       if (explicitStages.length !== 1 || !analysis.extraction?.payment_ref || !(Number(analysis.extraction?.amount_thb) > 0) || precheck.status !== "clear") return hold("explicit_stage_and_transfer_evidence_required");
       stage = explicitStages[0];
       const existing = analysis.canonical_payment;

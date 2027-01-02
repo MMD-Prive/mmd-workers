@@ -123,6 +123,11 @@ test("queue view safely renders backend values and deep-links into the existing 
   await elements['extract-slip'].listeners.click();
   assert.deepEqual(JSON.parse(calls.findLast(c=>c[1]?.body&&JSON.parse(c[1].body).action==='extract_evidence')[1].body),{action:'extract_evidence',proof_id:'proof_fixture_1'});
   assert.match(elements['extract-status'].textContent,/12,500.00/);
+  assert.match(elements['detail-grid'].textContent,/20 ต.ค. 2569 17:00:00 น. [(]เวลาไทย[)]/);
+  for(const id of ['detail-grid','extract-status']){
+    assert.match(elements[id].textContent,/25 ต.ค. 2569 20:07:00 น. [(]เวลาไทย[)]/);
+    assert.doesNotMatch(elements[id].textContent,/T13:07:00Z/);
+  }
   assert.match(elements['extract-status'].textContent,/ยังไม่ได้บันทึกหรือยืนยันเงินเข้า/);
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(elements['suggestion-list'].children.length,1);
@@ -404,4 +409,24 @@ test("Money Control owner receipt needs one exact proof_id, a confirm step and a
   assert.match(html, /ลิงก์ Proof ID ไม่ชัดเจน/);
   assert.match(html, /wanted!==got/);
   assert.match(html, /ไม่ตรงกับที่ตรวจ/);
+});
+
+test('web scans compare Bangkok days and use image time only for absent dates',async()=>{
+  const dates=['2026-12-20',null,'2026-12-19','2026-12-20T00:01:00+07:00','invalid'];
+  const items=dates.map((paid_at,i)=>({...pendingSlip(String(i)),channel:'web_pay',paid_at,pending_cents:150000}));
+  const {elements}=await sessionUI({ok:true,items},200,'',b=>scanResponse(b,{
+    extraction:{amount_thb:1500,paid_at:'2026-12-19T17:00:00Z'}}));
+  assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 2/);
+  const queue=contentOf(elements.get('q-list'));
+  assert.match(queue,/โอนตามรูป 20 ธ.ค. 2569 00:00:00/);
+  assert.match(queue,/วันที่โอน 20 ธ.ค. 2569(?! [0-9])/);
+  assert.match(queue,/โอน 20 ธ.ค. 2569 00:01:00/);
+  assert.equal(items[1].paid_at,null);
+  assert.match(contentOf(elements.get('slip-totals')),/3,000[.]00 บาท.*ไม่รวมยอด 3 ใบ/);
+});
+test('missing image timestamp and undated LINE slips remain under review',async()=>{
+  const items=[{...pendingSlip('web'),channel:'web_pay',paid_at:null},{...pendingSlip('line'),paid_at:null}];
+  const {elements}=await sessionUI({ok:true,items},200,'',b=>scanResponse(b,b.proof_id==='web'
+    ?{extraction:{amount_thb:1500,paid_at:''}}:{}));
+  assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 0/);
 });

@@ -565,7 +565,16 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   const source=readFileSync(new URL('../.github/workflows/deploy-member-pages-worker-code-only.yml',import.meta.url),'utf8');
   assert.match(source,/^  workflow_dispatch:/m);
   assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run):/m);
-  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,15);
+  const profiles=source.match(/^  profiles-4030-upload:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
+  assert.ok(profiles, 'missing profiles upload job');
+  const shaChecks=text=>(text.match(/inputs\.approved_sha == github\.sha/g)||[]).length;
+  assert.equal(shaChecks(source),21);
+  assert.equal(shaChecks(profiles),1);
+  const promotion=source.match(/^  profiles-4030-promote:\n[\s\S]*?(?=^  [\w-]+:)/m)?.[0];
+  assert.ok(promotion);
+  assert.equal(shaChecks(promotion),1);
+  assert.match(profiles,/^    if: .*inputs\.approved_sha == github\.sha && inputs\.execution_mode == 'profiles-4030-upload'/m);
+  assert.match(profiles,/needs: \[production-approval\]\s+environment: member-pages-code-only-owner/);
   assert.match(source,/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
   const preflight = source.slice(source.indexOf('  production-approval:'), source.indexOf('  release:'));
   assert.match(preflight, /permissions:\s+contents: read\s+actions: read/);
@@ -575,7 +584,19 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
 
   assert.match(source,/EXPECTED_VERSION: \$\{\{ inputs\.expected_version \}\}/);
   assert.match(source,/EXPECTED_DEPLOYMENT: \$\{\{ inputs\.expected_deployment \}\}/);
-  assert.deepEqual([...source.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]),Array(17).fill('CLOUDFLARE_API_TOKEN'));
+  const credentials=text=>[...text.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]);
+  assert.deepEqual(credentials(source),Array(23).fill('CLOUDFLARE_API_TOKEN'));
+  assert.deepEqual(credentials(profiles),['CLOUDFLARE_API_TOKEN']);
+  const recovery=source.slice(source.indexOf('  recovery-4040-release:'));
+  assert.deepEqual(credentials(recovery),['CLOUDFLARE_API_TOKEN']);
+  assert.match(recovery,/needs: \[production-approval\]\s+environment: member-pages-code-only-owner/);
+  assert.match(recovery,/inputs\.execution_mode == 'recovery-4040-release'/);
+  assert.deepEqual(credentials(promotion),['CLOUDFLARE_API_TOKEN']);
+  assert.deepEqual(promotion.split(/^      - /m).filter(step=>credentials(step).length).map(step=>step.split('\n')[0]),
+    ['name: Verify both versions and promote the reviewed profiles patch']);
+  const profileSteps=profiles.split(/^      - /m);
+  assert.deepEqual(profileSteps.filter(step=>credentials(step).length).map(step=>step.split('\n')[0]),
+    ['name: Upload reviewed profiles modules and verify all hashes']);
   const guard=source.slice(source.indexOf('  drive-guard-3864-release:'),source.indexOf('  eta-reader-contracts:'));
   assert.deepEqual([...guard.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
   assert.match(guard,/needs: \[production-approval\]/);

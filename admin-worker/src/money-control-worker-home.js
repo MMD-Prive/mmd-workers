@@ -299,7 +299,7 @@ const PAGE = `<!doctype html>
     if(boundJob(r)&&r.context_issues?.includes('canonical_payment_context_missing'))
       return {kind:'issue',label:'รอตรวจเงินเข้า'};
     if(r.customer_display_state!=='matched'||!r.client_record_id||!r.payment_ref||r.context_loaded!==true||
-       r.can_approve!==true||!Array.isArray(r.context_issues)||r.context_issues.length||r.pending_member_profile||!r.paid_at||
+       r.can_approve!==true||!Array.isArray(r.context_issues)||r.context_issues.length||r.pending_member_profile||!check.transferAt||
        !(Number(r.expected_amount_thb)>0)||Number(r.expected_amount_thb)!==check.amount)
       return {kind:'issue',label:'ข้อมูลหรือยอดอ้างอิงยังไม่ตรงครบ'};
     return {kind:'matched',label:'ลูกค้าและยอดตรง · ยังไม่พบสลิปซ้ำ · รอยืนยันเงินเข้า'};
@@ -320,9 +320,18 @@ const PAGE = `<!doctype html>
     if(data.amount_matches_record===false||Number(amountOf(r))>0&&amount!==Number(amountOf(r)))
       return {issue:'ยอดที่อ่านได้ '+money(amount)+' ไม่ตรงกับรายการ'};
     if(data.amount_matches_record!==true||!Number(amountOf(r)))return {amount,issue:'อ่านได้ '+money(amount)+' · ยังไม่มียอดยืนยันในระบบ'};
-    if(!Number.isFinite(Date.parse(read.paid_at))||Date.parse(read.paid_at)!==Date.parse(r.paid_at))
+    // The extractor returns a validated timestamp. A web form may only record the Bangkok day.
+    const ms=Date.parse(read.paid_at);
+    if(!Number.isFinite(ms)||!/[T].*(Z|[+-][0-9]{2}:[0-9]{2})$/.test(read.paid_at))
       return {amount,issue:'ตรวจวันและเวลาโอน'};
-    return {amount};
+    const web=['web','web_pay','web_upload'].includes(r.channel)||['mmd_web_payment_proof_v1','mmd_shop_payment_proof_v1'].includes(r.source_context);
+    const dayOnly=/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.paid_at);
+    const missing=r.paid_at==null||r.paid_at==='';
+    const matches=missing ? web : dayOnly
+      ? web && new Date(ms+7*3600000).toISOString().slice(0,10)===r.paid_at
+      : Date.parse(r.paid_at)===ms;
+    if(!matches)return {amount,issue:'ตรวจวันและเวลาโอน'};
+    return {amount,transferAt:missing?read.paid_at:r.paid_at};
   }
   function pendingScans(){
     return records.filter(r=>!fixedIssue(r)&&!scans.has(proofKey(r)));
@@ -408,10 +417,25 @@ const PAGE = `<!doctype html>
     if(r.customer_display_state==='matched')return r.verified_customer_display||'ผูกลูกค้าแล้ว · ยังไม่มีชื่อ';
     return pick(r,['client_display','per_rename','remembered_name','client_name','customer_name'])||'ยังไม่ผูกลูกค้า';
   }
+  const thaiDate=new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric'});
+  const thaiClock=new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const dayOnlyValue=value=>/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value);
+  function paymentTime(value){
+    if(!value)return '';
+    const day=dayOnlyValue(value);
+    // Never interpret a missing offset in the operator's device timezone.
+    if(!day&&!/T.*(Z|[+-][0-9]{2}:?[0-9]{2})$/i.test(value))return '';
+    const date=new Date(value);
+    if(!Number.isFinite(date.getTime()))return '';
+    return thaiDate.format(date)+(day?'':' '+thaiClock.format(date)+' น. (เวลาไทย)');
+  }
   function transferTime(r){
-    if(/^\\d{4}-\\d{2}-\\d{2}$/.test(r.paid_at||''))return 'วันที่โอน '+new Date(r.paid_at).toLocaleDateString('th-TH');const when=r.paid_at||r.received_at||r.created_at;
-    if(!when||!Number.isFinite(Date.parse(when)))return '';
-    return (r.paid_at?'โอน ':'รับสลิป ')+new Date(when).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    const fromImage=scans.get(proofKey(r))?.transferAt;
+    const paid=r.paid_at||r.transfer_at;
+    const when=paid||fromImage||r.received_at||r.created_at;
+    const display=paymentTime(when);
+    if(!display)return '';
+    return (paid?(dayOnlyValue(paid)?'วันที่โอน ':'โอน '):fromImage?'โอนตามรูป ':'รับสลิป ')+display;
   }
   function row(r){const a=href(r);if(!a)return null;const e=node('a','q-row');e.href=a;const who=node('span','q-person');who.append(node('strong','',customerDisplay(r)));who.append(node('b','',[channel(r),bindingLabel(r)||(r.slip_category&&categoryOf(r)!=='other'?labels[categoryOf(r)]:stageLabel(r.payment_stage)),jobText(r)].filter(Boolean).join(' · ')));
     if(!sessionFocus&&!proofFocus){
@@ -464,6 +488,7 @@ const PAGE = `<!doctype html>
     document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint,r.matched_by_email?'จับคู่จากอีเมลที่ลูกค้ากรอก':''].filter(Boolean).join(' · ');
     document.getElementById('extract-slip').hidden=r.has_private_image===false;
     const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');if(r.membership_bill==='signup'&&r.customer_display_state==='missing'&&r.payment_ref)continueUrl.search='?payment_ref='+encodeURIComponent(r.payment_ref);document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
+    if(keys[0]==='paid_at'||keys[0]==='received_at')value=paymentTime(value);
     if(label==='ยอดที่คาด'&&!Number(value))continue;if(label==='สถานะ'&&value==='pending')value='รอตรวจ';if(label==='ช่องทางรับ')value=channel(r);
     if(label==='ประเภทเงิน')value=r.slip_category&&categoryOf(r)!=='other'?labels[categoryOf(r)]:stageLabel(value);
     if(label==='สถานะสมาชิก'&&!r.customer_display_state)continue;
@@ -526,7 +551,7 @@ const PAGE = `<!doctype html>
     if(!sessionFocus&&!proofFocus&&panel&&records.length)void scanQueue(version,5);
     if(sessionFocus){document.getElementById('queue-scope').textContent='ค้นสลิปที่รอตรวจของงานนี้โดยตรง';document.getElementById('upload-job').textContent='งาน: '+sessionFocus;uploadPanel.hidden=false;}const focused=proofFocus&&records.find(r=>pick(r,['proof_id','id'])===proofFocus);if(focused)renderDetail(focused);else if(proofFocus&&separated.some(row=>row.proof_id===proofFocus)){status.textContent='แยกหลักฐานนี้ออกจากคิวรับเงินแล้ว'}else if(proofFocus){status.dataset.kind='';status.textContent='Proof ID ที่ระบุไม่อยู่ในคิว · อาจถูกตรวจแล้วหรือไม่อยู่ในรายการที่อ่านได้'}else if(proofIds.length){status.dataset.kind='error';status.textContent='ลิงก์ Proof ID ไม่ชัดเจน (ว่าง ซ้ำ หรือไม่ถูกต้อง) · ไม่เลือกสลิปให้ กรุณาเลือกจากคิวเอง'}}catch(error){if(version!==loadVersion)return;loadState='error';records=[];list.replaceChildren();status.dataset.kind='error';status.textContent=error.message==='auth'?'เซสชันผู้ดูแลหมดอายุหรือไม่มีสิทธิ์ · เข้าสู่ระบบแล้วลองใหม่':error.message==='payment_session_missing'?'ไม่พบงานนี้ · กลับไปตรวจลิงก์จากรายการงาน':'โหลดสลิปไม่สำเร็จ · กดโหลดคิวล่าสุดเพื่อลองใหม่'}}
   document.getElementById('upload-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('upload-submit'),message=document.getElementById('upload-status'),file=document.getElementById('upload-file').files[0];if(button.disabled||!sessionFocus||loadState!=='ready')return;if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){message.textContent='เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 10 MB';return}button.disabled=true;message.textContent='กำลังอัปโหลด… 0%';try{const form=new FormData();form.set('file',file);form.set('session_id',sessionFocus);form.set('source_channel',document.getElementById('upload-source').value);form.set('payment_stage',document.getElementById('upload-stage').value);const res=await fetch('/studio/api/payments/slip-intake',{method:'POST',credentials:'include',body:form});const body=await res.json().catch(()=>null);if(!res.ok||body?.ok!==true||!/^[-A-Za-z0-9_]{1,120}$/.test(body.proof_id||''))throw new Error('upload_failed');message.textContent=body.duplicate?'พบสลิปนี้ในระบบแล้ว · ไม่ได้สร้างซ้ำ':'อัปโหลดครบ 100% · รอตรวจ ยังไม่ยืนยันรับเงิน';const link=node('a','','เปิดตรวจสลิป');link.href=(typeof body.review_path==='string'&&/^\\/internal\\/admin\\/payments(?:\\/historical-backfill)?\\?proof_id=[A-Za-z0-9_-]+$/.test(body.review_path))?body.review_path:'/internal/admin/payments?proof_id='+encodeURIComponent(body.proof_id);message.append(link);await load()}catch{message.textContent='ยังยืนยันการอัปโหลดไม่ได้ หรือข้อมูลไม่ตรงงาน · ลองใหม่ด้วยภาพเดิม ระบบตรวจสลิปซ้ำให้'}finally{button.disabled=false}});
-  document.getElementById('extract-slip').addEventListener('click',async()=>{const button=document.getElementById('extract-slip'),message=document.getElementById('extract-status');if(button.disabled||!proofFocus)return;button.disabled=true;suggestionVersion++;suggestionList.replaceChildren();suggestionAmount=0;bindingReset();suggestionStatus.textContent='รอผลอ่านสลิป';message.textContent='กำลังอ่านสลิป… 20%';try{const response=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({action:'extract_evidence',proof_id:proofFocus})});const data=await response.json();if(!response.ok||data?.ok!==true)throw Error(data?.error||'extraction_unavailable');const result=data.result||{};if(!(Number(result.amount_thb)>0))throw Error(data.extraction_error||'amount_not_found');for(const [key,label,value] of [['evidence_amount_thb','ยอดที่อ่านจากสลิป',money(result.amount_thb)],['paid_at','โอนเมื่อ',result.paid_at||'ยังอ่านเวลาไม่ได้']]){let cell=detailGrid.querySelector?.('[data-field="'+key+'"]');if(!cell){cell=node('div','detail-cell');cell.dataset.field=key;detailGrid.append(cell)}cell.replaceChildren(node('dt','',label),node('dd','',value))}message.textContent='อ่านครบ 100% · ยอด '+money(result.amount_thb)+(result.paid_at?' · เวลา '+result.paid_at:'')+' · ข้อมูลรอตรวจ ยังไม่ได้บันทึกหรือยืนยันเงินเข้า';void loadSuggestions(Number(result.amount_thb),result.paid_at||'');}catch(error){message.textContent='อ่านสลิปไม่สำเร็จ · '+error.message+' · ตรวจยอดจากภาพและเปิดหน้าตรวจรับเงินต่อ';}finally{button.disabled=false}});
+  document.getElementById('extract-slip').addEventListener('click',async()=>{const button=document.getElementById('extract-slip'),message=document.getElementById('extract-status');if(button.disabled||!proofFocus)return;button.disabled=true;suggestionVersion++;suggestionList.replaceChildren();suggestionAmount=0;bindingReset();suggestionStatus.textContent='รอผลอ่านสลิป';message.textContent='กำลังอ่านสลิป… 20%';try{const response=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({action:'extract_evidence',proof_id:proofFocus})});const data=await response.json();if(!response.ok||data?.ok!==true)throw Error(data?.error||'extraction_unavailable');const result=data.result||{};if(!(Number(result.amount_thb)>0))throw Error(data.extraction_error||'amount_not_found');const displayedTime=paymentTime(result.paid_at);for(const [key,label,value] of [['evidence_amount_thb','ยอดที่อ่านจากสลิป',money(result.amount_thb)],['paid_at','โอนเมื่อ',displayedTime||'ยังอ่านเวลาไม่ได้']]){let cell=detailGrid.querySelector?.('[data-field="'+key+'"]');if(!cell){cell=node('div','detail-cell');cell.dataset.field=key;detailGrid.append(cell)}cell.replaceChildren(node('dt','',label),node('dd','',value))}message.textContent='อ่านครบ 100% · ยอด '+money(result.amount_thb)+(displayedTime?' · โอนเมื่อ '+displayedTime:'')+' · ข้อมูลรอตรวจ ยังไม่ได้บันทึกหรือยืนยันเงินเข้า';void loadSuggestions(Number(result.amount_thb),result.paid_at||'');}catch(error){message.textContent='อ่านสลิปไม่สำเร็จ · '+error.message+' · ตรวจยอดจากภาพและเปิดหน้าตรวจรับเงินต่อ';}finally{button.disabled=false}});
   const ownerButton=document.getElementById('owner-approve'),ownerNote=document.getElementById('owner-note');
   const ownerDialog=document.getElementById('owner-dialog'),ownerConfirm=document.getElementById('owner-confirm'),ownerCheck=document.getElementById('owner-check'),ownerReceipt=document.getElementById('owner-receipt');
   let ownerPlan=null,ownerVersion=0,ownerLocked=false;

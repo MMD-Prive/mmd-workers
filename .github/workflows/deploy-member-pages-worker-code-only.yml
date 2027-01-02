@@ -29,6 +29,14 @@ on:
           - drive-guard-3864
           - eta-reader
           - choose-once
+          - recovery-4040-release
+          - profiles-4030-upload
+          - profiles-4030-promote
+          - points-4022-upload
+          - points-4022-promote
+          - matching-visibility-upload
+          - matching-visibility-promote
+          - matching-visibility-rollback
       production_approved:
         description: 'Owner authorization for the selected mode and exact SHA; not an environment approval receipt'
         type: boolean
@@ -78,6 +86,10 @@ on:
         description: 'For care-back-november only: fresh active main-module SHA-256'
         type: string
         required: false
+      uploaded_version:
+        description: 'For #4030 or #4022 promote or matching-visibility promote/rollback: the version UUID from the upload receipt'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -89,7 +101,7 @@ concurrency:
 
 jobs:
   production-approval:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'choose-once' || inputs.execution_mode == 'eta-reader' || inputs.execution_mode == 'drive-guard-3864' || inputs.execution_mode == 'job-board-owner-request' || inputs.execution_mode == 'renewal-bonus' || inputs.execution_mode == 'cta-3359' || inputs.execution_mode == 'my-status-3337' || inputs.execution_mode == 'private-liff-signup-delta' || inputs.execution_mode == 'my-mmd-home-delta' || inputs.execution_mode == 'approval_boundary_only' || inputs.execution_mode == 'release' || inputs.execution_mode == 'recovery-artifact' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact' || inputs.execution_mode == 'promote-existing' || inputs.execution_mode == 'renewal-activation' || inputs.execution_mode == 'lv15-artifact' || inputs.execution_mode == 'nightline-artifact' || (inputs.execution_mode == 'care-back-november' || inputs.execution_mode == 'care-back-november-resume'))
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'recovery-4040-release' || inputs.execution_mode == 'profiles-4030-upload' || inputs.execution_mode == 'profiles-4030-promote' || inputs.execution_mode == 'points-4022-promote' || inputs.execution_mode == 'points-4022-upload' || inputs.execution_mode == 'matching-visibility-upload' || inputs.execution_mode == 'matching-visibility-promote' || inputs.execution_mode == 'matching-visibility-rollback' || inputs.execution_mode == 'choose-once' || inputs.execution_mode == 'eta-reader' || inputs.execution_mode == 'drive-guard-3864' || inputs.execution_mode == 'job-board-owner-request' || inputs.execution_mode == 'renewal-bonus' || inputs.execution_mode == 'cta-3359' || inputs.execution_mode == 'my-status-3337' || inputs.execution_mode == 'private-liff-signup-delta' || inputs.execution_mode == 'my-mmd-home-delta' || inputs.execution_mode == 'approval_boundary_only' || inputs.execution_mode == 'release' || inputs.execution_mode == 'recovery-artifact' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact' || inputs.execution_mode == 'promote-existing' || inputs.execution_mode == 'renewal-activation' || inputs.execution_mode == 'lv15-artifact' || inputs.execution_mode == 'nightline-artifact' || (inputs.execution_mode == 'care-back-november' || inputs.execution_mode == 'care-back-november-resume'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -813,5 +825,255 @@ jobs:
         with:
           name: member-pages-choose-once-${{ github.run_id }}
           path: ${{ runner.temp }}/member-pages-choose-once-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  matching-visibility-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'matching-visibility-upload' || inputs.execution_mode == 'matching-visibility-promote' || inputs.execution_mode == 'matching-visibility-rollback') && inputs.expected_version == '06d56875-04cb-4467-aa5e-8871ffcac28d' && inputs.expected_deployment != ''
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the overlay, the release steps and the approval contract
+        run: node --test scripts/member-pages-matching-visibility-overlay.test.mjs member-pages-worker/test/member-matching-visibility.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Run the selected matching-visibility step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          UPLOADED_VERSION: ${{ inputs.uploaded_version }}
+          STEP: ${{ inputs.execution_mode }}
+        run: |
+          case "$STEP" in
+            matching-visibility-upload) node scripts/member-pages-matching-visibility-release.mjs --upload-approved ;;
+            matching-visibility-promote) node scripts/member-pages-matching-visibility-release.mjs --promote-approved ;;
+            matching-visibility-rollback) node scripts/member-pages-matching-visibility-release.mjs --rollback-approved ;;
+            *) exit 1 ;;
+          esac
+      - name: Save the sanitized matching-visibility receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-matching-visibility-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-matching-visibility-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  profiles-4030-upload:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'profiles-4030-upload' && inputs.uploaded_version == '' && inputs.expected_version == 'ef2d8f56-8f1b-41e1-8dce-7fac5f8e346b' && inputs.expected_deployment == '503e9d2d-4302-44d3-bad8-6048c473ea1d'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the reviewed profiles upload and approval contract
+        run: node --test scripts/member-pages-profiles-4030-upload.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Upload reviewed profiles modules and verify all hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-profiles-4030-upload.mjs --upload-approved
+      - name: Save the sanitized profiles-4030 receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-profiles-4030-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-profiles-4030-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  profiles-4030-promote:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'profiles-4030-promote' && inputs.expected_version == 'ef2d8f56-8f1b-41e1-8dce-7fac5f8e346b' && inputs.expected_deployment == '503e9d2d-4302-44d3-bad8-6048c473ea1d' && inputs.uploaded_version == '8ab294d4-6860-4885-bacc-be19486266eb'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the reviewed profiles promotion and approval contract
+        run: node --test scripts/member-pages-profiles-4030-promote.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Verify both versions and promote the reviewed profiles patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          UPLOADED_VERSION: ${{ inputs.uploaded_version }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-profiles-4030-promote.mjs --promote-approved
+      - name: Save the sanitized profiles-4030 receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-profiles-4030-promote-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-profiles-4030-promote-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  points-4022-upload:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'points-4022-upload' && inputs.expected_version == '40d363cd-8327-4b91-9ad8-c7756df9a303' && inputs.expected_deployment == '38e0fec1-6049-41fa-b89b-8ec41008d7fc'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the reviewed points upload and approval contract
+        run: node --test scripts/member-pages-points-4022-upload.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Upload reviewed points modules and verify all hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-points-4022-upload.mjs --upload-approved
+      - name: Save the sanitized points-4022 receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-points-4022-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-points-4022-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  points-4022-promote:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'points-4022-promote' && inputs.expected_version == '40d363cd-8327-4b91-9ad8-c7756df9a303' && inputs.expected_deployment == '38e0fec1-6049-41fa-b89b-8ec41008d7fc' && inputs.uploaded_version == 'ef2d8f56-8f1b-41e1-8dce-7fac5f8e346b'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the reviewed points promotion and approval contract
+        run: node --test scripts/member-pages-points-4022-promote.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Verify 69 modules and promote only the reviewed version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          UPLOADED_VERSION: ${{ inputs.uploaded_version }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-points-4022-promote.mjs --promote-approved
+      - name: Save the sanitized points-4022 receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-points-4022-promote-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-points-4022-promote-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  recovery-4040-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'recovery-4040-release' && inputs.uploaded_version == '' && inputs.expected_version == '8ab294d4-6860-4885-bacc-be19486266eb' && inputs.expected_deployment == '141fe125-fc09-4b7e-a584-ee48b4a7c257'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify the reviewed recovery and approval contract
+        run: node --test scripts/member-pages-recovery-4040-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Upload and promote only the reviewed recovery modules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-recovery-4040-release.mjs --execute-approved
+      - name: Save sanitized recovery-4040 release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-recovery-4040-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-recovery-4040-receipt.json
           if-no-files-found: ignore
           retention-days: 14

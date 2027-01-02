@@ -2,7 +2,7 @@ const START_PATHS = new Set(["/member/api/liff/start", "/member/api/liff/start/"
 
 const STATUS_UNRESOLVED_COPY = [
   "ยืนยัน LINE สำเร็จแล้ว",
-  "กรอก 1–2 อย่างที่เคยให้ไว้: อีเมล / เบอร์ / ชื่อเล่นหรือนามแฝง แล้วกด Verify",
+  "กรอกอย่างน้อย 1 ช่องที่เคยให้ไว้ (กรอกได้ครบทั้ง 3 ช่อง): อีเมล / เบอร์ / ชื่อเล่นหรือนามแฝง แล้วกด Verify",
 ].join("\n");
 
 const STATUS_UNRESOLVED_SAFE_STATE = Object.freeze({
