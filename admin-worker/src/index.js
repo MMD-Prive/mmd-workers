@@ -13,7 +13,7 @@ import {readModelCustomerPayment} from './model-customer-payment-read.js';
 import { normalizeModelDecline } from "../../shared/model-decline-options.mjs";
 import {normalizeWrongLocation} from "../../shared/model-meeting-details.mjs";
 import {notifyOwnerWrongLocation} from './model-travel-owner.js';
-import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority,readTravelSession} from '../../shared/model-travel-store.mjs';
+import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority,readTravelSession,resolveTravelEta,travelState} from '../../shared/model-travel-store.mjs';
 import { notifyTravelEvent } from "./model-travel-notification.js";
 import { notifyModelCompletionOwner } from "./model-completion-notification.js";
 import { withSessionCompletionLock } from "../../shared/session-completion.mjs";
@@ -2482,12 +2482,31 @@ function modelCompletionAlreadyRecorded(action, state) {
     (MODEL_SEPARATED_STATES.has(state) || (action === "mark_work_finished" && state === "work_finished"));
 }
 
-async function resolveModelSessionContext(req, env, body = null) {
-  const t = readModelSessionT(req, body);
+async function resolveModelSessionContext(req, env, body = null, webJob = null) {
+  const t = webJob ? webJob.t : readModelSessionT(req, body);
   const payload = await verifyModelSessionT(t, env);
   if (!payload) return { ok: false, status: 401, error: "unauthorized" };
 
   const tables = modelSessionTables(env);
+  if (webJob) {
+    // A signed model_confirm identifies a job, not the model. Only the in-process
+    // LINE gate supplies this identity. Recheck the assignment on every reread.
+    const denied = { ok: false, status: 409, error: "session_context_changed" };
+    if (payload.kind !== "model_confirm" || payload.session_id !== webJob.sessionId ||
+        (payload.model_record_id && payload.model_record_id !== webJob.modelId) ||
+        (payload.model_id && payload.model_id !== webJob.modelId)) return denied;
+    const session = await readTravelSession(env, webJob.sessionId);
+    const verified = { ...payload, model_record_id: webJob.modelId };
+    const fields = session.fields, names = tables.sessions.fields;
+    if (session.id !== webJob.recordId || fields.job_id !== webJob.jobId ||
+        fields[names.modelWorkLane] !== webJob.lane || !modelSessionOwnsRecord(env, verified, session)) return denied;
+    // Payments seeds model_session_state. Never write a generic status column
+    // or advance conflicting lifecycle fields.
+    const canonical = str(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state");
+    names.state = fields[canonical] ? canonical : "session_state";
+    if (!fields[names.state] || normalizeSessionState(fields[names.state]) !== travelState(session)) return denied;
+    return { ok: true, payload: verified, session, tables };
+  }
   const formulas = modelSessionLookupFormulas(env, payload);
 
   // A LINE-verified Model session is valid even when it was issued before the
@@ -3004,7 +3023,7 @@ async function handleModelSigilAftercare(req, env) {
 }
 
 async function handleModelSessionCurrent(req, env, webJob = null) {
-  const context = await resolveModelSessionContext(req, env, webJob);
+  const context = await resolveModelSessionContext(req, env, null, webJob);
   if (!context.ok) return modelSessionJson({ ok: false, error: context.error }, context.status);
 
   const selectedId = new URL(req.url).searchParams.get("session_id");
@@ -3017,8 +3036,12 @@ async function handleModelSessionCurrent(req, env, webJob = null) {
     return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
   }
 
-  const extension = await findPublicExtensionForSession(env, context.session);
   const view=modelSessionResponseSession(context.tables, context.session);
+  if (webJob) {
+    const {status, arrival_at} = await resolveTravelEta(env, context.session);
+    return modelSessionJson({ ok: true, session: view, eta: {status, arrival_at} });
+  }
+  const extension = await findPublicExtensionForSession(env, context.session);
   view.payout=await readModelPayout(env,context.session,view);
   view.customer_payment=await readModelCustomerPayment(env,context.session,view);
   return modelSessionJson({
@@ -3086,9 +3109,10 @@ function modelSessionActionTargetsContext(body, context) {
     && expected === modelSessionResponseSession(context.tables, context.session)?.session_id;
 }
 
-async function handleModelSessionAction(req, env) {
+async function handleModelSessionAction(req, env, webJob = null) {
   const body = await safeJson(req);
-  const authContext = await resolveModelSessionContext(req, env, body);
+  if (webJob && body?.action !== "start_travel") return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
+  const authContext = await resolveModelSessionContext(req, env, body, webJob);
   if (!authContext.ok) return modelSessionJson({ ok: false, error: authContext.error }, authContext.status);
 
   if (!modelSessionActionTargetsContext(body, authContext)) {
@@ -3118,7 +3142,7 @@ async function handleModelSessionAction(req, env) {
     return modelSessionJson({ ok: false, error: "decline_options_invalid" }, 400);
   }
 
-  const input = { req, env, body, authContext, action, decline, locationReport };
+  const input = { req, env, body, authContext, action, decline, locationReport, webJob };
   const completionAction = MODEL_COMPLETION_ACTIONS.has(action);
   const hasCompletionStorage = env.SESSION_COMPLETION_STATE || env.PRIVATE_MODEL_MEDIA;
   if (!completionAction || !hasCompletionStorage) return applyModelSessionAction(input);
@@ -3136,8 +3160,8 @@ async function activateCuratedClosingBalance(env, session) {
   return { ok: activation.ok, ...(activation.ok ? {} : { error: activation.error }) };
 }
 
-async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport }) {
-  let reread = await resolveModelSessionContext(req, env, body);
+async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport, webJob }) {
+  let reread = await resolveModelSessionContext(req, env, body, webJob);
   if (!reread.ok) return modelSessionJson({ ok: false, error: reread.error }, reread.status);
 
   if (reread.session.id !== authContext.session.id || !modelSessionActionTargetsContext(body, reread)) {
