@@ -18,9 +18,9 @@ export const ACTIVE_PAGE_SHA256 = '5a7bd190eca4ddd9fecbe620c44ce325a6b392367c362
 export const CANDIDATE_PAGE_SHA256 = 'eaff308bd1cb0fbab6109b2581df7ddee35ea9b5ebc9d36c42aed596ac40e032';
 export const CANDIDATE_BUNDLE_SHA256 = 'a28ee7690d28ce49e7338effdcf42e0894fb185b367ebb4167ee0a0086aa660e';
 
-// Current PR contract (#3969 + #3979 + #4027 + #4034). Never authorize these bytes for the frozen v1859 overlay.
-const CURRENT_SOURCE_SHA256 = '78379f7b3607d9f8c48a6e6840ebe0cf5047be5b2d7e52c729ee3e8de41d46c7';
-export const CURRENT_PAGE_SHA256 = 'cd4a0c467533583ae5629e3372f92c7a4ae5a1939d45e9e0cbfe8a2a1d719ee5';
+// Current QA contract (#3969 + #3979 + #4027 + #4034 + direct LINE member review). Never authorize these bytes for the frozen v1859 overlay.
+const CURRENT_SOURCE_SHA256 = 'ecb656a236ff36af902b5bb48a84619a9a9ddbb2c0bd599d4f2b331e53a3881b';
+export const CURRENT_PAGE_SHA256 = 'f7ee91d0fb317e8dfdd3567621cb104de705af0fa9f3e55b9e0b60259c407cd6';
 
 const MARKER = '// src/money-control-worker-home.js\nvar PAGE6 = `';
 // Production v1859 orders two CSS lines differently from git and renames one import.

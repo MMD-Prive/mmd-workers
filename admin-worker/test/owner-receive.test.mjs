@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {handlePaymentReviewRequest} from "../src/payment-review-runtime.js";
 
 import {fixture,linked} from "./owner-receive-fixture.mjs";
@@ -71,6 +72,72 @@ test('membership order shows package and settles without a service job',async()=
   assert.equal(f.payments[0].payment_stage,"membership");
 });
 
+
+function memberSlip() {
+  const f = fixture();
+  const line = "Ufixture_member_identity_00000000";
+  Object.assign(f.proof.fields,{amount_thb:2999,member:["recMember"],
+    note:JSON.stringify({schema:"line_payment_evidence_v4",source_type:"user",source_context:"direct_user_image_without_context",
+      source_user_hash:createHash("sha256").update(line).digest("hex")})});
+  Object.assign(f.client.fields,{"Contact Email":"fixture@example.invalid",line_user_id:line});
+  f.members.push({id:"recMember",fields:{member_id:"fixture_member","Full Name":"Synthetic member",
+    "Contact Email":"fixture@example.invalid",Clients:["recClient"],line_id:line}});
+  const selection={payment_stage:"membership",member_email:"fixture@example.invalid",package_code:"premium"};
+  const preview=()=>f.call("owner_preview",null,"owner",selection);
+  const receive=snapshot=>f.call("owner_receive",snapshot,"owner",selection);
+  return {...f,selection,preview,receive};
+}
+test("direct LINE membership review is preview-only, exact identity, package and one settlement",async()=>{
+  const f=memberSlip(),p=await f.preview();
+  assert.equal(p.ok,true,p.error);
+  assert.equal(p.summary.stage,"membership");
+  assert.equal(p.summary.package_code,"premium");
+  assert.equal(p.summary.member_email,"fixture@example.invalid");
+  assert.equal(p.summary.customer,"Synthetic member");
+  assert.equal(p.summary.amount,2999);
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.payments,[]);
+  const paid=await f.receive(p.summary.snapshot);
+  assert.equal(paid.money_truth_changed,true,JSON.stringify(paid));
+  assert.equal(f.payments[0].payment_stage,"membership");
+  assert.equal(f.payments[0].member_email,"fixture@example.invalid");
+  assert.equal(f.payments[0].package_code,"premium");
+  assert.equal(f.payments[0].amount_thb,2999);
+  assert.ok(!f.payments[0].session_id);
+  const again=await f.receive(p.summary.snapshot);
+  assert.equal(again.money_truth_already_changed,true,JSON.stringify(again));
+  assert.equal(f.payments.length,1);
+});
+test("membership selection refuses wrong identity, unlinked proof, conflicting job and protected members",async()=>{
+  for(const mutate of [
+    f=>{f.selection.member_email="other@example.invalid"},
+    f=>{f.members[0].fields.Clients=["recDifferent"]},
+    f=>{f.client.fields.line_user_id="Uwrong_member_identity_000000000"},
+    f=>{const note=JSON.parse(f.proof.fields.note);note.source_user_hash="a".repeat(64);f.proof.fields.note=JSON.stringify(note)},
+    f=>{const note=JSON.parse(f.proof.fields.note);delete note.source_user_hash;f.proof.fields.note=JSON.stringify(note)},
+    f=>{const note=JSON.parse(f.proof.fields.note);note.source_group_hash="a".repeat(64);f.proof.fields.note=JSON.stringify(note)},
+    f=>{delete f.proof.fields.member},
+    f=>{f.proof.fields.session=["recSession"]},
+    f=>{f.proof.fields.payment_ref="pay_other"},
+    f=>{f.members[0].fields["Membership Tier"]="Black Card"},
+    f=>{f.proof.fields.channel="web_pay"},
+    f=>{f.proof.fields["ประเภทหลักฐาน"]="จอง"},
+  ]){
+    const f=memberSlip();mutate(f);
+    assert.equal((await f.preview()).ok,false);
+    assert.deepEqual(f.writes,[]);
+    assert.deepEqual(f.payments,[]);
+  }
+});
+test("membership selection changed after preview cannot settle",async()=>{
+  const f=memberSlip(),p=await f.preview();
+  assert.equal(p.ok,true,p.error);
+  f.selection.package_code="standard";
+  assert.equal((await f.receive(p.summary.snapshot)).error,"owner_snapshot_changed");
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.payments,[]);
+});
+
 import vm from "node:vm";
 import {handleMoneyControlWorkerHome} from "../src/money-control-worker-home.js";
 test('proof detail needs a confirm dialog before receive, one settlement, then a read-back receipt',async()=>{
@@ -114,6 +181,64 @@ test('proof detail needs a confirm dialog before receive, one settlement, then a
   assert.deepEqual(actions,['owner_preview','owner_receive']);
   assert.match(text(el('owner-receipt')),/รับเงินแล้ว/);
   assert.match(text(el('owner-receipt')),/AUD-T/);
+});
+
+
+test("direct LINE membership form uses explicit email/package, preview and confirm; changes cancel approval",async()=>{
+  const els=new Map(),actions=[];
+  class Element{
+    constructor(){this.listeners={};this.dataset={};this.value='';this.children=[];this.textContent='';this.open=false;this.hidden=false;}
+    addEventListener(k,fn){this.listeners[k]=fn}
+    replaceChildren(...c){this.children=c}
+    append(...c){this.children.push(...c)}
+    showModal(){this.open=true}
+    close(){this.open=false}
+  }
+  const el=k=>{if(!els.has(k))els.set(k,new Element());return els.get(k)};
+  const href="https://example.invalid/internal/admin/payments?proof_id=line_test";
+  const html=await handleMoneyControlWorkerHome(new Request(href)).text();
+  const fetch=async(path,options)=>{
+    if(path.includes('/evidence?'))return new Response('fixture',{headers:{'Content-Type':'image/png'}});
+    if(path.includes('view=recent_jobs'))return Response.json({ok:true,jobs:[]});
+    if(path.includes('review-queue'))return Response.json({ok:true,items:[{proof_id:'line_test',status:'pending',channel:'line_ofc',
+      evidence_amount_thb:2999,client_record_id:'recClient',slip_category:'unresolved',match_flags:{linked_member_present:true}}]});
+    const body=JSON.parse(options.body);actions.push(body);
+    if(body.action==='owner_preview'){
+      if(!body.selection)return Response.json({ok:false,error:'owner_context_incomplete'},{status:409});
+      return Response.json({ok:true,summary:{customer:'Synthetic member',amount:2999,stage:'membership',session_id:null,
+        member_email:body.selection.member_email,package_code:body.selection.package_code,snapshot:'a'.repeat(64)}});
+    }
+    return Response.json({ok:true,proof_id:'line_test',decision:'approve',authority:'payments-worker',money_truth_changed:true,
+      payment_ref:'PAY-T',membership_write_through:{status:'materialized',package_code:'premium',expire_at:'2029-01-01'}});
+  };
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{
+    document:{getElementById:el,createElement:()=>new Element(),createDocumentFragment:()=>new Element()},
+    location:{href,origin:new URL(href).origin},URL,URLSearchParams,Date,Set,Intl,Option:Element,fetch,addEventListener(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  el('type-member').listeners.click();
+  assert.equal(el('member-context').hidden,false);
+  assert.equal(el('job-bind').hidden,true);
+  assert.equal(el('member-context-package').value,'');
+  await el('member-context-preview').listeners.click();
+  assert.equal(actions.filter(a=>a.selection?.payment_stage==='membership').length,0);
+  el('member-context-email').value='fixture@example.invalid';
+  el('member-context-package').value='premium';
+  await el('member-context-preview').listeners.click();
+  assert.equal(actions.at(-1).action,'owner_preview');
+  assert.equal(actions.at(-1).selection.package_code,'premium');
+  el('owner-approve').listeners.click();
+  assert.equal(el('owner-dialog').open,true);
+  el('member-context-package').value='standard';
+  el('member-context-package').listeners.input();
+  assert.equal(el('owner-dialog').open,false);
+  await el('owner-confirm').listeners.click();
+  assert.equal(actions.filter(a=>a.action==='owner_receive').length,0);
+  el('member-context-package').value='premium';
+  await el('member-context-preview').listeners.click();
+  el('owner-approve').listeners.click();
+  await Promise.all([el('owner-confirm').listeners.click(),el('owner-confirm').listeners.click()]);
+  assert.equal(actions.filter(a=>a.action==='owner_receive').length,1);
+  assert.equal(actions.at(-1).selection.package_code,'premium');
 });
 
 test('two independent Worker instances share one receipt for web and LINE',async()=>{

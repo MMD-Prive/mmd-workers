@@ -61,7 +61,7 @@ test("queue view safely renders backend values and deep-links into the existing 
     addEventListener(name, callback) { this.listeners[name] = callback; }
     click() { return this.listeners.click?.(); }
   }
-  const ids = ["suggestion-refresh","suggestion-status","suggestion-list","binding-jobs","binding-job","binding-stage","binding-preview","binding-status","binding-checked","binding-reason","binding-save","extract-slip", "extract-status","upload-panel", "upload-form", "upload-submit", "upload-status", "upload-file", "upload-source", "upload-stage", "upload-job", "queue-scope", "q-status", "q-list", "search", "status-filter", "stage-filter", "channel-filter", "refresh", "proof-detail", "detail-grid", "evidence-view", "detail-title", "detail-note", "continue-review", "decision-reason", "decision-confirm", "decision-prompt", "decision-status", "confirm-decision", "cancel-decision", "log-issue", "reject-proof"];
+  const ids = ["member-context","member-context-email","member-context-package","member-context-preview","member-context-status","slip-type","type-member","type-job","type-help","suggestion-refresh","suggestion-status","suggestion-list","binding-jobs","binding-job","binding-stage","binding-preview","binding-status","binding-checked","binding-reason","binding-save","extract-slip", "extract-status","upload-panel", "upload-form", "upload-submit", "upload-status", "upload-file", "upload-source", "upload-stage", "upload-job", "queue-scope", "q-status", "q-list", "search", "status-filter", "stage-filter", "channel-filter", "refresh", "proof-detail", "detail-grid", "evidence-view", "detail-title", "detail-note", "continue-review", "decision-reason", "decision-confirm", "decision-prompt", "decision-status", "confirm-decision", "cancel-decision", "log-issue", "reject-proof"];
   const elements = Object.fromEntries(ids.map(id => [id, new Element(id === "q-list" ? "div" : "input")]));
   const calls = [];
   let extractionFails = false;
@@ -108,6 +108,7 @@ test("queue view safely renders backend values and deep-links into the existing 
   assert.ok(link.textContent.includes(malicious));
   assert.equal(link.children[0].children[0].textContent, malicious);
   assert.equal(elements["proof-detail"].hidden, false);
+  assert.equal(elements["member-context"].hidden, true, "existing service job must not offer a direct membership receipt");
   assert.equal(elements["continue-review"].href, "/internal/admin/payments?proof_id=proof_fixture_1&session_id=session_fixture_1&mmd_worker_view=existing");
   assert.match(elements["detail-grid"].textContent, /2,500\.00 บาท/);
   assert.match(elements["q-status"].textContent, /แสดง 1 จาก 1/);
