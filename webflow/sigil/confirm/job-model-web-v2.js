@@ -13,10 +13,15 @@ let scope=null, init;
 const key="job-web-return";
 const href=new URL(location.href);
 if(!href.searchParams.has("t")&&href.searchParams.has("code")&&href.searchParams.has("state")){
-  const saved=JSON.parse(sessionStorage.getItem(key)||"null");
-  sessionStorage.removeItem(key);
-  if(saved?.until>Date.now()&&saved.path===location.pathname){
+  let saved;
+  try {
+    saved=JSON.parse(sessionStorage.getItem(key)||"null");
+    sessionStorage.removeItem(key);
+  } catch { saved=null; }
+  if(saved?.path===location.pathname && Number.isFinite(saved.until) && saved.until>Date.now() &&
+     typeof saved.t==="string" && saved.t && saved.t.length<=12000){
     href.searchParams.set("t",saved.t);
+    if(["th","en"].includes(saved.lang))href.searchParams.set("lang",saved.lang);
     history.replaceState(history.state,"",href);
   }
 }
@@ -88,16 +93,27 @@ async function login(){
 async function web(op,t,action){
   await (init??=login().catch(err=>{init=null;throw err}));
   const id_token=window.liff.getIDToken();
-  if(!id_token){
-    const en=document.documentElement.lang.startsWith("en");
-    notice(en?"Verify your LINE account to open this job.":"ยืนยันบัญชี LINE เพื่อเปิดงานนี้",()=>{
-      sessionStorage.setItem(key,JSON.stringify({path:location.pathname,t,until:Date.now()+600000}));
-      window.liff.login({redirectUri:location.origin+location.pathname});
-    },en?"Verify with LINE":"ยืนยันผ่าน LINE");
-    throw Object.assign(Error("login"),{status:401});
+  // Never replay a mutation after login. The callback opens the signed job afresh.
+  if(id_token){
+    try {
+      return await send({op,t,id_token,scope,accepted:op==="confirm",minutes:action?.eta_minutes,intent:action?.intent_key});
+    } catch(error) {
+      if(error.status!==401)throw error;
+    }
   }
-  const data=await send({op,t,id_token,scope,accepted:op==="confirm",minutes:action?.eta_minutes,intent:action?.intent_key});
-  return data;
+  const lang=document.documentElement.lang.startsWith("en")?"en":"th";
+  const en=lang==="en";
+  notice(en?"Verify your LINE account to open this job.":"ยืนยันบัญชี LINE เพื่อเปิดงานนี้",event=>{
+    if(!t||new URL(location.href).searchParams.get("t")!==t||event.currentTarget.disabled)return;
+    event.currentTarget.disabled=true;
+    try {
+      sessionStorage.setItem(key,JSON.stringify({path:location.pathname,lang,t,until:Date.now()+600000}));
+      window.liff.login({redirectUri:location.origin+location.pathname});
+    } catch {
+      event.currentTarget.disabled=false;
+    }
+  },en?"Verify with LINE":"ยืนยันผ่าน LINE");
+  throw Object.assign(Error("login"),{status:401});
 }
 
 /* script: mmd-model-confirm-runtime-v15-1 */

@@ -3114,7 +3114,7 @@ function modelSessionActionTargetsContext(body, context) {
 
 async function handleModelSessionAction(req, env, webJob = null) {
   const body = await safeJson(req);
-  if (webJob && body?.action !== "start_travel") return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
+  if (webJob && !["start_travel","mark_arrived","mark_met_customer","start_work","mark_work_finished"].includes(body?.action)) return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
   const authContext = await resolveModelSessionContext(req, env, body, webJob);
   if (!authContext.ok) return modelSessionJson({ ok: false, error: authContext.error }, authContext.status);
 

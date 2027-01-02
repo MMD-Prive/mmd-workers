@@ -398,11 +398,11 @@ async function webJob(request,env) {
   const id=env.MODEL_JOB_WEB_LIFF_ID;
   if(!/^\d+-[\w]+$/.test(id||""))return deny(503,"web_login_unavailable");
   if(b?.op==="config")return reply({ok:true,liffId:id});
-  if(!["open","confirm","current","start_travel","send_eta"].includes(b?.op) ||
+  if(!["open","confirm","current","start_travel","send_eta","mark_arrived","mark_met_customer","start_work","mark_work_finished"].includes(b?.op) ||
      typeof b.t!=="string" || !b.t || b.t.length>12000 || typeof b.id_token!=="string" || !b.id_token)return deny(401);
   const channel=id.split("-")[0];
   const check=await fetch("https://api.line.me/oauth2/v2.1/verify",{
-    method:"POST",redirect:"error",body:new URLSearchParams({client_id:channel,id_token:b.id_token})
+    method:"POST",redirect:"manual",body:new URLSearchParams({client_id:channel,id_token:b.id_token})
   });
   const line=await check.json();
   if(!check.ok||line.iss!=="https://access.line.me"||line.aud!==channel||
@@ -459,7 +459,7 @@ async function webJob(request,env) {
   const current=await handleModelSessionCurrent(req,env,webContext);
   const state=await current.json(),s=state.session;
   if(!current.ok||!state.ok||s?.session_id!==d.session_id||!Array.isArray(s.allowed_actions))return deny(409);
-  const allowed=s.allowed_actions.filter(a=>["start_travel","send_eta"].includes(a));
+  const allowed=s.allowed_actions.filter(a=>["start_travel","send_eta","mark_arrived","mark_met_customer","start_work","mark_work_finished"].includes(a));
   if(b.op==="current")return reply({ok:true,session:{session_id:d.session_id,normalized_state:s.normalized_state||s.state,allowed_actions:allowed},eta:state.eta});
   if(!allowed.includes(b.op))return deny();
   if(b.op==="send_eta"){
@@ -474,7 +474,7 @@ async function webJob(request,env) {
   }
   const saved=await handleModelSessionAction(new Request("https://mmdbkk.com/v1/model/session/action",{
     method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({session_id:d.session_id,action:"start_travel"})
+    body:JSON.stringify({session_id:d.session_id,action:b.op})
   }),env,webContext);
   const data=await saved.json();
   if(!saved.ok||!data.ok||data.session?.session_id!==d.session_id)return deny(409);
