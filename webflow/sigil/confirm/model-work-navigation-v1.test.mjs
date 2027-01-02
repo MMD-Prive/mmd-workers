@@ -44,7 +44,7 @@ test("customer checkout is hidden only in the model root; payout/admin/unrelated
 });
 test("Job Day appears only through the server gate and keeps signed acknowledgement context", () => {
   const x = run({ first: true });
-  assert.equal(x.jobDay.textContent, "Job Day · คู่มือวันทำงาน");
+  assert.equal(x.jobDay.textContent, "Read first-job guide");
   assert.equal(x.jobDay.getAttribute("href"), "/rules/model/private/job-day?t=signed&return_to=job");
   assert.equal(run().jobDay, null);
 });
