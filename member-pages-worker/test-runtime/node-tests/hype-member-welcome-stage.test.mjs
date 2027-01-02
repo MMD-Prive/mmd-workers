@@ -125,7 +125,10 @@ test("HYPE welcome Stage: actual Workerd and SQLite claim/lease, no live transpo
     assert.equal(messages(premium).length, 2);
     assert.equal(calls.filter(x => x.method === "pinChatMessage").length, 1);
 
-    assert.equal((await join(chat, 301)).body.welcome_sent, false);
+    const discussion = await join(chat, 301);
+    assert.equal(discussion.status, 200);
+    assert.equal(discussion.body.handled, false); // existing preview discussion FAQ lane
+    assert.equal(messages(chat).length, 0);
     assert.equal((await join(preview, 302)).body.welcome_sent, true);
     assert.match(messages(preview)[0].payload.text, /Preview/);
     assert.equal((await join("-10055500099", 303)).body.handled, false);
