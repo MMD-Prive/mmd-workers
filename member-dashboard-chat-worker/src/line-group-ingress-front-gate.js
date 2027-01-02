@@ -606,6 +606,13 @@ function paymentJobCorrelationLines(analysis = {}) {
       asString(correlation.reason) ? `เกณฑ์จับคู่: ${asString(correlation.reason)}` : "",
     ].filter(Boolean);
   }
+  if (status === "unresolved" && correlation.review_candidate?.reason === "direct_line_current_pending_intent_review_only") {
+    return [
+      "🟡 งานที่น่าจะตรงกับสลิป (ยังไม่ได้ผูกงาน):",
+      jobCandidateLine(correlation.review_candidate),
+      "พบรายการรอชำระของบัญชี LINE เดิม โปรดตรวจและเลือกบิลเดิมก่อนยืนยันเงินเข้า",
+    ];
+  }
   if (status === "ambiguous") {
     const candidates = Array.isArray(correlation.candidates) ? correlation.candidates.slice(0, 5) : [];
     return [
@@ -1345,6 +1352,7 @@ export const LINE_GROUP_INGRESS_INTERNALS = Object.freeze({
   persistBankDetailOps,
   recentDirectBankOpsContext,
   paymentNotificationPurpose,
+  paymentJobCorrelationLines,
   persistAcceptedEvidence,
   runLineSlipEvidenceMaintenance,
   settleTrackedMembership,
