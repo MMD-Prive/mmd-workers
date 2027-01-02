@@ -14,9 +14,28 @@ export class HypeMemberWelcomeState {
   }
 
   async fetch(request) {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/claim") {
-      return Response.json({ claimed: false }, { status: 404 });
+    const path = new URL(request.url).pathname;
+    if (request.method !== "POST") return Response.json({ claimed: false }, { status: 404 });
+    // A separate room-scoped object serializes only Premium guide repair; it
+    // stores a short-lived opaque lease, no member name or Telegram user ID.
+    if (path === "/acquire" || path === "/release") {
+      const token = (await request.json().catch(() => null))?.token;
+      if (typeof token !== "string" || !/^[a-f0-9-]{36}$/.test(token)) {
+        return Response.json({ acquired: false }, { status: 400 });
+      }
+      const result = await this.storage.transaction(async (txn) => {
+        const lease = await txn.get("lease");
+        if (path === "/release") {
+          if (lease?.token === token) await txn.delete("lease");
+          return { released: lease?.token === token };
+        }
+        if (lease?.expiresAt > Date.now()) return { acquired: false };
+        await txn.put("lease", { token, expiresAt: Date.now() + 120_000 });
+        return { acquired: true };
+      });
+      return Response.json(result);
     }
+    if (path !== "/claim") return Response.json({ claimed: false }, { status: 404 });
     const claimed = await this.storage.transaction(async (txn) => {
       if (await txn.get("claimed")) return false;
       await txn.put("claimed", true);
@@ -79,18 +98,45 @@ async function maybeMemberWelcome(request, message, env, ctx) {
   const messageId = Number(message.message_id);
   if (!Number.isSafeInteger(messageId) || messageId <= 0) return null;
   const namespace = env.HYPE_MEMBER_WELCOME_STATE;
-  if (!namespace?.idFromName || !namespace?.get) {
-    return json({ ok: false, welcome_sent: false, reason: "member_welcome_state_unavailable" });
+  // Preserve established join cleanup if the new feature is unavailable.
+  if (!namespace?.idFromName || !namespace?.get) return null;
+  // Different Premium join messages must not concurrently repair the same
+  // pinned guide. Retry a busy room before making a per-message reservation.
+  let lock = null;
+  let token = null;
+  if (chatId === premium) {
+    try {
+      lock = namespace.get(namespace.idFromName(`welcome-room:${chatId}`));
+      token = crypto.randomUUID();
+      const response = await lock.fetch("https://member-welcome.internal/acquire", {
+        method: "POST", body: JSON.stringify({ token }),
+      });
+      if (!response.ok) return null;
+      if ((await response.json()).acquired !== true) {
+        return json({ ok: false, reason: "premium_welcome_room_busy" }, 503);
+      }
+    } catch { return null; }
   }
+  try {
+    return await deliverReservedWelcome(request, env, ctx, namespace, chatId, premium, messageId);
+  } finally {
+    if (lock && token) {
+      await lock.fetch("https://member-welcome.internal/release", {
+        method: "POST", body: JSON.stringify({ token }),
+      }).catch(() => null);
+    }
+  }
+}
+
+async function deliverReservedWelcome(request, env, ctx, namespace, chatId, premium, messageId) {
   let claim;
   try {
     const stub = namespace.get(namespace.idFromName(`welcome:${chatId}:${messageId}`));
     const reserved = await stub.fetch("https://member-welcome.internal/claim", { method: "POST" });
     if (reserved.ok) claim = (await reserved.json()).claimed;
   } catch {}
-  if (claim !== true) {
-    return json({ ok: claim === false, welcome_sent: false, reason: claim === false ? "duplicate_join" : "member_welcome_state_unavailable" });
-  }
+  if (claim === false) return json({ ok: true, welcome_sent: false, reason: "duplicate_join" });
+  if (claim !== true) return null; // delegate existing join cleanup without a new welcome
   const original = await worker.fetch(request, env, ctx);
   const body = await original.clone().json().catch(() => null);
   const expected = chatId === premium ? "premium_group" : "standard_group";
