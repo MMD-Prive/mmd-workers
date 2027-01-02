@@ -35,7 +35,27 @@
   const curated = root.dataset.confirmSurface === "curated";
   const lane = curated ? "CURATED" : "SIGIL";
   let step=1, job, minutes;
-  function paint() {
+  // WebKit may clear a CSS background before the replacement is decoded.
+  // Retain the displayed frame and warm just the next image for this lane.
+  const frames = new Map();
+  function prepare(n) {
+    if (!frames.has(n)) {
+      const image = new Image();
+      image.src = asset+lane+"/"+files[n-1]+".webp";
+      const ready = image.decode().then(()=>image).catch(()=>{
+        frames.delete(n);
+        return null;
+      });
+      frames.set(n,ready);
+    }
+    return frames.get(n);
+  }
+  async function paint() {
+    const n=step;
+    const frame=await prepare(n);
+    if (step!==n || !frame) return;
+    if (n<files.length) prepare(n+1);
+    for (const key of frames.keys()) if (key<n-1 || key>n+1) frames.delete(key);
     const [w,up] = crops[step-1];
     const ratio = Math.min(1.61, Math.max(.93, hero.offsetWidth / 390));
     const width = Math.round(w*ratio), edge = hero.offsetWidth-width-2;
@@ -75,6 +95,7 @@
     if (!stage) throw Error();
     job=data.session.session_id;
     minutes=data.journey.minutes;
+    const changed=step!==stage;
     step=stage;paint();sync(true);
     const i=en()?1:0;
     if (stage>=5) {
@@ -83,7 +104,7 @@
     }
     if (next && Object.hasOwn(buttons,next))
       ui.button(buttons[next][i],()=>ui.run({action:"qa_"+next}));
-    if (ui.changed) window.scrollTo({top:0,behavior:"instant"});
+    if (changed && ui.changed) window.scrollTo({top:0,behavior:"instant"});
     return stage>=5;
   }
   paint();
