@@ -129,7 +129,9 @@ test('Private signup is offered to guests and Curated members, never during reco
 });
 test('on www the member goes to the dashboard that shares this session; Curated never does', async () => {
   const profile = { [PROFILE]: [200, { ok: true, data: {} }] };
-  const www = await page({ replies: profile });
+  const pending = await page({ replies: profile });
+  assert.equal(pending.$('[data-dashboard]').hidden, true);
+  const www = await page({ replies: { ...profile, [MEMBERSHIP]: [200, {ok:true,data:{levelVerified:true,level:'premium'}}] } });
   assert.equal(www.view(), 'success');
   assert.equal(www.$('[data-dashboard]').hidden, false);
   assert.equal(www.$('[data-dashboard]').getAttribute('href'), '/sigil/member/dashboard');
@@ -152,12 +154,35 @@ test('the Webflow block attribute switches to page mode without a code change', 
   p.$('[data-act=line]').click(); await settle();
   assert.equal(p.line.login[0].redirectUri, 'https://www.mmdbkk.com/sigil/member/login');
 });
-test('page footer: browsers outside LINE sign in at the apex entry; LINE and recovery keep MY STATUS', async () => {
+test('page footer: browsers outside LINE retain status22; LINE and recovery keep MY STATUS', async () => {
   const status = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
   const web = await page({ mode: 'liff', tail: footer });
-  assert.equal(web.$('[data-act=line]').href, 'https://mmdbkk.com/member/liff?intent=status');
-  assert.equal(web.$('[data-browser-note] a').getAttribute('href'), '/sigil/member/dashboard');
+  assert.equal(web.$('[data-act=line]').href, status);
+  assert.equal(web.$('[data-browser-note] a'), null);
   assert.equal(web.$('[data-fold=recovery] [data-act=line]').href, status);
   const inLine = await page({ mode: 'liff', tail: footer, ua: 'Mozilla/5.0 (iPhone) Safari Line/15.1.0' });
   assert.equal(inLine.$('[data-act=line]').href, status); assert.equal(inLine.$('[data-browser-note]'), null);
 });
+
+const dashboard = fs.readFileSync(new URL('../dashboard/sigil-member-dashboard-2027.html', import.meta.url), 'utf8');
+for (const [code, tier, state] of [[401], [403], [404], [200,'Elite'], [200,'Premium','checking'], [200,'Premium','active'], [503]]) {
+  test('Dashboard routing ' + [code,tier,state].join(' '), async () => {
+    const dom = new JSDOM(dashboard, {
+      url: 'https://www.mmdbkk.com/sigil/member/dashboard', runScripts:'dangerously',
+      beforeParse(w) {
+        w.matchMedia = () => ({matches:false});
+        w.fetch = async () => ({status:code, json:async () => ({
+          error: code === 404 ? {code:'MEMBER_PROFILE_NOT_FOUND'} : undefined,
+          data:{member:{worlds:{sigil:{tier,state}}}}
+        })});
+      }
+    });
+    await settle();
+    const get = id => dom.window.document.getElementById('sgd-' + id);
+    assert.equal(get('f').hidden, state !== 'active');
+    if (state !== 'active' && code !== 503)
+      assert.equal(get('go').href, 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
+    if (code === 503) assert.match(get('go').href, /^https:\/\/lin\.ee\//);
+    dom.window.close();
+  });
+}
