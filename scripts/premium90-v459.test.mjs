@@ -9,7 +9,7 @@ import { composePremium90 } from './compose-premium90-v459.mjs';
 import { createHash } from 'node:crypto';
 import { PREMIUM90_CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
 import { safeMembershipWriteThrough } from './fixtures/admin-receipt-f8e030f0.mjs';
-import { prepareBinding } from './prepare-premium90-binding.mjs';
+import { prepareBinding, checkPremium90Migration } from './prepare-premium90-binding.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 function setHistory(env, kind='member', id='another_member') {
@@ -20,10 +20,10 @@ function setHistory(env, kind='member', id='another_member') {
 }
 
 globalThis.fetch = async () => { throw Error('offline test'); };
-const versionId='a97f18d9-1c49-4eac-8ff2-5986e0f9ebba';
+const versionId='44f5e598-16c1-4409-8e1a-bcb9747efd10';
 const name='index.session-paid-projection-wrapper.js';
 // GitHub runs the isolated connector; the optional local bundle is never published.
-const source=process.env.PREMIUM90_V459_PATH ? readFileSync(process.env.PREMIUM90_V459_PATH) : null;
+const source=process.env.PREMIUM90_V461_PATH ? readFileSync(process.env.PREMIUM90_V461_PATH) : null;
 const candidate=source && composePremium90({versionId,name,source});
 const url=new URL('../payments-worker/'+name,import.meta.url).href;
 const hooks = registerHooks({
@@ -48,8 +48,11 @@ const successReceipt=source ? (await import(url+'?receipt-test')).successReceipt
     expire_at:plan.proposed_expire_at,manual_reconciliation_required:false});
 const {Premium90Ledger, Premium90Renewals} = worker;
 hooks.deregister();
-test('preserve the complete v459 module, web signup #3955 and previous exports',{skip:!source},()=>{
+test('preserve the complete v461 module, web signup #3955, Job Model #3974/#3976 and previous exports',{skip:!source},()=>{
   assert.ok(candidate.subarray(0,source.length).equals(source));
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  assert.equal(candidate.length,m.candidate.payments_bytes);
+  assert.equal(digest(candidate),m.candidate.payments_module_sha256);
   assert.ok(source.includes('await webSignup3955('));
   for (const method of ['fetch','scheduled']) assert.equal(typeof worker.default[method],'function');
   for (const cls of ['DoubleMomentCoordinator','KbankSandboxCoordinator','PartnerModelLinkIssuer',
@@ -114,6 +117,27 @@ test('same approval in parallel, retry and immutable paid term',async t=>{
   assert.deepEqual(data,before);
   assert.deepEqual(authority.read(memberId),old);
 });
+test('a redirect never follows or creates a review slot, even with a plausible response body',async t=>{
+  const {env,dispatch,pending,count,authority}=await rig(t);
+  const before=authority.read(memberId);
+  const read=env.AIRTABLE_HTTP.fetch;
+  for(const status of [301,302,303,307,308,200]){
+    let calls=0, redirect;
+    env.AIRTABLE_HTTP.fetch=async req=>{
+      calls++;
+      redirect=req.redirect;
+      const response=await read(req);
+      return {status,redirected:status===200,headers:new Headers({location:'https://example.invalid/'}),
+        json:()=>response.json()};
+    };
+    assert.equal((await dispatch()).care_back_premium90,'review');
+    assert.equal(redirect,'manual');
+    assert.equal(calls,1);
+    assert.equal(pending(),0);
+    assert.equal(count(),0);
+    assert.deepEqual(authority.read(memberId),before);
+  }
+});
 test('lost response never reissues the grant',async t=>{
   const {service,dispatch,count,pending}=await rig(t);
   const lost={async settleRenewal(keys){await service.settleRenewal(keys);throw Error('lost')}};
@@ -149,11 +173,11 @@ test('disabled, wrong account, unproven and caller plan are denied',async t=>{
   assert.equal((await dispatch()).care_back_premium90,'review');
   assert.equal(count(),0);
 });
-test('reject a modified v459 even with matching version ID',()=>{
-  assert.throws(()=>composePremium90({versionId:'a97f18d9-1c49-4eac-8ff2-5986e0f9ebba',
-    name:'index.session-paid-projection-wrapper.js',source:Buffer.alloc(1014425)}),/baseline_mismatch/);
+test('reject a modified v461 even with matching version ID',()=>{
+  assert.throws(()=>composePremium90({versionId:'44f5e598-16c1-4409-8e1a-bcb9747efd10',
+    name:'index.session-paid-projection-wrapper.js',source:Buffer.alloc(1015563)}),/baseline_mismatch/);
 });
-test('v459 audit for a different member, term or record cannot grant',async t=>{
+test('v461 audit for a different member, term or record cannot grant',async t=>{
   const {dispatch,count,data,write,pending}=await rig(t);
   const audit=data.snapshot.audits[0].fields;
   const original=audit['After JSON'];
@@ -267,6 +291,36 @@ for(const [label,change] of Object.entries({
   assert.equal(count(),0);
 });
 
+test('migration appends one SQLite class to the pinned merged Payments baseline',()=>{
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  const cfg=readFileSync(new URL('../payments-worker/wrangler.merged.toml',import.meta.url));
+  assert.equal(digest(cfg),'5db853c46aa5fa68caa0a0323be09a1c2b4e004d944fcf98b6a40aef945671b3');
+  const plan=checkPremium90Migration(m,m.production_evidence.payments_migration_tag,'prepare');
+  const tags=[...cfg.toString().matchAll(/^tag = "([^"]+)"/gm)].map(x=>x[1]);
+  assert.equal(tags.length,5);
+  assert.equal(tags.at(-1),plan.previous_tag);
+  assert.ok(!tags.includes(plan.tag));
+  assert.ok(!cfg.includes('Premium90Ledger'));
+  assert.equal(checkPremium90Migration(m,plan.tag,'rollback'),null);
+});
+
+test('reject missing, stale or QA-only tags and destructive rollback plans',()=>{
+  const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
+  for(const tag of [undefined,null,'','qa3975-ledger-v1','other']){
+    for(const phase of ['prepare','rollback'])
+      assert.throws(()=>checkPremium90Migration(m,tag,phase),/tag_mismatch/);
+  }
+  assert.throws(()=>checkPremium90Migration(m,'premium90-ledger-v1','prepare'),/tag_mismatch/);
+  assert.throws(()=>checkPremium90Migration(m,'partner-model-link-issuer-v1','rollback'),/tag_mismatch/);
+  for(const change of [{delete_classes:true},{preserve_namespace:false},{replay_payments:true},
+    {require_actual_migrated_tag:false},{migration_tag_after:null}]){
+    const altered={...m,rollback:{...m.rollback,...change}};
+    assert.throws(()=>checkPremium90Migration(altered,'premium90-ledger-v1','rollback'),/plan_mismatch/);
+  }
+  m.proposed_delta.payments.migration_plan.deleted_classes=['Premium90Ledger'];
+  assert.throws(()=>checkPremium90Migration(m,'partner-model-link-issuer-v1','prepare'),/plan_mismatch/);
+});
+
 test('release manifest pins reviewed sources, denies grants and keeps rollback state',()=>{
   const m=JSON.parse(readFileSync(new URL('../premium90-release-manifest.json',import.meta.url)));
   assert.deepEqual([m.operation,m.local_only,m.release_ready,m.automatic_grants,m.model,m.send],
@@ -274,8 +328,12 @@ test('release manifest pins reviewed sources, denies grants and keeps rollback s
   assert.deepEqual(m.proposed_delta.payments.vars,{PREMIUM90_MODE:'review_only',PREMIUM90_ENABLED:'false'});
   assert.deepEqual(m.compatibility_flags,[]);
   assert.deepEqual([m.rollback.preserve_namespace,m.rollback.delete_classes,m.rollback.replay_payments],[true,false,false]);
-  assert.equal(m.baselines['payments-worker'].id,versionId);
-  assert.equal(m.baselines['admin-worker'].version,1860);
+  assert.deepEqual([m.baselines['payments-worker'].version,m.baselines['payments-worker'].id,m.baselines['payments-worker'].bytes,m.baselines['payments-worker'].sha256,m.baselines['payments-worker'].change],
+    [461,versionId,1015563,'4aa5e45a42d4b341175324eaf3759ce1df3e660cc44572b5543adf06b57cb6f2','preserve_v461_append_named_exports_only']);
+  assert.deepEqual(m.proposed_delta.payments.migration_plan,{previous_tag:'partner-model-link-issuer-v1',tag:'premium90-ledger-v1',new_sqlite_classes:['Premium90Ledger']});
+  const admin=m.baselines['admin-worker'];
+  assert.deepEqual([admin.version,admin.id,admin.bytes,admin.sha256,admin.change],
+    [1874,'84d8cae9-ba37-4aaf-98d3-15adf5117542',9484372,'4025f410c4345f261e088147ca6a6e76898d2eeeb95e01e8b489cf9954cc42d6','binding_only']);
   const pins={...m.source.sha256,...m.test_sha256};
   for(const path of ['shared/premium90-digest.mjs','shared/care-back-premium-plan.mjs',
     'payments-worker/care-back-premium90-rpc.mjs','payments-worker/care-back-verified-renewal.mjs'])

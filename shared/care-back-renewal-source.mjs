@@ -40,12 +40,13 @@ function reader(env, transport) {
     const [id,projection] = schema[name];
     // Airtable listRecords uses POST for reads with long filters. No identifiers in URLs.
     const req = new Request('https://api.airtable.com/v0/'+base+'/'+id+'/listRecords',{
-      method:'POST', redirect:'error', cache:'no-store', signal,
+      // workerd supports manual redirects. Never follow one, and accept only 200 below.
+      method:'POST', redirect:'manual', cache:'no-store', signal,
       headers:{ 'content-type':'application/json', authorization:'Bearer '+env.AIRTABLE_API_KEY },
       body:JSON.stringify({ fields:projection, filterByFormula, pageSize:100 }),
     });
     const response = await transport(req);
-    requireMatch(response.status === 200);
+    requireMatch(response.status === 200 && !response.redirected);
     const {records,offset} = await response.json();
     requireMatch(!offset && Array.isArray(records) && records.length <= 100 &&
       records.every(r=>record(r?.id) && r.fields && typeof r.fields === 'object') &&
