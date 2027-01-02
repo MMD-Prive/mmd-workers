@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {build, checkBindings, checkImports} from './scripts/build-artifact.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('./artifact.json', import.meta.url), 'utf8'));
 
-test('git builds the recorded 84-module staging Worker with entry3250.mjs as main', () => {
+test('git builds the recorded 167-module staging Worker with entry3250.mjs as main', () => {
   const {modules, main} = build();
-  assert.equal(modules, 84);
+  assert.equal(modules, 167);
   assert.equal(main, 'entry3250.mjs');
-  assert.equal(new Set(manifest.modules.map(module => module.name)).size, 84);
+  assert.equal(new Set(manifest.modules.map(module => module.name)).size, 167);
   const entry = readFileSync(new URL('./dist/entry3250.mjs', import.meta.url), 'utf8');
-  assert.match(entry, /export default \{async fetch\(/);
+  assert.equal((entry.match(/^export default /mg) || []).length, 1, 'one default export');
+  assert.match(entry, /export \{ VFinalCuratedQaAuthority \} from "\.\/vfinal-qa-authority\.mjs";/);
   assert.match(entry, /export \{BookingQa, CreateJobQa, ModelJobQa\} from '\.\/entrypoints\.mjs'/);
   assert.match(entry, /export \{PrivateBookingOwnerQa, PrivateBookingModelQa\} from '\.\/private-handoff\/private-binding\.mjs'/);
 });
@@ -34,6 +36,13 @@ test('deploy guard: wrangler.toml must declare every service, R2 and KV binding 
   assert.match(toml, /^workers_dev = true$/m, 'staging is served on workers.dev');
   assert.deepEqual(checkBindings(toml), {missing: [], keepVars: true, ok: true}, 'wrangler.toml carries every required binding');
   assert.deepEqual(Object.keys(manifest.bindings.optional).filter(key => !key.startsWith('$')), [
-    'MY_MMD_VFINAL_STAGING_ORIGIN', 'MY_MMD_VFINAL_STAGING_RELEASE', 'PRIVATE_BOOKING_QA', 'LIFF_IDENTITY_KV',
+    'PRIVATE_BOOKING_QA', 'LIFF_IDENTITY_KV',
   ]);
+});
+
+test('the module set is the byte-exact e800f283 live export (Cloudflare per-file SHA-256 checked)', () => {
+  const digest = x => createHash('sha256').update(x).digest('hex');
+  const lines = manifest.modules.map(m => m.name + ' ' + digest(readFileSync(new URL('./' + m.source, import.meta.url)))).sort();
+  assert.equal(manifest.recordedFrom.version, 'e800f283-6b80-4f53-92f2-bf637c76a5e9');
+  assert.equal(digest(lines.join('\n')), '6a470f195afb068f016336bb1325b68c827fd640b94c40bf940b5c510fb34029');
 });

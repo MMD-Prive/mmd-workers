@@ -232,7 +232,7 @@ test("payment CTA resumes only the fixed QA Payment Center from direct or nested
   }
 });
 
-test("Built staging gateway keeps explicit Private, automatic Renewal and demo separate", async () => {
+test("Feature source gateway keeps explicit Private, automatic Renewal and demo separate", async () => {
   const {send, login, cookie} = harness();
   const auto = "/member/liff?intent=renew&view=package";
   const explicit = await send(auto + "&world=private");

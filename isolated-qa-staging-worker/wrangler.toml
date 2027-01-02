@@ -84,3 +84,43 @@ QA_PROFILE_PREVIEW = "true"
 binding = "QA_STANDARD_READER"
 service = "mmd-auth-worker-qa-real-member-reader"
 entrypoint = "StandardQaReader"
+
+# Recorded from the live 8493bacd/e800f283 settings on 2026-12-31 (names and targets only; no values).
+[[services]]
+binding = "MY_MMD_VFINAL_STAGING_ORIGIN"
+service = "my-mmd-vfinal-preview-d713c0ad56569f30"
+
+[[services]]
+binding = "FESTIVE_RC_ORIGIN"
+service = "my-mmd-vfinal-preview-8eafd635e6e2b7c7"
+
+[[services]]
+binding = "MY_STATUS_CARE_BACK_EVIDENCE"
+service = "my-status-care-back-evidence-worker-staging"
+
+[[services]]
+binding = "QA_APPROVED_SHORTLIST"
+service = "my-mmd-shortlist-reader-staging"
+entrypoint = "ApprovedShortlist"
+
+[[services]]
+binding = "QA_CINEMA_MEDIA"
+service = "my-mmd-home-academy-staging-20261231"
+
+[[services]]
+binding = "QA_CURATED_FLUSH_REGISTRY"
+service = "mmd-curated-flush-registry-staging"
+
+[ai]
+binding = "KENJI_LV15_AI"
+
+[version_metadata]
+binding = "QA_PAYMENT_EVIDENCE_VERSION"
+
+[[send_email]]
+name = "RECOVERY_EMAIL"
+
+[[d1_databases]]
+binding = "QA_PREMIUM90_DB"
+database_name = "mmd-premium90-isolated-qa-staging"
+database_id = "2641ede6-3f22-4fa7-acdc-3985b34479bc"

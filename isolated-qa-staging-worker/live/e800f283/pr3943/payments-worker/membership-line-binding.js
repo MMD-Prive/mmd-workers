@@ -1,0 +1,175 @@
+// Membership approval for a LINE-verified customer who has no email, or no
+// Members row yet. Off unless MEMBERSHIP_LINE_BINDING_ENABLED="true".
+//
+// The LIFF session that created the payment is the identity evidence. Every
+// value sent by the caller is re-read from Airtable before anything is written.
+// A Members row created here grants nothing: access still comes only from the
+// entitlement written after the money is recorded.
+import { isProtectedPrivateMembership } from "../shared/membership-promotion-policy.mjs";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
+import { liffPaidPackage } from "../shared/liff-signup-package.mjs";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { airtableRequest as request, airtableRows as list, clean, code, ids, tables } from "./lib/membership-airtable.js";
+
+export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
+export const KNOWN_CUSTOMER_ERROR = "line_binding_known_customer_review_required";
+export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 });
+const PUBLIC_LEVELS = new Set(["mmd_member", "elite"]);
+const RENEWAL_AMOUNT = Object.freeze({ standard: 1000, premium: 2500 });
+const STOPPED = new Set(["rejected", "cancelled", "canceled", "blocked", "revoked", "failed", "suspended"]);
+
+export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true";
+
+export async function bindMemberByVerifiedLine(env, input) {
+  const { proof, paymentRef, packageCode, amountThb, renewalRecordId, knownCustomerChecked } = input;
+  if (!lineBindingEnabled(env)) throw httpError(400, "member_email_required_for_membership_payment");
+  const publicRenewal = isPublicRenewalPrice(packageCode, amountThb);
+  if (!SIGNUP_AMOUNT[packageCode] && !publicRenewal) throw httpError(409, "line_binding_package_not_supported");
+  const prices = await paymentPrices(env), isSignupPrice = amountThb === SIGNUP_AMOUNT[packageCode] || acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  const priceAccepted = isSignupPrice || publicRenewal || amountThb === RENEWAL_AMOUNT[packageCode] || acceptedPrices(prices, "renewal", packageCode).has(amountThb);
+
+  // The term starts from the transfer date and web slips arrive without one.
+  // Stop here: later the money would be recorded with no rights granted.
+  if (!Number.isFinite(Date.parse(clean(proof.fields?.paid_at || proof.fields?.["Payment Date"])))) throw httpError(409, "payment_proof_datetime_missing");
+
+  const linked = ids(proof.fields?.["MMD — LIFF Renewal Sessions"]);
+  if (!renewalRecordId || linked.length !== 1 || linked[0] !== renewalRecordId) throw httpError(409, "line_binding_proof_session_mismatch");
+
+  const [session, payments] = await Promise.all([
+    request(env, tables(env).sessions, { record: renewalRecordId }),
+    list(env, tables(env).payments, `{Payment Reference}='${formulaValue(paymentRef)}'`),
+  ]);
+  const sf = session.fields || {};
+  const lineUserId = clean(sf.line_user_id);
+  if (!/^U[0-9a-f]{32}$/i.test(lineUserId)) throw httpError(409, "line_binding_identity_missing");
+  if (STOPPED.has(code(sf.renewal_flow_status)) || ["manual_review", "blocked"].includes(code(sf.hype_decision_status))) {
+    throw httpError(409, "line_binding_session_not_approvable");
+  }
+  if (code(liffPaidPackage(sf)) !== packageCode) throw httpError(409, "line_binding_package_mismatch");
+  if (Number(sf.renewal_amount_thb) !== amountThb) throw httpError(409, "line_binding_amount_mismatch");
+
+  if (payments.length !== 1) throw httpError(409, payments.length ? "line_binding_payment_ambiguous" : "line_binding_payment_not_found");
+  const pf = payments[0].fields || {};
+  const paymentSession = clean(pf.session_id);
+  if (!paymentSession || ![clean(sf.renewal_session_id), clean(sf.payment_intent_session_id)].includes(paymentSession)
+    || code(pf.payment_stage) !== "membership" || code(pf["Package Code"]) !== packageCode || Number(pf.Amount) !== amountThb) {
+    throw httpError(409, "line_binding_payment_context_mismatch");
+  }
+  // An owner-issued renewal link is valid only while its approval is current, and may carry
+  // a price the public lists do not have.
+  const renewalSessionId = clean(sf.renewal_session_id) || clean(sf.payment_intent_session_id);
+  const ownerSession = Boolean(ownerRenewalApprovalId(renewalSessionId));
+  const approval = ownerSession
+    ? await paymentRenewalApproval(env, { sessionId: renewalSessionId, lineUserId, packageCode, amountThb }) : null;
+  if (ownerSession && !approval) throw httpError(409, "owner_renewal_approval_required");
+  if (!priceAccepted && !approval) throw httpError(409, "line_binding_amount_not_supported");
+
+  const renews = publicRenewalPackage(paymentSession) === packageCode && code(sf.liff_intent) === "renew";
+  if (publicRenewal !== renews) throw httpError(409, "line_binding_payment_context_mismatch");
+
+  const members = await membersByLine(env, lineUserId);
+  if (members.length > 1) throw httpError(409, "canonical_member_ambiguous");
+  if (members.length === 1) {
+    if (approval && (approval.member_id !== clean(members[0].fields?.member_id) || approval.line_user_id !== lineUserId)) {
+      throw httpError(409, "line_binding_owner_approval_mismatch");
+    }
+    // A Public level is approved here only for the row createMember makes (a retry,
+    // its next term, or MMD Member moving to Elite). Any other member keeps their level until a person looks.
+    // A renewal keeps the same level, and is granted only when that level is found in the member's history.
+    if (!renews && PUBLIC_LEVELS.has(packageCode) && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
+      || !["", ...PUBLIC_LEVELS].includes(code(members[0].fields?.["Membership Tier"])))) throw httpError(409, "line_binding_existing_member_review_required");
+    return existingMember(members[0], lineUserId);
+  }
+  if (approval) throw httpError(409, "canonical_member_not_found");
+
+  // No member yet: only a real signup may create one.
+  if (code(sf.liff_intent) !== "signup" || !isSignupPrice) throw httpError(409, "canonical_member_not_found");
+  return createMember(env, lineUserId, knownCustomerChecked === true);
+}
+
+async function createMember(env, lineUserId, knownCustomerChecked) {
+  const table = tables(env);
+  const [entitlements, clients] = await Promise.all([
+    list(env, table.entitlements, `{line_user_id}='${formulaValue(lineUserId)}'`),
+    list(env, table.clients, `{line_user_id}='${formulaValue(lineUserId)}'`),
+  ]);
+  // Earlier rights without a Members row belong to somebody we already know.
+  if (entitlements.length) throw httpError(409, "line_binding_prior_entitlement_review_required");
+  if (clients.length > 1) throw httpError(409, "line_binding_client_ambiguous");
+  const cf = clients[0]?.fields || {};
+  if (["Members", "Member", "member", "MMD Members", "MMD Member ID"].some(name => ids(cf[name]).length)) throw httpError(409, "line_binding_client_already_linked_review_required");
+  const contact = clean(cf["Contact Email"] || cf.email).toLowerCase();
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ? contact : "";
+  if (email && (await list(env, table.members, `LOWER({Contact Email})='${formulaValue(email)}'`)).length) {
+    throw httpError(409, "line_binding_email_belongs_to_member_review_required");
+  }
+
+  await stopKnownCustomer(env, lineUserId, clients[0]?.id, knownCustomerChecked);
+
+  const memberId = await memberIdForLine(lineUserId);
+  // Upsert on line_id: a retry or a double click lands on the same row.
+  await request(env, table.members, { method: "PATCH", body: {
+    performUpsert: { fieldsToMergeOn: ["line_id"] },
+    typecast: false,
+    records: [{ fields: {
+      line_id: lineUserId,
+      member_id: memberId,
+      "Full Name": "สมาชิก MMD",
+      "Date Joined": new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10),
+      ...(email ? { "Contact Email": email } : {}),
+      ...(clients.length ? { Clients: [clients[0].id] } : {}),
+    } }],
+  } });
+  const saved = await membersByLine(env, lineUserId);
+  if (saved.length !== 1 || clean(saved[0].fields?.member_id) !== memberId) throw httpError(409, "line_binding_member_create_unconfirmed");
+  return { ...existingMember(saved[0], lineUserId), created: true };
+}
+
+// Most earlier members have a Clients row but no Members row, so a "signup" may
+// really be one of them. Their traces are the name the owner gave them in LINE
+// and the membership evidence table. A reviewer must look before a new member is
+// created; owner-managed levels cannot be waved through at all.
+async function stopKnownCustomer(env, lineUserId, clientId, checked) {
+  const table = tables(env);
+  const [renames, evidence] = await Promise.all([
+    list(env, table.renames, `AND({LINE User ID}='${formulaValue(lineUserId)}',{Import ID}='line_ofc_per_rename_v1_${formulaValue(lineUserId.toLowerCase())}')`),
+    clientId ? list(env, table.evidence, `{key}='memstart:${formulaValue(clientId)}'`) : [],
+  ]);
+  if (renames.some(row => /(?:^|\s)S?VIP(?=\s|$)|black\s*card/i.test(clean(row.fields?.["Current LINE Rename"])))) {
+    throw httpError(409, "protected_membership_manual_review_required");
+  }
+  const known = renames.length > 0 || evidence.some(row => code(row.fields?.review_decision) !== "rejected");
+  if (known && !checked) throw httpError(409, KNOWN_CUSTOMER_ERROR);
+}
+
+function existingMember(record, lineUserId) {
+  const f = record.fields || {};
+  if (isProtectedPrivateMembership(f["Membership Tier"] || f.tier)) throw httpError(409, "protected_membership_manual_review_required");
+  if (["blocked", "suspended", "revoked"].includes(code(f["Membership Status"]))) throw httpError(409, "canonical_member_blocked");
+  const memberId = clean(f.member_id);
+  if (!memberId) throw httpError(409, "canonical_member_id_required");
+  return { member_record_id: record.id, member_id: memberId, line_user_id: lineUserId, created: false };
+}
+
+export async function activateBoundMember(env, binding, packageCode) {
+  // Airtable has no Public level among the Membership Tier choices, and naming one would
+  // refuse the whole update. The entitlement already carries the level.
+  const tier = { premium: "Premium", standard: "Standard" }[packageCode];
+  await request(env, tables(env).members, { method: "PATCH", record: binding.member_record_id, body: { typecast: false, fields: {
+    ...(tier ? { "Membership Tier": tier } : {}),
+    "Membership Status": "Active",
+  } } });
+}
+
+export async function memberIdForLine(lineUserId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`line:${lineUserId}`));
+  return `mmd_line_${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16)}`;
+}
+
+async function membersByLine(env, lineUserId) {
+  const rows = await list(env, tables(env).members, `{line_id}='${formulaValue(lineUserId)}'`);
+  return rows.filter(row => clean(row.fields?.line_id) === lineUserId);
+}
