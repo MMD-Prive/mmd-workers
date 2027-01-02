@@ -458,6 +458,15 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
     const mf = member.fields || {}, cf = client.fields || {};
     const memberClients = uniqueStrings(linkedRecordIds(mf.Clients || mf.Client || mf.client));
     const line = canonicalLineUserId(mf.line_id);
+    const note = parseNote(f.note);
+    // The incoming webhook's sender is independent evidence of identity. A
+    // manually linked Client/Member cannot override a different LINE sender.
+    const senderHash = safeText(note.source_user_hash, 64).toLowerCase();
+    const lineHash = line ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(line))),
+      value => value.toString(16).padStart(2,"0")).join("") : "";
+    if (note.schema !== "line_payment_evidence_v4" || note.source_type !== "user" ||
+        note.source_group_hash || !/^[a-f0-9]{64}$/.test(senderHash) || senderHash !== lineHash)
+      throw httpError(409, "owner_membership_sender_mismatch");
     if (member.id !== memberIds[0] || client.id !== clientIds[0] ||
         memberClients.length !== 1 || memberClients[0] !== client.id ||
         !safeText(mf.member_id, 120) || !line || canonicalLineUserId(cf.line_user_id) !== line ||
