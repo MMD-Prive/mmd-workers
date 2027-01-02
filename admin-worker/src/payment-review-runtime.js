@@ -433,7 +433,42 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
     throw httpError(409, "owner_duplicate_review");
   const deps = proofBindingDependencies(env, actor);
   let binding = null, customer, context = {}, remaining = null, target = null;
-  if (selection) {
+  const manualMember = selection?.payment_stage === "membership";
+  if (manualMember) {
+    // This lane is only for a direct LINE slip already linked to the same verified
+    // Client and Member. It never creates another payment intent or assigns an
+    // unlinked slip by email or amount alone. Existing bills use their normal lane.
+    const f = proof.fields || {};
+    const memberIds = uniqueStrings(linkedRecordIds(f.member || f.Member));
+    const clientIds = uniqueStrings(linkedRecordIds(f.client || f.Client));
+    const renewalIds = linkedRecordIds(f["MMD — LIFF Renewal Sessions"] || f["LIFF Renewal Session"] || f["MMD — LIFF Renewal Session"] || f.liff_renewal_session);
+    const purposeAllowed = value => !value || ["unknown","membership","signup","renewal"].includes(value);
+    context = parseOperatorPaymentContext(selection);
+    if (item.channel !== "line_ofc" || item.payment_ref || item.session_id || item.session_binding ||
+        item.match_flags?.linked_payment_present || item.match_flags?.linked_session_present ||
+        renewalIds.length || memberIds.length !== 1 || clientIds.length !== 1 ||
+        context.session_id || !context.member_email || !["standard","premium"].includes(context.package_code) ||
+        !purposeAllowed(item.payment_stage) || !purposeAllowed(item.recorded_purpose) ||
+        !purposeAllowed(item.line_receipt_purpose))
+      throw httpError(409, "owner_membership_selection_conflict");
+    const [member, client] = await Promise.all([
+      airtableGet(env, membersTable(env), memberIds[0]),
+      airtableGet(env, clientsTable(env), clientIds[0]),
+    ]);
+    const mf = member.fields || {}, cf = client.fields || {};
+    const memberClients = uniqueStrings(linkedRecordIds(mf.Clients || mf.Client || mf.client));
+    const line = canonicalLineUserId(mf.line_id);
+    if (member.id !== memberIds[0] || client.id !== clientIds[0] ||
+        memberClients.length !== 1 || memberClients[0] !== client.id ||
+        !safeText(mf.member_id, 120) || !line || canonicalLineUserId(cf.line_user_id) !== line ||
+        memberEmail(mf) !== context.member_email || clientEmail(cf) !== context.member_email ||
+        /vip|black.?card/i.test(safeText(mf["Membership Tier"] || mf.membership_tier, 80)) ||
+        ["blocked","suspended","revoked"].includes(safeCode(mf["Membership Status"] || mf.status)))
+      throw httpError(409, "owner_membership_identity_mismatch");
+    customer = safeText(mf["Full Name"] || cf["Client Name"] || item.customer_name, 180);
+    target = [member.id,client.id,mf.member_id,line,context.member_email,context.package_code,
+      mf["Membership Tier"] || null,mf["Membership Status"] || null];
+  } else if (selection) {
     if (!["deposit","final","full"].includes(selection.payment_stage) ||
         item.pending_member_profile || item.match_flags?.linked_member_present || item.match_flags?.linked_renewal_present ||
         (item.line_receipt_purpose && item.line_receipt_purpose !== selection.payment_stage) ||
@@ -468,6 +503,10 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
   }
   const approval = await buildApprovalContext(env, proof, item, actor, context);
   const stage = approval.payment_stage;
+  if (manualMember && (approval.context_source !== "owner_context_match" ||
+      approval.operator_context?.member_record_id !== target[0] || stage !== "membership" ||
+      approval.member_email !== context.member_email || approval.package_code !== context.package_code ||
+      approval.session_id)) throw httpError(409, "owner_membership_identity_mismatch");
   if (!customer || !["deposit","full","final","membership"].includes(stage) ||
       (stage === "membership" ? remaining !== null : !(remaining >= amount) || (stage !== "deposit" && remaining !== amount)) ||
       (binding && (approval.session_id !== binding.session_id || stage !== binding.payment_stage)))
@@ -477,6 +516,7 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
   const snapshot = Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,"0")).join("");
   return {approval,binding,summary:{snapshot,customer,amount,stage,remaining,session_id:approval.session_id,
     package_code:approval.package_code,payment_ref:approval.payment_ref,paid_at:item.paid_at,
+    ...(manualMember ? {member_email:approval.member_email} : {}),
     model:binding?.model_name, job_date:binding?.job_date, limited_check:check.status === "insufficient_evidence"}};
 }
 
