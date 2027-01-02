@@ -14,6 +14,9 @@ TELEGRAM_PRESENCE_BLACK_ROOM_ID = "-1003348473234"
 TELEGRAM_PRESENCE_INNER_ROOM_ID = "-1003578473671"
 HYPE_BLACK_ROOM_ENABLED = "false"
 HYPE_INNER_ROOM_ENABLED = "false"
+# Install the isolated state binding with welcome OFF first. Enable only after
+# staged QA, migration readback and separate owner approval.
+HYPE_MEMBER_JOIN_WELCOME_ENABLED = "false"
 TELEGRAM_PREVIEW_GROUP_ID = "-1002393788585"
 TELEGRAM_MMD_CHAT_GROUP_ID = "-1002579607650"  # MMD Chat (members talk here); was a copy of the Standard group id
 TELEGRAM_BOT_USERNAME = "mmdprivebot"
@@ -168,3 +171,12 @@ class_name = "HypeProtectedRoomState"
 [[migrations]]
 tag = "hype-protected-room-v1"
 new_sqlite_classes = ["HypeProtectedRoomState"]
+
+
+[[durable_objects.bindings]]
+name = "HYPE_MEMBER_WELCOME_STATE"
+class_name = "HypeMemberWelcomeState"
+
+[[migrations]]
+tag = "hype-member-welcome-v1"
+new_sqlite_classes = ["HypeMemberWelcomeState"]
