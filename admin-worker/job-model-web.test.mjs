@@ -179,3 +179,34 @@ test("a mismatched Events receipt cannot report success or notify the customer",
   assert.deepEqual(await result.json(),{ok:false,error:"eta_not_confirmed"});
   assert.deepEqual(qa.writes,[]);
 });
+
+for (const brand of ["Curated","SIGIL"]) {
+  test(brand+" web job rechecks identity, transitions and final payment",async ctx=>{
+    const {qa,offline,call,fields,scope,env}=webFixture(brand);
+    ctx.mock.method(globalThis,"fetch",offline);
+    qa.rules.push({fields:{acknowledged_at:new Date().toISOString()}});
+    env.AUTH_SERVICE_ADMIN_TO_PAYMENTS="fixture";
+    const pay=env.PAYMENTS_WORKER.fetch;
+    let verified=false;
+    env.PAYMENTS_WORKER.fetch=async r=>{
+      if(r.url.endsWith("/final/activate"))return Response.json({ok:true,activated:true});
+      if(r.url.endsWith("/final/status"))return Response.json({ok:true,final_payment_confirmed:verified});
+      return pay(r);
+    };
+    assert.equal((await call("confirm",{accepted:true})).status,200);
+    assert.equal((await call("start_travel")).status,200);
+    assert.equal((await call("mark_arrived",{id_token:"expired"})).status,401);
+    assert.equal((await call("mark_arrived")).status,200);
+    assert.equal((await call("mark_arrived")).ok,false);
+    assert.equal((await call("mark_met_customer")).status,200);
+    assert.equal((await call("confirm_final_payment")).ok,false);
+    assert.equal((await call("start_work")).ok,false);
+    fields.model_session_state="final_payment_confirmed";
+    assert.equal((await call("start_work")).ok,false);
+    verified=true;
+    assert.equal((await call("start_work")).status,200);
+    assert.equal((await call("mark_work_finished")).status,200);
+    assert.equal((await (await call("current")).json()).session.session_id,scope.session_id);
+    assert.equal(qa.acks,1);
+  });
+}
