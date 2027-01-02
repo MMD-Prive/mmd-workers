@@ -4955,42 +4955,6 @@ async function handleHypePremiumJoinRequest(joinRequest, env) {
   };
 }
 
-// Join welcome is informational only; it never resolves account or entitlement data.
-function memberJoinWelcomeEnabled(env) {
-  return clean(env.HYPE_MEMBER_JOIN_WELCOME_ENABLED).toLowerCase() === "true";
-}
-
-async function claimMemberJoinWelcome(chatId, messageId, env) {
-  const namespace = env.HYPE_MEMBER_WELCOME_STATE;
-  if (!namespace?.idFromName || !namespace?.get) return false;
-  try {
-    const stub = namespace.get(namespace.idFromName(`welcome:${chatId}:${messageId}`));
-    const response = await stub.fetch("https://member-welcome.internal/claim", { method: "POST" });
-    return response.ok && (await response.json()).claimed === true;
-  } catch {
-    return false; // fail closed: never duplicate an ambiguous send
-  }
-}
-
-function hypeMemberJoinWelcome(surface, env) {
-  const room = surface === "premium_group" ? "PREMIUM" : "STANDARD";
-  return {
-    text: [
-      `👋 <b>ยินดีต้อนรับสู่ MMD PRIVÉ : ${room}</b>`,
-      "ผม HYPE ผู้ช่วยของ MMD ครับ ✨",
-      "ติดตามอัปเดตในกลุ่มได้เลยครับ สนใจโพสต์ไหน กด Copy Link แล้วส่งมาสอบถามทาง LINE Official",
-      "ตรวจสอบบัญชีได้ใน MY MMD หรือติดต่อ HYPE เป็นการส่วนตัวได้ครับ 🔒",
-    ].join("\n"),
-    reply_markup: {
-      inline_keyboard: [
-        [{ text: "MY MMD", url: publicUrl(env, "/my-mmd/") }],
-        [{ text: "คุยกับ HYPE ส่วนตัว", url: `https://t.me/${encodeURIComponent(botUsername(env))}` }],
-        [{ text: "LINE Official", url: "https://lin.ee/xRqsALs" }],
-      ],
-    },
-  };
-}
-
 async function cleanupConfiguredGroupJoinMessage(message, env) {
   if (!Array.isArray(message.new_chat_members) || message.new_chat_members.length === 0) return null;
 
@@ -5024,26 +4988,6 @@ async function cleanupConfiguredGroupJoinMessage(message, env) {
       reply_markup: hypePreviewWelcomeButtons(env),
     }, env);
     welcomeSent = welcome?.ok === true;
-  } else if (humanMembers.length > 0 && ["standard_group", "premium_group"].includes(surface) && memberJoinWelcomeEnabled(env)) {
-    // The durable claim precedes any new welcome send, including the legacy
-    // Premium pinned-guide repair, so duplicate webhook updates cannot resend.
-    if (await claimMemberJoinWelcome(chatId, messageId, env)) {
-      if (surface === "premium_group") {
-        welcome = await ensureHypePremiumPinnedWelcome(chatId, env);
-        welcomeSent = welcome?.sent === true;
-      }
-      // If the Premium guide had to be sent (or its send outcome is uncertain),
-      // do not send a second message. Keep existing pin management intact.
-      if (surface === "standard_group" || welcome?.state === "already_ready") {
-        welcome = await sendTelegramMessage({
-          chat_id: chatId,
-          ...hypeMemberJoinWelcome(surface, env),
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-        }, env);
-        welcomeSent = welcome?.ok === true;
-      }
-    }
   } else if (surface === "premium_group" && humanMembers.length > 0) {
     welcome = await ensureHypePremiumPinnedWelcome(chatId, env);
     welcomeSent = welcome?.sent === true;
