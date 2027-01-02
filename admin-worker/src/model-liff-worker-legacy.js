@@ -13,8 +13,7 @@ import { enqueuePrimaryCard, readModelCardStatus } from "./model-card-automation
 import { handleModelTravelApi, isModelTravelPath } from "./model-travel-api.js";
 import { handleModelHelpApi, isModelHelpPath } from "./model-help-api.js";
 import { handleModelTap, isModelTapPath } from "./model-tap-api.js";
-import { readTravelSession, ETA_AUTHORITY_HEADER, declaredEtaAuthority } from "../../shared/model-travel-store.mjs";
-import { notifyTravelEvent } from "./model-travel-notification.js";
+import { sendVerifiedModelEta } from "./model-session-eta.js";
 
 const EXCHANGE_PATH = "/v1/model/liff/exchange";
 const CURRENT_PATH = "/v1/model/session/current";
@@ -1262,36 +1261,8 @@ async function handleSendEta(request, env, ctx, body) {
   if (!sessionId) return json({ ok: false, error: "active_session_not_found" }, 404, request, env);
   if (body?.session_id && body.session_id !== sessionId) return json({ ok: false, error: "session_changed" }, 409, request, env);
 
-  if (!env.EVENTS_WORKER || typeof env.EVENTS_WORKER.fetch !== "function") {
-    return json({ ok: false, error: "eta_service_not_ready" }, 503, request, env);
-  }
-  const serviceToken = clean(env.AUTH_SERVICE_ADMIN_TO_EVENTS || env.CONFIRM_KEY);
-  if (!serviceToken) return json({ ok: false, error: "eta_service_auth_not_ready" }, 503, request, env);
-
-  const upstream = await env.EVENTS_WORKER.fetch(new Request("https://events-worker.internal/__internal/model/session/eta", {
-    method: "POST",
-    headers: { "content-type": "application/json", "X-Internal-Token": serviceToken, [ETA_AUTHORITY_HEADER]: declaredEtaAuthority(env) },
-    body: JSON.stringify({
-      session_id: sessionId,
-      eta_minutes: etaMinutes,
-      intent_key:body.intent_key,
-      expected_eta_updated_at:body.expected_eta_updated_at??null,
-      model_record_id: auth.payload.model_record_id,
-      source: "model_liff",
-    }),
-  }));
-  const eta = await upstream.json().catch(() => ({}));
-  if (!upstream.ok) return json({ ok: false, error: eta.error || "eta_update_failed", detail: eta }, upstream.status, request, env);
-
-  let delivery = { delivered: false, status: "unavailable" };
-  try { delivery = await notifyTravelEvent(env, await readTravelSession(env, sessionId), `eta:${eta.eta_updated_at}`, "eta"); } catch {}
-
-  return json({
-    ok: true,
-    session,
-    eta: { owner: "events-worker", eta_minutes: etaMinutes, updated_at: eta.eta_updated_at || null, arrival_at: eta.eta_arrival_at || null, server_now: eta.server_now || null },
-    delivery,
-  }, 200, request, env);
+  const { data, status } = await sendVerifiedModelEta(env, auth.payload.model_record_id, sessionId, etaMinutes, body);
+  return json(data.ok ? { ...data, session } : data, status, request, env);
 }
 
 async function attachDashboardMedia(env, profile) {

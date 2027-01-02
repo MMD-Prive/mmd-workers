@@ -20,13 +20,49 @@ if(!href.searchParams.has("t")&&href.searchParams.has("code")&&href.searchParams
     history.replaceState(history.state,"",href);
   }
 }
+// The guide records acknowledgement with the MY MODEL cookie on the apex.
+// A web LIFF ID token alone is not that session. Keep it out of both URLs.
+function firstJobGuide(t){
+  const returnTo="/sigil/confirm/job-model?t="+encodeURIComponent(t);
+  const lang=document.documentElement.lang.startsWith("en")?"en":"th";
+  const en=lang==="en";
+  const open=async event=>{
+    const button=event.currentTarget;
+    if(button.disabled)return;
+    button.disabled=true;
+    try{
+      const response=await fetch("https://mmdbkk.com/v1/model/direct-job-gate/status",{
+        method:"POST",credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",
+        headers:{"content-type":"application/json"},body:JSON.stringify({t}),signal:AbortSignal.timeout(15000)
+      });
+      const gate=await response.json();
+      if(!button.isConnected||new URL(location.href).searchParams.get("t")!==t)return;
+      if(response.status===401&&/^model_session_(required|expired|invalid)$/.test(gate.error)){
+        const line=new URL("https://miniapp.line.me/2010864854-N34SgCqq/");
+        line.search=new URLSearchParams({handoff:"job-confirmed",return_to:returnTo,lang});
+        location.assign(line.href);
+        return;
+      }
+      if(!response.ok||gate.ok!==true||gate.model_work_lane!=="private_model")throw Error();
+      if(gate.required===false){location.replace(returnTo);return}
+      if(gate.applies!==true||gate.required!==true||!gate.rules_version)throw Error();
+      const guide=new URL("/rules/model/private/job-day",location.origin);
+      guide.search=new URLSearchParams({source:"direct_first_job",rules_version:gate.rules_version,t,return_to:returnTo,lang});
+      if(gate.job_id)guide.searchParams.set("job_id",gate.job_id);
+      location.assign(guide.href);
+    }catch{
+      if(button.isConnected)notice(en?"Could not verify this job.":"ยังตรวจสอบงานนี้ไม่ได้",open,en?"Try again":"ลองอีกครั้ง");
+    }
+  };
+  notice(en?"Read and acknowledge the first-job guide to continue.":"กรุณาอ่านและยืนยันกติกางานแรกก่อนเปิดงาน",open,en?"Read the guide":"อ่านกติกา");
+}
 async function send(body){
   const res=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},
     body:JSON.stringify(body),credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",redirect:"error",signal:AbortSignal.timeout(20000)});
   const data=await res.json();
   if(!res.ok||!data.ok){
-    if(["current","send_eta","start_travel"].includes(body.op)&&[401,403,409,410].includes(res.status))window.dispatchEvent(new Event("web-job-invalid"));
-    if(data.error==="job_day_rules_required")notice("กรุณาอ่านและยืนยันกติกางานแรกก่อนเปิดงาน",()=>location.assign("/rules/model/private/job-day"),"อ่านกติกา");
+    if(data.error!=="eta_not_confirmed"&&["current","send_eta","start_travel"].includes(body.op)&&[401,403,409,410].includes(res.status))window.dispatchEvent(new Event("web-job-invalid"));
+    if(data.error==="job_day_rules_required"&&body.t)firstJobGuide(body.t);
     throw Object.assign(new Error("access"),{code:data.error,status:res.status});
   }
   return data;
@@ -53,10 +89,11 @@ async function web(op,t,action){
   await (init??=login().catch(err=>{init=null;throw err}));
   const id_token=window.liff.getIDToken();
   if(!id_token){
-    notice("ยืนยันบัญชี LINE เพื่อเปิดงานนี้",()=>{
+    const en=document.documentElement.lang.startsWith("en");
+    notice(en?"Verify your LINE account to open this job.":"ยืนยันบัญชี LINE เพื่อเปิดงานนี้",()=>{
       sessionStorage.setItem(key,JSON.stringify({path:location.pathname,t,until:Date.now()+600000}));
       window.liff.login({redirectUri:location.origin+location.pathname});
-    },"ยืนยันผ่าน LINE");
+    },en?"Verify with LINE":"ยืนยันผ่าน LINE");
     throw Object.assign(Error("login"),{status:401});
   }
   const data=await send({op,t,id_token,scope,accepted:op==="confirm",minutes:action?.eta_minutes,intent:action?.intent_key});
@@ -75,6 +112,12 @@ async function web(op,t,action){
         html body #mmd-model-confirm-v15[data-confirm-surface] [data-m-status].is-error{
           color:var(--tart-ink,#fff9f1)!important;-webkit-text-fill-color:currentColor!important;
           font-size:14px!important;line-height:1.6!important;text-wrap:pretty
+        }
+      }
+      /* Reserve the card's 34px overlap inside the SĪGIL hero, below the last line. */
+      @layer mmdPrivateSkin {
+        #mmd-model-confirm-v15[data-confirm-surface="private"] .mm15__wrap > .mm15__intro {
+          padding-bottom:34px!important;
         }
       }
       #mmd-model-confirm-v15 .mm15__intro::before{content:attr(data-mmd-i18n-kicker)}
@@ -179,6 +222,7 @@ function V(){const e=g();document.documentElement.lang=b,syncJobTitle(),I("[data
   if(!sameLink())throw L("confirmation_session_mismatch");
   const details=await web("open",q);
   if(attempt!==generation)return;
+  document.querySelector("[data-mmd-direct-first-job-gate]")?.remove();
   const gate={lane:details.model_work_lane,job:details.job_id,session:details.session_id};
   if(!validGate(gate))throw L("confirmation_session_mismatch");
   scope={session_id:gate.session,job_id:gate.job,model_work_lane:gate.lane,confirmation_revision:details.confirmation_revision};
@@ -190,6 +234,7 @@ function V(){const e=g();document.documentElement.lang=b,syncJobTitle(),I("[data
 }catch(n){
   if(attempt!==generation)return;
   clearJob();
+  if(n?.code==="job_day_rules_required"){y("gate");return}
   if([401,403,409,410].includes(n?.status)||n?.code==="confirmation_session_mismatch"){invalidateJob();return}
   if(le(n,"load"),De())v(""),h(""),y("gate");else{const a=de(n,"load");v(a.key==="reentryStatus"?"loadingPill":a.retry?"detailErrorPill":"badLinkPill"),h(a.key,a.error),a.retry&&(ie().hidden=!1),a.diag&&E(J(n,"load")),y(a.key==="reentryStatus"?"reentry":"load_failed")}}finally{if(attempt===generation){k=!1;T()}}}}
 async function Oe(e){
@@ -221,6 +266,7 @@ async function Oe(e){
 
   const consoleJobPath = "/sigil/model/console/fold/job";
   const routes=[["MODEL CONSOLE",consoleJobPath]];
+  const journey = document.getElementById("qa4049note") && window.tart4049;
   let panel;
   function showEta(root, receipt, link, lang, accepted) {
     const id = root.dataset.etaSession;
@@ -233,9 +279,9 @@ async function Oe(e){
     if (panel?.key === key && panel.box.isConnected) return;
     panel?.remove();
     const copy = ({
-      th:["เวลาเดินทางโดยประมาณ (ETA)","ยืนยันรับงานก่อน แล้วกดเริ่มเดินทางเมื่อออกจากจุดเริ่มต้น","กำลังตรวจสถานะงาน…","เริ่มเดินทาง","อีกกี่นาทีจะถึงจุดนัดหมาย","นาที","ส่ง ETA","ตรวจสอบสถานะใน My Console ด้านล่าง","ตรวจสอบสถานะอีกครั้ง","ยังยืนยันผลไม่ได้ กรุณาตรวจใน My Console ก่อนทำรายการอีกครั้ง","บันทึกแล้ว · คาดว่าจะถึง","ระบบยังไม่ยืนยันการแจ้งลูกค้า","ยังไม่เปิดให้แจ้งการเดินทาง","กำลังบันทึก…","ถึงจุดนัดหมายแล้ว"],
-      en:["Estimated arrival (ETA)","Accept the job first. Tap Start travelling when you leave.","Checking job status…","Start travelling","Minutes until arrival","min","Send ETA","Check the job in My Console below.","Refresh status","Result unknown. Check My Console before trying again.","Saved · Estimated arrival","Customer notification unconfirmed.","Travel updates unavailable.","Saving…","Arrived"],
-      zh:["预计到达时间 (ETA)","请先确认接单，出发时点击开始行程。","正在查看工作状态…","开始行程","预计几分钟后到达","分钟","发送 ETA","请在下方 My Console 查看工作状态。","刷新状态","尚未确认结果，请先查看 My Console。","已保存 · 预计到达","尚未确认客户通知。","暂时无法更新行程。","正在保存…","已到达"]
+      th:["เวลาเดินทางโดยประมาณ (ETA)","ยืนยันรับงานก่อน แล้วกดเริ่มเดินทางเมื่อออกจากจุดเริ่มต้น","กำลังตรวจสถานะงาน…","เริ่มเดินทาง","อีกกี่นาทีจะถึงจุดนัดหมาย","นาที","ส่ง ETA","ยังอ่านสถานะการเดินทางไม่ได้","ตรวจสอบสถานะอีกครั้ง","ยังยืนยันผลไม่ได้ กดตรวจสอบสถานะอีกครั้งก่อนส่งซ้ำ","บันทึกแล้ว · คาดว่าจะถึง","ระบบยังไม่ยืนยันการแจ้งลูกค้า","ยังไม่เปิดให้แจ้งการเดินทาง","กำลังบันทึก…","ถึงจุดนัดหมายแล้ว"],
+      en:["Estimated arrival (ETA)","Accept the job first. Tap Start travelling when you leave.","Checking job status…","Start travelling","Minutes until arrival","min","Send ETA","Travel status is unavailable.","Refresh status","Save not confirmed. Refresh the status before trying again.","Saved · Estimated arrival","Customer notification unconfirmed.","Travel updates unavailable.","Saving…","Arrived"],
+      zh:["预计到达时间 (ETA)","请先确认接单，出发时点击开始行程。","正在查看工作状态…","开始行程","预计几分钟后到达","分钟","发送 ETA","暂时无法读取行程状态。","刷新状态","尚未确认结果，请先刷新状态。","已保存 · 预计到达","尚未确认客户通知。","暂时无法更新行程。","正在保存…","已到达"]
     })[lang] || null;
     if (!copy) return;
     const box = document.createElement("section");
@@ -268,30 +314,43 @@ async function Oe(e){
       if(!live()||result.session?.session_id!==id)throw Error();
       return result;
     };
+    function showArrival(eta,delivery){
+      const at=Date.parse(eta?.arrival_at);
+      if(!Number.isFinite(at))throw Error();
+      const time=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(at);
+      status.textContent=copy[10]+" "+time+" (ICT)"+(delivery?.delivered===false?" · "+copy[11]:"");
+    }
     const run = async action => {
       if (pending || !live()) return;
       pending = true;
       controls.replaceChildren();
       status.textContent = copy[action?13:2];
       try {
+        let delivery;
         if (action) {
           const saved = await api(action);
           if (action.action==="send_eta") {
-            const at = Date.parse(saved.eta?.arrival_at);
-            if (saved.session?.session_id!==id || !Number.isFinite(at) ||
-              saved.eta.eta_minutes!==action.eta_minutes) throw Error();
-            const time = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(at);
-            status.textContent = copy[10]+" "+time+" (ICT)"+(saved.delivery?.delivered===true?"":" · "+copy[11]);
-            return;
+            if(saved.eta?.eta_minutes!==action.eta_minutes)throw Error();
+            if (!journey) return showArrival(saved.eta,saved.delivery);
+            delivery = saved.delivery;
           }
         }
-        const {session} = await api();
+        const current = await api();
+        const {session,eta} = current;
         if (session?.session_id!==id || !Array.isArray(session.allowed_actions)) throw Error();
+        if (journey?.display(current,{box,button,run,status,changed:!!action})) return;
         const state = session.normalized_state || session.state;
         if (state==="confirmed" && session.allowed_actions.includes("start_travel") && !action) {
           status.textContent = "";
           button(copy[3],()=>run({action:"start_travel"}));
         } else if (["en_route","nearby"].includes(state) && session.allowed_actions.includes("send_eta")) {
+          if(eta?.status==="active"){showArrival(eta,delivery);return}
+          if(eta?.status==="expired"){
+            status.textContent=lang==="en"?"The estimated arrival time has passed.":"เลยเวลาที่คาดว่าจะถึงแล้ว";
+            button(copy[8],()=>run());
+            return;
+          }
+          if(eta?.status!=="missing")throw Error();
           status.textContent = "";
           const label = add("label",copy[4]+" (1–240)",controls);
           const input = add("input","",label);
@@ -309,7 +368,7 @@ async function Oe(e){
       } catch {
         if (!live()) return;
         status.textContent = copy[action?9:7];
-        if (!action) button(copy[8],()=>run());
+        button(copy[8],()=>run());
       } finally { pending=false; }
     };
     run();
@@ -410,11 +469,12 @@ async function Oe(e){
       if (receipt) receipt.querySelectorAll("a[data-mmd-canonical-target=model-website],a[href^='/sigil/model/dashboard?handoff=job-confirmed']").forEach(a=>{ if(!a.hidden) a.hidden=true; });
       const lang=(document.documentElement.lang||"th").split("-")[0];
       eta.style.setProperty("display","none","important");
+      const hasJourneyCopy = journey?.sync(accepted);
       if(accepted){
         const title=root.querySelector(".mm15__intro h1"),intro=root.querySelector(".mm15__intro p");
         if(title&&title.textContent!=="MODEL CONSOLE")title.textContent="MODEL CONSOLE";
         const copy=lang==="en"?"Job confirmed · Manage your travel":"ยืนยันงานแล้ว · แจ้งการเดินทางได้ที่นี่";
-        if(intro&&intro.textContent!==copy)intro.textContent=copy;
+        if(!hasJourneyCopy&&intro&&intro.textContent!==copy)intro.textContent=copy;
       }
       eta.removeAttribute("href");
       if(accepted&&!root.hasAttribute("data-web-console")){

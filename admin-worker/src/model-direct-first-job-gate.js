@@ -426,7 +426,8 @@ async function webJob(request,env) {
     !/^active$/i.test(m[env.AT_MODELS__STATUS||"status"]||m.Status||""))return deny();
   if(lane==="private_model"&&!hasText(f[F.partnerIdSnapshot])&&!hasText(f[F.partnerReferralSnapshot])&&!hasPartnerSnapshot(f[F.partnerSnapshotJson])){
     const rules=await findAck(env,idempotencyKey(model.id));
-    if(!rules.ok||!rules.record)return deny(403,"job_day_rules_required");
+    if(!rules.ok)return deny(503,"job_day_rules_unavailable");
+    if(!rules.record)return deny(403,"job_day_rules_required");
   }
   const scope={session_id:d.session_id,job_id:job,model_work_lane:lane,confirmation_revision:d.confirmation_revision};
   if(b.op!=="open"&&Object.keys(scope).some(k=>scope[k]!==b.scope?.[k]))return deny(409);
@@ -452,22 +453,29 @@ async function webJob(request,env) {
   // Call existing handlers in-process. No browser cookie or arbitrary request fields.
   const req=new Request("https://mmdbkk.com/v1/model/session/current?session_id="+encodeURIComponent(d.session_id));
   const {handleModelSessionCurrent,handleModelSessionAction}=await import("./index.js");
-  const current=await handleModelSessionCurrent(req,env,{t:b.t});
+  const webContext={t:b.t,modelId:model.id,recordId:found.record.id,sessionId:d.session_id,jobId:job,lane};
+  const current=await handleModelSessionCurrent(req,env,webContext);
   const state=await current.json(),s=state.session;
   if(!current.ok||!state.ok||s?.session_id!==d.session_id||!Array.isArray(s.allowed_actions))return deny(409);
   const allowed=s.allowed_actions.filter(a=>["start_travel","send_eta"].includes(a));
-  if(b.op==="current")return reply({ok:true,session:{session_id:d.session_id,normalized_state:s.normalized_state||s.state,allowed_actions:allowed}});
+  if(b.op==="current")return reply({ok:true,session:{session_id:d.session_id,normalized_state:s.normalized_state||s.state,allowed_actions:allowed},eta:state.eta});
   if(!allowed.includes(b.op))return deny();
-  const action={t:b.t,session_id:d.session_id,action:b.op};
   if(b.op==="send_eta"){
-    if(!Number.isInteger(b.minutes)||b.minutes<1||b.minutes>240||!(/^[0-9a-f-]{36}$/i.test(b.intent||"")))return deny(400);
-    Object.assign(action,{eta_minutes:b.minutes,intent_key:b.intent,expected_eta_updated_at:null});
+    if(!Number.isInteger(b.minutes)||b.minutes<1||b.minutes>240||typeof b.intent!=="string"||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(b.intent))return deny(400);
+    const {sendVerifiedModelEta}=await import("./model-session-eta.js");
+    const {status,data}=await sendVerifiedModelEta(env,model.id,d.session_id,b.minutes,{
+      intent_key:b.intent,expected_eta_updated_at:null
+    });
+    if(!data.ok)return deny(status===409?409:503,"eta_not_confirmed");
+    return reply({ok:true,session:{session_id:d.session_id},eta:data.eta,delivery:{delivered:data.delivery.delivered===true}});
   }
   const saved=await handleModelSessionAction(new Request("https://mmdbkk.com/v1/model/session/action",{
-    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(action)
-  }),env);
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({session_id:d.session_id,action:"start_travel"})
+  }),env,webContext);
   const data=await saved.json();
   if(!saved.ok||!data.ok||data.session?.session_id!==d.session_id)return deny(409);
-  return reply({ok:true,session:{session_id:d.session_id},eta:data.eta,delivery:{delivered:data.delivery?.delivered===true}});
+  return reply({ok:true,session:{session_id:d.session_id},delivery:{delivered:data.notification?.delivered===true}});
 }
 
