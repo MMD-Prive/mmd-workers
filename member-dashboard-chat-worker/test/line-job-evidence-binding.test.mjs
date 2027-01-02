@@ -139,3 +139,64 @@ test("explicit job context preserves a freshly checked existing intent link with
   assert.equal((await bindLineJobEvidence(fixture({ PAYMENTS: p }).env, a, { proofId: "line_new", contextText: "deposit sess_job" })).session_binding, undefined);
  }
 });
+
+function directReviewFixture() {
+  const a = analysis(), s = session(), p = payment();
+  a.accepted = true;
+  a.customer = { status: "matched", source: "members.line_id", client_record_id: "recClient", member_record_id: "recMember" };
+  a.links.member = "recMember";
+  a.classification = { gate: "accept", is_payment_evidence: true, image_class: "bank_transfer_slip", confidence: .88 };
+  a.extraction = { amount_thb: 4000, paid_at: "2027-01-01T21:03:00+07:00", extraction_method: "ocr" };
+  a.payment_intelligence = { inferred_stage: "deposit", ambiguous: false, official_verification_required: true, may_mark_paid: false };
+  a.job_correlation = { status: "exact", candidate_count: 1, selected: { session_id: "sess_job", session_record_id: "recSession", job_id: "JOB-TEST", model_name: "Synthetic Model" } };
+  a.canonical_payment = { status: "exact", session_id: "sess_job", payment_stage: "deposit", payment_ref: "pay_job", payment_record_id: "recPayment" };
+  s.fields.payment_ref = "pay_job";
+  p.fields["Payment Status"] = "pending"; p.fields["Verification Status"] = "pending_review";
+  p.fields["Payment Intent Status"] = "Pending Confirmation"; p.fields.Client = [];
+  return { a, s, p, opts: { proofId: "line_new", evidenceSha256: hash, sourceContext: "direct_user_image_without_context" } };
+}
+test("direct LINE owner review can display a current pending job suggestion without binding or approving it", async () => {
+ const { a, s, p, opts } = directReviewFixture();
+ const f = fixture({ SESSIONS: s, PAYMENTS: p });
+ const result = await bindLineJobEvidence(f.env, a, opts);
+ assert.equal(result.job_correlation.review_candidate.job_id, "JOB-TEST");
+ assert.equal(result.job_correlation.review_candidate.model_name, "Synthetic Model");
+ assert.equal(result.job_correlation.status, "unresolved");
+ assert.equal(result.job_correlation.selected, null);
+ assert.equal(result.automatic_job_binding.status, "needs_review");
+ assert.equal(result.links.session, ""); assert.equal(result.links.payment, "");
+ assert.equal(result.canonical_payment.status, "unresolved"); assert.equal(result.session_binding, undefined);
+ assert.equal(result.payment_intelligence.may_mark_paid, false);
+ assert.equal(result.automatic_job_binding.money_truth_changed, false);
+ assert.ok(f.calls.every(r => r.method === "GET")); assert.equal(f.writes.length, 0);
+ const lines = LINE_GROUP_INGRESS_INTERNALS.paymentJobCorrelationLines(result).join("\n");
+ assert.match(lines, /ยังไม่ได้ผูกงาน/); assert.match(lines, /JOB-TEST/); assert.match(lines, /Synthetic Model/);
+ assert.match(lines, /เลือกบิลเดิมก่อนยืนยันเงินเข้า/);
+});
+for (const [label, mutate] of [
+ ["unverified sender", ({a}) => a.customer.source = "display_name"],
+ ["different client", ({a}) => a.customer.client_record_id = "other"],
+ ["different member", ({a}) => a.customer.member_record_id = "other"],
+ ["ambiguous job", ({a}) => a.job_correlation.candidate_count = 2],
+ ["unreadable evidence", ({a}) => a.extraction.paid_at = ""],
+ ["not a slip", ({a}) => a.classification.is_payment_evidence = false],
+ ["duplicate conflict", ({a}) => a.proof_precheck.status = "needs_review"],
+ ["group evidence", ({opts}) => opts.sourceContext = "allowlisted_payment_group"],
+ ["other session ref", ({s}) => s.fields.payment_ref = "pay_other"],
+ ["other session client", ({s}) => s.fields.Client = ["other"]],
+ ["closed session", ({s}) => s.fields["Session Status"] = "cancelled"],
+ ["other payment client", ({p}) => p.fields.Client = ["other"]],
+ ["other stage", ({p}) => p.fields.payment_stage = "full"],
+ ["other amount", ({p}) => p.fields.amount_thb = 4200],
+ ["already paid intent", ({p}) => p.fields["Payment Status"] = "paid"],
+ ["verified intent", ({p}) => p.fields["Verification Status"] = "verified"],
+ ["conflicting intent status", ({p}) => p.fields["Payment Intent Status"] = "Confirmed"],
+]) test(`review suggestion fails closed: ${label}`, async () => {
+ const setup = directReviewFixture(); mutate(setup);
+ const { a, s, p, opts } = setup;
+ const f = fixture({ SESSIONS: s, PAYMENTS: p });
+ const result = await bindLineJobEvidence(f.env, a, opts);
+ assert.equal(result.job_correlation.review_candidate, undefined);
+ assert.equal(result.links.session, ""); assert.equal(result.links.payment, "");
+ assert.equal(result.session_binding, undefined); assert.equal(f.writes.length, 0);
+});
