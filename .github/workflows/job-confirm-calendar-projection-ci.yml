@@ -1,0 +1,21 @@
+name: Job Confirm private Calendar projection CI
+on:
+  pull_request:
+    paths:
+      - 'shared/job-calendar-projection-v1*'
+      - 'docs/architecture/JOB_CONFIRM_CALENDAR_V1.md'
+      - '.github/workflows/job-confirm-calendar-projection-ci.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test shared/job-calendar-projection-v1.test.mjs
