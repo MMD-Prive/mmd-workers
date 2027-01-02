@@ -209,6 +209,7 @@ test("HYPE does not welcome a bot joining Telegram Preview", { concurrency: fals
 
 
 test("member welcome is scoped, private-safe, and at most once per join event", { concurrency: false }, async () => {
+  const { default: accessRuntime } = await import("../src/access-runtime.js");
   const originalFetch = globalThis.fetch;
   const calls = [];
   const claims = new Set();
@@ -263,9 +264,9 @@ test("member welcome is scoped, private-safe, and at most once per join event", 
   };
   try {
     for (const [chatId, label] of [[-100555, "STANDARD"], [-100666, "PREMIUM"]]) {
-      const first = await (await worker.fetch(req(chatId, 55), env)).json();
+      const first = await (await accessRuntime.fetch(req(chatId, 55), env)).json();
       assert.equal(first.welcome_sent, true);
-      const retry = await (await worker.fetch(req(chatId, 55), env)).json();
+      const retry = await (await accessRuntime.fetch(req(chatId, 55), env)).json();
       assert.equal(retry.welcome_sent, false);
       const messages = calls.filter((c) => /sendMessage$/.test(c.url) && c.body.chat_id === String(chatId));
       assert.equal(messages.length, 1);
@@ -273,18 +274,22 @@ test("member welcome is scoped, private-safe, and at most once per join event", 
       assert.doesNotMatch(messages[0].body.text, /private-source-name|private-member-name|payment|coupon|แต้ม|ยอดชำระ/i);
       assert.equal(messages[0].body.reply_markup.inline_keyboard.flat().some(b => b.url.endsWith("/my-mmd/")), true);
       assert.equal(messages[0].body.reply_markup.inline_keyboard.flat().some(b => b.url === "https://t.me/mmdprivebot"), true);
-      const bot = await (await worker.fetch(req(chatId, 56, true), env)).json();
+      const bot = await (await accessRuntime.fetch(req(chatId, 56, true), env)).json();
       assert.equal(bot.welcome_sent, false);
-      const rejoin = await (await worker.fetch(req(chatId, 57), env)).json();
+      const rejoin = await (await accessRuntime.fetch(req(chatId, 57), env)).json();
       assert.equal(rejoin.welcome_sent, true);
     }
     assert.equal(calls.filter(c => /pinChatMessage$/.test(c.url)).length, 0);
     const before = calls.filter(c => /sendMessage$/.test(c.url)).length;
-    const chat = await (await worker.fetch(req(-100777, 55), env)).json();
+    const unauthorized = req(-100555, 98);
+    unauthorized.headers.set("X-Telegram-Bot-Api-Secret-Token", "wrong");
+    assert.equal((await accessRuntime.fetch(unauthorized, env)).status, 401);
+    assert.equal(claims.has("welcome:-100555:98"), false);
+    const chat = await (await accessRuntime.fetch(req(-100777, 55), env)).json();
     assert.equal(chat.welcome_sent, false);
-    const out = await (await worker.fetch(req(-100999, 55), env)).json();
+    const out = await (await accessRuntime.fetch(req(-100999, 55), env)).json();
     assert.equal(out.handled, false);
-    const failClosed = await (await worker.fetch(req(-100555, 68), { ...env, HYPE_MEMBER_WELCOME_STATE: null })).json();
+    const failClosed = await (await accessRuntime.fetch(req(-100555, 68), { ...env, HYPE_MEMBER_WELCOME_STATE: null })).json();
     assert.equal(failClosed.welcome_sent, false);
     assert.equal(calls.filter(c => /sendMessage$/.test(c.url)).length, before);
   } finally {
