@@ -114,6 +114,12 @@ async function web(op,t,action){
           font-size:14px!important;line-height:1.6!important;text-wrap:pretty
         }
       }
+      /* Reserve the card's 34px overlap inside the SĪGIL hero, below the last line. */
+      @layer mmdPrivateSkin {
+        #mmd-model-confirm-v15[data-confirm-surface="private"] .mm15__wrap > .mm15__intro {
+          padding-bottom:34px!important;
+        }
+      }
       #mmd-model-confirm-v15 .mm15__intro::before{content:attr(data-mmd-i18n-kicker)}
       #mmd-model-confirm-v15 .mm15__payout::before{content:attr(data-mmd-i18n-kicker)}
       #mmd-model-confirm-v15 .mm15__confirm::after{content:attr(data-mmd-i18n-kicker)}
