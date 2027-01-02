@@ -4,7 +4,7 @@ Owner decision 2 Jan 2027: put a Pending job in the owner's Calendar as soon as 
 
 ## What has been changed / verified so far
 - #4060 merged: owner-only job candidate on LINE slip review; not automatic binding, official money verification, new bill, or production deployment.
-- #4061 draft: scoped overlay pinned to production v909; 4/4 workflow, 6/6 job CI succeeded, 2 production jobs skipped. Release on hold, official Code/Security Review quota failed. No production upload or deploy.
+- #4061 merged as a release-preparation hold: scoped overlay pinned to production v909; 4/4 workflow, 6/6 job CI succeeded, 2 production jobs skipped. Manifest release_ready:false; official Code/Security Review quota failed. Production v909 verified at 100%, no production upload or deploy.
 - Existing official payment flow: Canonical Payment + Proof verified, Session linked, new customer/model Job Confirm links use the active verified payment reference. Model LINE identity verified/linked is not acceptance. Model Job-Model response must show model pay only; customer amounts excluded.
 - A single real owner-only Pending Calendar item was added via the authorized owner Calendar connector, no invite. Acceptance monitor updates this existing event; this is an interim operator action, not a production-wide Calendar sync.
 - Existing Events Worker serves the D-1 reminder clock (12:00, 16:00 and 19:00 ICT); guard only sends to the assigned verified Model for Confirmed/Accepted jobs; missing acknowledgement never implies work acceptance or cancellation.
