@@ -1,0 +1,78 @@
+{
+  "pull_request": 4060,
+  "worker": "member-dashboard-chat-worker",
+  "source_merge_sha": "fb4994c1f3d7603555441acae71d68df6d67a78b",
+  "baseline_deployment": "ab888d1a-20f0-4e0e-8acf-976fc92e062a",
+  "baseline_version": "93a23fbe-eedc-4475-8470-5e29a63878d8",
+  "baseline_percent": 100,
+  "baseline_note": "Production v909 verified 2027-01-02 ICT; no traffic change made",
+  "module": "guide-notification-entry.js",
+  "baseline_sha256": "11039be5a4086ca8738418a056fc8f906bc7545ab2d8159034251f2ab8e38788",
+  "candidate_sha256": "47d761eab88bd01c3b21ac687f8d82fc87355cf2e422ab0b27487c4285ea037c",
+  "baseline_module_sha256": {
+    "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
+    "cast-portraits.mjs": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
+    "curated-releases.mjs": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
+    "entry-brand.mjs": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
+    "guide-notification-entry.js": "11039be5a4086ca8738418a056fc8f906bc7545ab2d8159034251f2ab8e38788",
+    "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
+    "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
+    "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
+    "kenji-last-day-offer.mjs": "50b64eec427886306ee65bae622fa0d1e00155234d565fb8a70261864d4cad7d",
+    "kenji-live-skin.mjs": "b540ae91bffc54b53b52e4ed52c4e18e2cd8d2ce4a6f97133256b0de468d8f6b",
+    "kenji-live.mjs": "852a4bd5f07d494f364e50880ff258eadf5bcd10afb1e120dfcf9276b258430e",
+    "kenji-lock-assets.mjs": "844b30a4c923951510bbc5cf2797893ea60f3ebb52d849f0a88d5571e337d82b",
+    "kenji-locked-page.mjs": "3d104cb1efeb16343f6669029da6f6d80ef93ebbc9dc7dd2f7c067a4e2cad784",
+    "kenji-oa-membership.mjs": "81ef064f1bfbfe0d2137d5308d7ca65ab983f3f982d69e4edd56cf4712afb762",
+    "kenji-sourcing-return.mjs": "a4dc3a4f08a58f90f9c21df361294c21c21da7022fe2764e16324f06d23e645f",
+    "liff-home-return-shell.mjs": "3318c706a1966966494bd74a2db08a423373c1406aa6d255d0c386f549578a09",
+    "locale-art.mjs": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+    "locale-fonts.mjs": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+    "member-flush-presentation.mjs": "2ac23fd61f4f134bd1c59edac2ee2658dbb3f7b39b42ea56894ef75821733d44",
+    "member-home.mjs": "a1e1bfc02e0f4e2ce6d5dc412c401fa820841011078b85f4640a37f2d54e2439",
+    "member-locale.mjs": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+    "my-mmd-home-return.mjs": "350116811944ba13dbc02b53d985741390d1a1b10a3b1ecbacda17025778e416",
+    "my-mmd-next-lv-pinned-origin.js": "5aaacda7018a15e7ff892a4ea08cd8667d3e05bf043f075db34d083cceafe824",
+    "my-mmd-production-next-lv.js": "721b5e5c1797797f57c0d78a7474a91ac95e4c334ebc9f7fd93c9b86670aab92",
+    "payment-center-locale.mjs": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507",
+    "private-lead-4024.mjs": "af764abee7ae0d48dfbcc78f05cb9f0c89cfa9deca7416c7eee593f9b2c30049"
+  },
+  "offset_units": "UTF-16 code units after preceding edits",
+  "scope": "Review-only pending job candidate for direct LINE payment proofs; no proof binding, money verification, entitlement, messaging change outside owner ops alert",
+  "patches": [
+    {
+      "name": "bindLineJobEvidence: retain checked review candidate only",
+      "before": "  if (!canonical && explicitIds.length !== 1) return hold(\"explicit_session_or_exact_duplicate_required\");\n",
+      "after": "  if (!canonical && explicitIds.length !== 1) {\n    const held = hold(\"explicit_session_or_exact_duplicate_required\");\n    // Preserve a narrowly checked suggestion for the owner, NOT an automatic binding.\n    // The absence of a session reference/verified original must still prevent money\n    // association. Never use display name, amount alone, or a group sender as identity.\n    const owner = analysis.customer || {}, c = analysis.canonical_payment || {}, sf = selectedSession?.fields || {};\n    const image = analysis.classification || {}, amount = Number(analysis.extraction?.amount_thb);\n    const verifiedLineIdentity = owner.client_record_id === analysis.links.client\n      && (owner.source === \"clients.line_user_id\" || (owner.source === \"members.line_id\"\n        && Boolean(analysis.links.member) && owner.member_record_id === analysis.links.member));\n    if (explicitIds.length || text17(contextText) || sourceContext !== \"direct_user_image_without_context\"\n      || !verifiedLineIdentity || !analysis.accepted || image.gate !== \"accept\" || image.is_payment_evidence !== true\n      || image.image_class !== \"bank_transfer_slip\" || !(Number(image.confidence) >= .8)\n      || !/^[a-f0-9]{64}$/i.test(evidenceSha256) || precheck.status !== \"clear\"\n      || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(Date.parse(analysis.extraction?.paid_at))\n      || pi.ambiguous !== false || !stages.has(pi.inferred_stage)\n      || analysis.job_correlation?.status !== \"exact\" || analysis.job_correlation?.candidate_count !== 1\n      || !selectedSession || selectedSession.id !== selected.session_record_id || selectedSession.id !== analysis.links.session\n      || text17(sf.session_id) !== selected.session_id || ids2(sf.Client).length !== 1 || ids2(sf.Client)[0] !== analysis.links.client\n      || stopped2(sf[\"Session Status\"] || sf.session_state) || !/(pending|confirm|book|active|upcoming|scheduled|ready|deposit|await)/i.test(text17(sf.session_state || sf[\"Session Status\"]))\n      || c.status !== \"exact\" || c.session_id !== selected.session_id || c.payment_stage !== pi.inferred_stage\n      || !c.payment_ref || text17(sf.payment_ref) !== c.payment_ref || !c.payment_record_id) return held;\n    try {\n      const row = await lookup(env, \"PAYMENTS\", `{payment_ref}='${quote2(c.payment_ref)}'`), f = row.fields || {};\n      const clientIds = ids2(f.Client), memberIds = ids2(f.Member || f.member);\n      if (row.id !== c.payment_record_id || text17(f.session_id) !== c.session_id\n        || text17(f.payment_ref || f[\"Payment Reference\"]) !== c.payment_ref\n        || text17(f.payment_stage || f.payment_type) !== c.payment_stage\n        || Number(f.amount_thb ?? f.Amount) !== amount\n        || text17(f.payment_status || f[\"Payment Status\"]).toLowerCase() !== \"pending\"\n        || text17(f[\"Verification Status\"]).toLowerCase() !== \"pending_review\"\n        || text17(f[\"Payment Intent Status\"]).toLowerCase() !== \"pending confirmation\"\n        || (clientIds.length !== 0 && (clientIds.length !== 1 || clientIds[0] !== analysis.links.client))\n        || (memberIds.length !== 0 && (memberIds.length !== 1 || memberIds[0] !== analysis.links.member))) return held;\n      // Keep the suggestion separate from selected, links, and canonical_payment.\n      // Persisted proof remains pending and the operator must explicitly attach it.\n      return { ...held, job_correlation: { ...held.job_correlation,\n        review_candidate: { session_id: c.session_id, job_id: selected.job_id || null,\n          model_name: selected.model_name || null, job_date: selected.job_date || null,\n          start_time: selected.start_time || null, payment_stage: c.payment_stage,\n          reason: \"direct_line_current_pending_intent_review_only\" } } };\n    } catch { return held; }\n  }\n",
+      "id": "4060-1",
+      "offset": 7063656,
+      "before_sha256": "f6602d69a40344ec98efd8afcfb8a249d8a9c38c155b52fee1dd2445f209a20f",
+      "after_sha256": "d1132c1b9b88a185bbee4f9e0ec26b956bddfbae04c5c92b9c77bb79a462d34e"
+    },
+    {
+      "name": "paymentJobCorrelationLines: label suggestion, not a bound job",
+      "before": "  if (status2 === \"ambiguous\") {\n    const candidates = Array.isArray(correlation.candidates) ? correlation.candidates.slice(0, 5) : [];\n",
+      "after": "  if (status2 === \"unresolved\" && correlation.review_candidate?.reason === \"direct_line_current_pending_intent_review_only\") {\n    return [\n      \"🟡 งานที่น่าจะตรงกับสลิป (ยังไม่ได้ผูกงาน):\",\n      jobCandidateLine(correlation.review_candidate),\n      \"พบรายการรอชำระของบัญชี LINE เดิม โปรดตรวจและเลือกบิลเดิมก่อนยืนยันเงินเข้า\",\n    ];\n  }\n  if (status2 === \"ambiguous\") {\n    const candidates = Array.isArray(correlation.candidates) ? correlation.candidates.slice(0, 5) : [];\n",
+      "id": "4060-2",
+      "offset": 7194649,
+      "before_sha256": "1caef3109c0b66c2d095e5faa8d40ee4e914fd3329707440e75b120208fbbb24",
+      "after_sha256": "00e6beeb8325d3c8eb46101c28963c30ddc5a54461431a476de22025c451b24d"
+    }
+  ],
+  "release_ready": false,
+  "review": {
+    "source_pull_request": "https://github.com/MMD-Prive/mmd-workers/pull/4060",
+    "source_ci": "5/5 workflows, 7/7 jobs",
+    "bundle_extract_synthetic": "18/18 pass",
+    "configuration_parity": true,
+    "bindings_count": 120,
+    "production_flags": {
+      "LINE_AUTO_REPLY_ENABLED": "true",
+      "LINE_KENJI_MODEL_ENABLED": "false",
+      "KENJI_LINE_CONTEXTUAL_SHADOW_ENABLED": "false"
+    },
+    "code_review": "manual source and bundle review; Codex review failed due quota",
+    "security_review": "manual scope and money-boundary review; independent official security review pending",
+    "stage": "read-only manifest; no upload or deploy authorized by this manifest"
+  }
+}
