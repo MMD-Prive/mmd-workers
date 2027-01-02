@@ -266,6 +266,7 @@ async function Oe(e){
 
   const consoleJobPath = "/sigil/model/console/fold/job";
   const routes=[["MODEL CONSOLE",consoleJobPath]];
+  const journey = document.getElementById("qa4049note") && window.tart4049;
   let panel;
   function showEta(root, receipt, link, lang, accepted) {
     const id = root.dataset.etaSession;
@@ -325,22 +326,25 @@ async function Oe(e){
       controls.replaceChildren();
       status.textContent = copy[action?13:2];
       try {
+        let delivery;
         if (action) {
           const saved = await api(action);
           if (action.action==="send_eta") {
             if(saved.eta?.eta_minutes!==action.eta_minutes)throw Error();
-            showArrival(saved.eta,saved.delivery);
-            return;
+            if (!journey) return showArrival(saved.eta,saved.delivery);
+            delivery = saved.delivery;
           }
         }
-        const {session,eta} = await api();
+        const current = await api();
+        const {session,eta} = current;
         if (session?.session_id!==id || !Array.isArray(session.allowed_actions)) throw Error();
+        if (journey?.display(current,{box,button,run,status,changed:!!action})) return;
         const state = session.normalized_state || session.state;
         if (state==="confirmed" && session.allowed_actions.includes("start_travel") && !action) {
           status.textContent = "";
           button(copy[3],()=>run({action:"start_travel"}));
         } else if (["en_route","nearby"].includes(state) && session.allowed_actions.includes("send_eta")) {
-          if(eta?.status==="active"){showArrival(eta);return}
+          if(eta?.status==="active"){showArrival(eta,delivery);return}
           if(eta?.status==="expired"){
             status.textContent=lang==="en"?"The estimated arrival time has passed.":"เลยเวลาที่คาดว่าจะถึงแล้ว";
             button(copy[8],()=>run());
@@ -465,11 +469,12 @@ async function Oe(e){
       if (receipt) receipt.querySelectorAll("a[data-mmd-canonical-target=model-website],a[href^='/sigil/model/dashboard?handoff=job-confirmed']").forEach(a=>{ if(!a.hidden) a.hidden=true; });
       const lang=(document.documentElement.lang||"th").split("-")[0];
       eta.style.setProperty("display","none","important");
+      const hasJourneyCopy = journey?.sync(accepted);
       if(accepted){
         const title=root.querySelector(".mm15__intro h1"),intro=root.querySelector(".mm15__intro p");
         if(title&&title.textContent!=="MODEL CONSOLE")title.textContent="MODEL CONSOLE";
         const copy=lang==="en"?"Job confirmed · Manage your travel":"ยืนยันงานแล้ว · แจ้งการเดินทางได้ที่นี่";
-        if(intro&&intro.textContent!==copy)intro.textContent=copy;
+        if(!hasJourneyCopy&&intro&&intro.textContent!==copy)intro.textContent=copy;
       }
       eta.removeAttribute("href");
       if(accepted&&!root.hasAttribute("data-web-console")){
