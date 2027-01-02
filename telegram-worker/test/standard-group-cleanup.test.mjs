@@ -213,10 +213,20 @@ test("member welcome is scoped, private-safe, and at most once per join event", 
   const originalFetch = globalThis.fetch;
   const calls = [];
   const claims = new Set();
+  const locks = new Set();
   const namespace = {
     idFromName: (key) => key,
     get: (key) => ({
-      fetch: async () => {
+      fetch: async (url) => {
+        if (url.endsWith("/acquire")) {
+          if (locks.has(key)) return Response.json({ acquired: false });
+          locks.add(key);
+          return Response.json({ acquired: true });
+        }
+        if (url.endsWith("/release")) {
+          locks.delete(key);
+          return Response.json({ released: true });
+        }
         if (claims.has(key)) return Response.json({ claimed: false });
         claims.add(key);
         return Response.json({ claimed: true });
@@ -245,21 +255,25 @@ test("member welcome is scoped, private-safe, and at most once per join event", 
     }),
   });
 
+  let premiumPinned = true;
+  let gate = null;
   globalThis.fetch = async (url, init = {}) => {
     const call = { url: String(url), body: JSON.parse(String(init.body || "{}")) };
     calls.push(call);
     if (/getChat$/.test(call.url)) {
+      if (gate) await gate;
       return Response.json({
         ok: true,
         result: {
           id: -100666, type: "supergroup",
-          pinned_message: { message_id: 90, text: "MMD PRIVÉ : PREMIUM Copy Link SIGIL Search" },
+          ...(premiumPinned ? { pinned_message: { message_id: 90, text: "MMD PRIVÉ : PREMIUM Copy Link SIGIL Search" } } : {}),
         },
       });
     }
     if (/sendMessage$/.test(call.url)) {
       return Response.json({ ok: true, result: { message_id: 199 } });
     }
+    if (/pinChatMessage$/.test(call.url)) premiumPinned = true;
     return Response.json({ ok: true, result: true });
   };
   try {
@@ -291,7 +305,27 @@ test("member welcome is scoped, private-safe, and at most once per join event", 
     assert.equal(out.handled, false);
     const failClosed = await (await accessRuntime.fetch(req(-100555, 68), { ...env, HYPE_MEMBER_WELCOME_STATE: null })).json();
     assert.equal(failClosed.welcome_sent, false);
+    assert.equal(failClosed.deleted, true); // legacy cleanup remains available
     assert.equal(calls.filter(c => /sendMessage$/.test(c.url)).length, before);
+
+    // Two distinct Premium joins with no valid pin must not race guide repair.
+    premiumPinned = false;
+    let finish;
+    gate = new Promise(resolve => { finish = resolve; });
+    const first = accessRuntime.fetch(req(-100666, 71), env);
+    for (let i = 0; !locks.has("welcome-room:-100666") && i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    assert.equal(locks.has("welcome-room:-100666"), true);
+    const busy = await accessRuntime.fetch(req(-100666, 72), env);
+    assert.equal(busy.status, 503);
+    assert.equal(claims.has("welcome:-100666:72"), false);
+    finish();
+    gate = null;
+    assert.equal((await (await first).json()).welcome_sent, true);
+    assert.equal((await (await accessRuntime.fetch(req(-100666, 72), env)).json()).welcome_sent, true);
+    assert.equal(calls.filter(c => /pinChatMessage$/.test(c.url)).length, 1);
+    assert.equal(calls.filter(c => /sendMessage$/.test(c.url) && /SIGIL Search/.test(c.body.text)).length, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
