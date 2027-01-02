@@ -27,7 +27,8 @@ const app=read(local("../job-model-web-v2.js"))
   .replaceAll("https://mmdbkk.com/v1/model/direct-job-gate/","/qa-4049/")
   .replaceAll('new URL("https://miniapp.line.me/2010864854-N34SgCqq/")','new URL("/qa-4049/login",location.origin)')
   .replaceAll('const LIFF = "https://miniapp.line.me/2010864854-N34SgCqq/";','const LIFF = location.origin+"/qa-4049/login";');
-const rev="tart-"+sha(hero+app+journey+JSON.stringify(art)).slice(0,10);
+const labels=read(local("../../../../shared/model-job-labels.mjs")).replace("export function modelJobLabels","function modelJobLabels");
+const rev="tart-"+sha(labels+hero+app+journey+JSON.stringify(art)).slice(0,10);
 const base="/qa-4049/"+rev+"/";
 const from=worker.indexOf("const pages4049="),split=worker.indexOf(",web4049=",from),end=worker.indexOf(",ack4049=",split);
 assert.ok(from>0 && split>from && end>split);
@@ -36,12 +37,20 @@ for (const lane of ["public","private"]) {
   const anchor='<script src="/qa-4049/app.js"></script>';
   assert.ok(pages[lane].includes(anchor));
   const preload=base+(lane==="public"?"CURATED":"SIGIL")+"/01-confirm.webp";
-  pages[lane]=pages[lane].replace(anchor,'<script data-art-root="'+base+'" src="'+base+'hero.js"></script>'+anchor)
+  pages[lane]=pages[lane].replace(anchor,'<script data-art-root="'+base+'" src="'+base+'hero.js"></script><script data-art-root="'+base+'" src="/qa-4049/app.js"></script>')
     .replace('</head>','<link rel="preload" as="image" href="'+preload+'"></head>');
 }
 worker=worker.slice(0,from)+"const pages4049="+JSON.stringify(pages)+",web4049="+JSON.stringify(app)+worker.slice(end);
+swap("let{status:c,arrival_at:l}=await Ao(t,n.session);return N({ok:!0,session:a,eta:{status:c,arrival_at:l}})",
+  "let{status:c,arrival_at:l,updated_at:u}=await Ao(t,n.session);const minutes=(Date.parse(l)-Date.parse(u))/60000;return N({ok:!0,session:a,eta:{status:c,arrival_at:l,eta_minutes:Number.isInteger(minutes)&&minutes>=1&&minutes<=240?minutes:undefined}})");
 swap("4049-hero-cf63d567",rev);
+// Reuse the same model-safe projection as Payments and Admin on the isolated fixture.
+swap('de[re]=d[re];return r(de)}if(o.op==="confirm")',
+  'de[re]=d[re];Object.assign(de,modelJobLabels(d));return r(de)}if(o.op==="confirm")');
+swap("  const env = {ALLOWED_ORIGINS:'https://qa.invalid',\n    MODEL_JOB_WEB_LIFF_ID:",
+  "  Object.assign(job,modelJobLabels(job));\n  const env = {ALLOWED_ORIGINS:'https://qa.invalid',\n    MODEL_JOB_WEB_LIFF_ID:");
 swap("async function qa4049(req,env,u){",`
+${labels}
 const art4049=${JSON.stringify(art)};
 async function qa4049(req,env,u){
   if (req.method==="GET" && u.pathname.startsWith("${base}")) {
@@ -65,10 +74,7 @@ swap("   if(res.ok){\n     state.fields=fx.fields;",`
      if(op==="web" && input.op==="current"){
        const result=advanceTarT(state,fx,JSON.parse(response),data.op);
        if (!result) return Response.json({ok:false,error:"qa_transition_unavailable"},{status:409});
-       result.journey.minutes=state.tartMinutes;
        response=JSON.stringify(result);
-     } else if(op==="web" && input.op==="send_eta"){
-       state.tartMinutes=JSON.parse(response).eta?.eta_minutes;
      }
      state.fields=fx.fields;`);
 swap("   const response=await res.text();\n   return new Response(response,{status:res.status});","   return new Response(response,{status:res.status});");

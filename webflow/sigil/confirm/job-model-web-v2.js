@@ -215,7 +215,7 @@ function V(){const e=g();document.documentElement.lang=b,syncJobTitle(),I("[data
   t.success&&(t.success.hidden=!1),t.check&&(t.check.checked=!0,t.check.disabled=!0),t.confirm&&(t.confirm.textContent=g().confirmed),V()}function Ie(e){if(!t.payWarn&&e){const n=document.createElement("p");n.className="mm15__feedback is-error",n.setAttribute("data-m-paywarn","1"),n.setAttribute("role","alert"),n.textContent=g().payoutMissingWarning,(t.payoutCard||t.check||f).parentNode?.insertBefore?.(n,(t.payoutCard||t.check||f).nextSibling)||f.appendChild(n),t.payWarn=n}t.payWarn&&(t.payWarn.textContent=g().payoutMissingWarning,t.payWarn.hidden=!e),f.dataset.mmdPayout=e?"missing":"ok"}function pe(e,n=!0){
   if(!currentJob(e)) { invalidateJob(); return; }
   if(n)f.dataset.etaSession=e.session_id;
-  K=e,t.client&&(t.client.textContent=u(e.client_name)||"—"),t.type&&(t.type.textContent=Le(e.job_type)),t.date&&(t.date.textContent=je(e.job_date)),t.time&&(t.time.textContent=Ne(e.start_time,e.end_time)),t.location&&(t.location.textContent=u(e.location_name)||"—"),e.vip_detail?(t.vip&&(t.vip.textContent=u(e.vip_detail)),t.vipRow&&(t.vipRow.hidden=!1)):t.vipRow&&(t.vipRow.hidden=!0);const a=u(e.model_meeting_point).slice(0,500),r=f.querySelector(".mm15__rows");if(r){let c=r.querySelector("[data-m-model-meeting]");if(!c&&a){c=document.createElement("div"),c.setAttribute("data-m-model-meeting","1");const o=document.createElement("span");o.setAttribute("data-m-model-meeting-label","1");const _=document.createElement("strong");_.setAttribute("data-m-model-meeting-text","1"),c.append(o,_),r.appendChild(c)}c&&(c.hidden=!a,c.querySelector("[data-m-model-meeting-label]").textContent=g().meeting,c.querySelector("[data-m-model-meeting-text]").textContent=a)}const s=u(e.model_remark).slice(0,2e3),m=f.querySelector(".mm15__rows");if(m){let c=m.querySelector("[data-m-model-remark]");if(!c){c=document.createElement("div"),c.setAttribute("data-m-model-remark","1");const o=document.createElement("span");o.setAttribute("data-m-model-remark-label","1");const _=document.createElement("strong");_.setAttribute("data-m-model-remark-text","1"),_.style.whiteSpace="pre-wrap",c.append(o,_),m.appendChild(c)}c&&(c.hidden=!1,c.querySelector("[data-m-model-remark-label]").textContent=g().remark,c.querySelector("[data-m-model-remark-text]").textContent=s||g().briefMissing)}const x=u(e.google_map_url),d=/^https:\/\//i.test(x)?x:u(e.location_name)?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(u(e.location_name))}`:"";t.map&&d?(t.map.href=d,t.map.hidden=!1):t.map&&(t.map.hidden=!0);const p=Number(e.model_payout_thb),i=Number.isFinite(p)&&p>0;qe(t.payoutCard,t.payout,e.model_payout_breakdown,p),i?(t.payout&&(t.payout.textContent=O(p)),t.payoutCard&&(t.payoutCard.hidden=!1)):t.payoutCard&&(t.payout&&(t.payout.textContent="—"),t.payoutCard.hidden=!1),Ie(!i),n&&(N=!0,B=u(e.confirmation_revision).slice(0,80),t.retry&&(t.retry.hidden=!0),E(""),C(""),e.already_confirmed===!0||u(e.model_acknowledged_at)?(z=!0,M=!0,v("alreadyPill"),h(""),y("already_confirmed"),fe()):(t.check&&(t.check.disabled=!1),v("readyPill"),e.confirmation_change_pending===!0?h("changePendingStatus",!0):h(""),y("ready")),T())}async function Z(e=""){if(!k){
+  K=e,t.client&&(t.client.textContent=u(e.client_name)||"—"),t.type&&(t.type.textContent=Le(u(e["job_type_"+b])||e.job_type)),t.date&&(t.date.textContent=je(e.job_date)),t.time&&(t.time.textContent=Ne(e.start_time,e.end_time)),t.location&&(t.location.textContent=u(e["location_name_"+b])||u(e.location_name)||"—"),e.vip_detail?(t.vip&&(t.vip.textContent=u(e.vip_detail)),t.vipRow&&(t.vipRow.hidden=!1)):t.vipRow&&(t.vipRow.hidden=!0);const a=u(e.model_meeting_point).slice(0,500),r=f.querySelector(".mm15__rows");if(r){let c=r.querySelector("[data-m-model-meeting]");if(!c&&a){c=document.createElement("div"),c.setAttribute("data-m-model-meeting","1");const o=document.createElement("span");o.setAttribute("data-m-model-meeting-label","1");const _=document.createElement("strong");_.setAttribute("data-m-model-meeting-text","1"),c.append(o,_),r.appendChild(c)}c&&(c.hidden=!a,c.querySelector("[data-m-model-meeting-label]").textContent=g().meeting,c.querySelector("[data-m-model-meeting-text]").textContent=a)}const s=u(e.model_remark).slice(0,2e3),m=f.querySelector(".mm15__rows");if(m){let c=m.querySelector("[data-m-model-remark]");if(!c){c=document.createElement("div"),c.setAttribute("data-m-model-remark","1");const o=document.createElement("span");o.setAttribute("data-m-model-remark-label","1");const _=document.createElement("strong");_.setAttribute("data-m-model-remark-text","1"),_.style.whiteSpace="pre-wrap",c.append(o,_),m.appendChild(c)}c&&(c.hidden=!1,c.querySelector("[data-m-model-remark-label]").textContent=g().remark,c.querySelector("[data-m-model-remark-text]").textContent=s||g().briefMissing)}const x=u(e.google_map_url),d=/^https:\/\//i.test(x)?x:u(e.location_name)?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(u(e.location_name))}`:"";t.map&&d?(t.map.href=d,t.map.hidden=!1):t.map&&(t.map.hidden=!0);const p=Number(e.model_payout_thb),i=Number.isFinite(p)&&p>0;qe(t.payoutCard,t.payout,e.model_payout_breakdown,p),i?(t.payout&&(t.payout.textContent=O(p)),t.payoutCard&&(t.payoutCard.hidden=!1)):t.payoutCard&&(t.payout&&(t.payout.textContent="—"),t.payoutCard.hidden=!1),Ie(!i),n&&(N=!0,B=u(e.confirmation_revision).slice(0,80),t.retry&&(t.retry.hidden=!0),E(""),C(""),e.already_confirmed===!0||u(e.model_acknowledged_at)?(z=!0,M=!0,v("alreadyPill"),h(""),y("already_confirmed"),fe()):(t.check&&(t.check.disabled=!1),v("readyPill"),e.confirmation_change_pending===!0?h("changePendingStatus",!0):h(""),y("ready")),T())}async function Z(e=""){if(!k){
   const attempt=++generation;
   clearJob();
   if(k=!0,re="load",N=!1,t.check&&(t.check.disabled=!0),t.retry&&(t.retry.hidden=!0),v("loadingPill"),h("loadingStatus"),C(""),E(""),y("loading"),T(),!q){k=!1,v("badLinkPill"),h("badLinkStatus",!0),E(J(L("confirmation_token_required",0),"load")),y("bad_link"),T();return}try{
@@ -266,7 +266,111 @@ async function Oe(e){
 
   const consoleJobPath = "/sigil/model/console/fold/job";
   const routes=[["MODEL CONSOLE",consoleJobPath]];
-  const journey = document.getElementById("qa4049note") && window.tart4049;
+  // Art is chosen from the verified current job, never from an action click.
+  const journey = (() => {
+    const tag = document.currentScript;
+    const asset = tag?.dataset.artRoot || (tag?.src && new URL("./qa4049/art/",tag.src).href);
+    if (!asset) return;
+    const en = () => document.documentElement.lang === "en";
+    const files = ["01-confirm","02-depart","03-enter-eta","04-eta-sent","05-arrive","06-working","07-finished"];
+    // Width and vertical crop at 390 CSS px. Keep each gesture above the card.
+    const crops = [[182,10],[189,21],[180,23],[180,16],[159,19],[157,24],[180,37]];
+    const labels = {
+      3:["กำลังเดินทาง · แจ้งเวลาถึง","On the way · Enter your ETA","กำลังเดินทาง","On the way"],
+      4:["แจ้ง ETA แล้ว","ETA sent","แจ้ง ETA แล้ว","ETA sent"],
+      5:["ถึงจุดนัดหมายแล้ว","At the meeting point","ถึงแล้ว","Arrived"],
+      6:["กำลังทำงาน","Job in progress","กำลังทำงาน","In progress"],
+      7:["จบงานแล้ว","Job finished","จบงานแล้ว","Finished"]
+    };
+    const messages = {
+      arrived:["ถึงจุดนัดหมายแล้ว","At the meeting point"],
+      met_customer:["รอชำระส่วนที่เหลือ","Balance due"],
+      final_payment_pending:["รอตรวจยอด","Awaiting verification"],
+      final_payment_confirmed:["ตรวจยอดครบแล้ว","Payment verified"],
+      work_started:labels[6], work_finished:labels[7]
+    };
+    const text = (el,value) => { if (el && el.textContent !== value) el.textContent = value; };
+    const root = document.getElementById("mmd-model-confirm-v15");
+    const hero = root?.querySelector(".mm15__intro");
+    if (!hero) return;
+    const curated = root.dataset.confirmSurface === "curated";
+    const lane = curated ? "CURATED" : "SIGIL";
+    let step=1, job, minutes;
+    // WebKit may clear a CSS background before the replacement is decoded.
+    // Retain the displayed frame and warm just the next image for this lane.
+    const frames = new Map();
+    function prepare(n) {
+      if (!frames.has(n)) {
+        const image = new Image();
+        image.src = asset+lane+"/"+files[n-1]+".webp";
+        const ready = image.decode().then(()=>image).catch(()=>{
+          frames.delete(n);
+          return null;
+        });
+        frames.set(n,ready);
+      }
+      return frames.get(n);
+    }
+    async function paint() {
+      const n=step;
+      const frame=await prepare(n);
+      if (step!==n || !frame) return;
+      if (n<files.length) prepare(n+1);
+      for (const key of frames.keys()) if (key<n-1 || key>n+1) frames.delete(key);
+      const [w,up] = crops[step-1];
+      const ratio = Math.min(1.61, Math.max(.93, hero.offsetWidth / 390));
+      const width = Math.round(w*ratio), edge = hero.offsetWidth-width-2;
+      const photo = 'url("'+asset+lane+'/'+files[step-1]+'.webp")';
+      const tone = curated ? '14,52,52' : '16,14,13';
+      const shade = a => 'rgba('+tone+','+a+')';
+      const wash = 'linear-gradient(90deg,'+shade(.98)+','+shade(.84)+' 31%,'+shade(1)+' '+(edge+3)+'px,'+shade(0)+' '+(edge+width*(step===5?.15:.31))+'px)';
+      const dark = 'linear-gradient(0deg,rgba(9,8,7,.54),transparent 18%)';
+      const bg = dark+', '+wash+', '+photo+' right top -'+Math.round(up*ratio)+'px / '+width+'px auto no-repeat, '+photo+' left top/175% auto no-repeat';
+      hero.style.setProperty("background",bg,"important");
+      hero.dataset.tartStep = String(step);
+    }
+    function sync(accepted) {
+      const id = root.dataset.etaSession;
+      if (!accepted || !id || id !== job) {
+        job = id;
+        minutes = null;
+        if (step !== 1) { step=1; paint(); }
+      }
+      if (!accepted || !labels[step]) return false;
+      const i = en()?1:0;
+      text(hero.querySelector("p"),labels[step][i]+(step===4 && minutes ? " · "+minutes+(i?" min":" นาที"):""));
+      text(root.querySelector("[data-m-pill]"),labels[step][i+2]);
+      return true;
+    }
+    function display(data,ui) {
+      if (!root.dataset.etaSession || data.session?.session_id !== root.dataset.etaSession) throw Error();
+      const raw=data.session.normalized_state || data.session.state;
+      const state=["separated","under_review","payout_pending","closed"].includes(raw)?"work_finished":raw;
+      let stage;
+      if (state==="confirmed") stage=2;
+      if (["en_route","nearby"].includes(state)) {
+        if (data.eta?.status==="missing") stage=3;
+        if (["active","expired"].includes(data.eta?.status)) stage=4;
+      }
+      if (Object.hasOwn(messages,state)) stage=state==="work_finished"?7:state==="work_started"?6:5;
+      if (!stage) throw Error();
+      job=data.session.session_id;
+      minutes=data.eta?.eta_minutes;
+      const changed=step!==stage;
+      step=stage;paint();sync(true);
+      const i=en()?1:0;
+      if (stage>=5) {
+        text(ui.box.querySelector("strong"),i?"Job status":"สถานะงาน");
+        text(ui.status,messages[state][i]);
+      }
+      if (document.getElementById("qa4049note")) window.tartExercise?.(data,ui,i);
+      if (changed && ui.changed) window.scrollTo({top:0,behavior:"instant"});
+      return stage>=5;
+    }
+    paint();
+    new ResizeObserver(paint).observe(hero);
+    return {display,sync};
+  })();
   let panel;
   function showEta(root, receipt, link, lang, accepted) {
     const id = root.dataset.etaSession;
@@ -371,6 +475,11 @@ async function Oe(e){
         button(copy[8],()=>run());
       } finally { pending=false; }
     };
+    const refresh = () => {
+      if (document.visibilityState==="visible" && live() && !controls.querySelector("input")?.value) run();
+    };
+    document.addEventListener("visibilitychange",refresh);
+    panel.remove=()=>{ document.removeEventListener("visibilitychange",refresh); box.remove(); };
     run();
   }
 

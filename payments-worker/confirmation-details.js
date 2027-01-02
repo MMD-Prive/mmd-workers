@@ -1,3 +1,4 @@
+import { modelJobLabels } from "../shared/model-job-labels.mjs";
 import { customerChoiceTerms, customerDepositChoiceTerms, customerDepositChoiceOptions } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
@@ -305,6 +306,16 @@ export async function handleConfirmationDetails(request, env = {}) {
     const modelRemark = parseMarkedJson(note, "MMD Model Remark v1");
     const modelCommon = Object.fromEntries(MODEL_COMMON_KEYS.map(key => [key, common[key]]));
     modelCommon.job_type = modelJobType(common.job_type, note, modelPricing);
+    const names = {...modelCommon};
+    for (const suffix of ["TH","EN"]) {
+      const lang = suffix.toLowerCase();
+      const type = env["AT_SESSIONS__JOB_TYPE_"+suffix];
+      const place = env["AT_SESSIONS__LOCATION_NAME_"+suffix];
+      if (type && typeof fields[type] === "string" && fields[type].trim())
+        names["job_type_"+lang] = modelJobType(fields[type], note, modelPricing);
+      if (place) names["location_name_"+lang] = fields[place];
+    }
+    Object.assign(modelCommon, modelJobLabels(names));
     const modelAcknowledgedAt = text(fields[field(env.AT_SESSIONS__MODEL_ACK_AT, SESSION_FIELDS.modelAckAt)], 200) || null;
     return withCors(request, env, json({
       ...modelCommon,

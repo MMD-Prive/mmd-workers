@@ -1,3 +1,4 @@
+import { modelJobLabels } from "../../shared/model-job-labels.mjs";
 const WEB_PATH="/v1/model/direct-job-gate/web";
 const STATUS_PATH = "/v1/model/direct-job-gate/status";
 const ACK_PATH = "/v1/model/direct-job-gate/ack";
@@ -434,6 +435,7 @@ async function webJob(request,env) {
   if(b.op==="open"){
     const view={ok:true,role:"model",...scope};
     for(const key of ["job_type","client_name","job_date","start_time","end_time","location_name","model_meeting_point","model_remark","model_payout_thb","model_payout_breakdown","vip_detail","model_acknowledged_at","already_confirmed"])view[key]=d[key];
+    Object.assign(view,modelJobLabels(d));
     return reply(view);
   }
   if(b.op==="confirm"){
