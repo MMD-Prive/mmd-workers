@@ -253,8 +253,10 @@ if(!boot()){let n=0;const t=setInterval(()=>{n++;if(boot()||n>80)clearInterval(t
     // This button exists only when the authenticated server gate requires it.
     // Preserve its signed job context, return URL and mandatory acknowledgement.
     const jobDay = document.querySelector("[data-mmd-read-job-day-rules]");
-    if (jobDay && jobDay.textContent !== "กดอ่าน ทำครั้งแรก") {
-      jobDay.textContent = "กดอ่าน ทำครั้งแรก";
+    const jobDayLocale = new URL(location.href).searchParams.get("lang") || document.documentElement.lang || "th";
+    const jobDayLabel = /^(en|zh)(?:-|$)/i.test(jobDayLocale) ? "Read first-job guide" : "อ่านกติกาวันทำงาน";
+    if (jobDay && jobDay.textContent !== jobDayLabel) {
+      jobDay.textContent = jobDayLabel;
     }
   }
 
