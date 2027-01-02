@@ -103,11 +103,13 @@ function day(v){return /^\d{4}-\d{2}-\d{2}/.test(v||'')?new Date(String(v).slice
 function fmt(d){return d.toLocaleDateString('th-TH-u-ca-buddhist',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'})}
 function say(h,p,go,href,extra){q('h').textContent=h;q('p').textContent=p;q('go').hidden=!go;if(go){q('go').textContent=go;q('go').href=href}q('re').hidden=extra==='wait';q('new').hidden=extra!=='out'}
 function put(i,v,n){var e=q(i);e.textContent=v;if(n){var s=document.createElement('small');s.textContent=n;e.appendChild(s)}}
-function out(){say('ยืนยันตัวตนก่อนนะครับ','ดูระดับสมาชิก วันหมดอายุ และคะแนนของคุณได้ใน MY STATUS','เข้าสู่ระบบผ่าน LINE','/sigil/member/login','out')}
+var STATUS='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
+function out(){say('เปิด MY STATUS ใน LINE','เบราว์เซอร์นี้ยังไม่พบการเข้าสู่ระบบ หากยืนยันใน LINE แล้ว ให้ดูสถานะต่อใน LINE ได้เลยครับ','เปิด MY STATUS ใน LINE',STATUS,'out')}
+function pending(){say('ยังยืนยันสิทธิ์ Private ไม่ได้ครับ','ตรวจสอบบัญชีที่เชื่อมไว้ใน MY STATUS หรือติดต่อผมทาง LINE','เปิด MY STATUS ใน LINE',STATUS)}
 function bad(){say('ตอนนี้ยังเปิดข้อมูลไม่ได้ครับ','ข้อมูลของคุณยังอยู่ครบ ลองโหลดใหม่อีกครั้ง หรือส่งข้อความถึงผมทาง LINE','ติดต่อทาง LINE',LINE)}
 function show(d){
 var m=o(d.member),w=o(o(m.worlds).sigil),pub=['Member','MMD Member','Elite','Red Card'],t=w.tier||ok(m.tier),st=w.tier&&w.state!=='checking'?w.state:ok(m.membership_status);
-if(pub.indexOf(t)>-1){location.replace('/my-mmd');return}
+if(!t||pub.indexOf(t)>-1||w.state==='checking')return pending();
 if(/^svip$/i.test(t||''))t='Private';
 var e=day(w.expiresAt||m.membership_expires_at),left=e?Math.floor((e-Date.now())/864e5):null,n=String(m.display_name||'').trim();
 if(/^สมาชิก/.test(n))n='';
@@ -123,7 +125,7 @@ q('l').hidden=!ev.length}
 function read(u){return fetch(u,{credentials:'include',cache:'no-store',headers:{Accept:'application/json'}}).then(function(x){return x.json().catch(function(){return null}).then(function(j){return{s:x.status,j:j}})})}
 /* The LINE session lives on mmdbkk.com while this page is on www. */
 function load(){var id=++run;q('f').hidden=q('l').hidden=true;say('รอสักครู่นะครับ','ผมกำลังเปิดข้อมูลสมาชิกของคุณ','','','wait');
-read(r.dataset.api).then(function(a){if(a.s!==401||location.hostname!=='www.mmdbkk.com')return a;return read('https://mmdbkk.com'+r.dataset.api).catch(function(){return a})}).then(function(a){if(id!==run)return;if(a.s===401||a.s===403)out();else if(a.s===200&&a.j&&a.j.ok!==false&&a.j.data)show(a.j.data);else bad()}).catch(function(){if(id===run)bad()})}
+read(r.dataset.api).then(function(a){if(a.s!==401||location.hostname!=='www.mmdbkk.com')return a;return read('https://mmdbkk.com'+r.dataset.api).catch(function(){return a})}).then(function(a){if(id!==run)return;if(a.s===401)out();else if(a.s===403||(a.s===404&&(a.j?.error?.code||a.j?.code)==='MEMBER_PROFILE_NOT_FOUND'))pending();else if(a.s===200&&a.j&&a.j.ok!==false&&a.j.data)show(a.j.data);else bad()}).catch(function(){if(id===run)bad()})}
 q('re').addEventListener('click',load);
 if(matchMedia('(min-width:900px)').matches)r.querySelectorAll('details').forEach(function(d){d.open=true});
 load();
