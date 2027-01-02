@@ -17,6 +17,7 @@ test('preview selects files locally, enforces lane limits and discards previews'
   await w.eval(MODEL_MEDIA_UPLOAD_JS.split('\n(() => {')[0]);
   const panels=[...w.document.querySelectorAll('#mmd-media-upload-v1 > section')];
   assert.deepEqual(panels.map(p=>p.querySelector('h2').textContent),['Public','Private']);
+  w.confirm=()=>true;
   for(const [i,panel] of panels.entries()){
     const input=panel.querySelector('input');
     const pick=n=>{
@@ -55,6 +56,7 @@ test('each preview adds video without losing photos or changing the other previe
   const panels=[...w.document.querySelectorAll('#mmd-media-upload-v1 > section')];
   assert.deepEqual(panels.map(p=>p.querySelector('h2').textContent),['Public','Private']);
   const [pub,priv]=panels;
+  w.confirm=()=>true;
   const photos=Array.from({length:8},(_,i)=>new w.File(['img'],i+'.jpg',{type:'image/jpeg'}));
   const clip=new w.File(['video'],'test.mov',{type:'video/quicktime'});
   function select(panel,files){
@@ -108,9 +110,25 @@ test('each preview adds video without losing photos or changing the other previe
   select(priv,[clip]);
   assert.match(priv.textContent,/Private รองรับ.*MP4/);
   verifyPrivate();
+  const before=revoked.length;
+  let prompt;
+  w.confirm=message=>{prompt=message;return false};
+  pub.querySelector('button').click();
+  verifyPrivate();
+  assert.equal(revoked.length,before);
+  assert.match(prompt,/Public.*9 ไฟล์/);
+  priv.querySelector('input').dispatchEvent(new w.Event('cancel'));
+  verifyPrivate();
+  w.confirm=()=>true;
   select(priv,photos.slice(0,3));
   assert.match(priv.textContent,/สูงสุด 2 รูป/);
   verifyPrivate();
+  select(priv,photos.slice(2,4));
+  assert.match(priv.querySelector('[role=status]').textContent,/ตัวอย่าง 3 ไฟล์ · 2 รูป · 1 คลิป/);
+  assert.deepEqual([...priv.querySelectorAll('img,video')].map(el=>el.src),
+    ['blob:2.jpg','blob:3.jpg','blob:private.mp4']);
+  assert.deepEqual([...pub.querySelectorAll('img,video')],publicNodes);
+  select(priv,photos.slice(0,2));
   select(priv,[mp4,new w.File(['v'],'extra.mp4',{type:'video/mp4'})]);
   assert.match(priv.textContent,/สูงสุด 1 คลิป/);
   verifyPrivate();

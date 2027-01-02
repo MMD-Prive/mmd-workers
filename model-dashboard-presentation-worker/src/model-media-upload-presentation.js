@@ -54,7 +54,8 @@ export const MODEL_MEDIA_UPLOAD_JS = `(async () => {
       const panel=document.createElement('section');
       panel.innerHTML='<h2>'+label+'</h2><p>สูงสุด '+limit+' รูป · 1 คลิป · ไฟล์ละ 25 MB</p>'+
         '<input type="file" multiple aria-label="เลือกไฟล์ '+label+'"><p role="status"></p><div></div>'+
-        '<button type="button" hidden>ล้างตัวอย่าง</button>';
+        '<button type="button" hidden>ล้างตัวอย่าง '+label+'</button>';
+      if(label==='Private')panel.style.marginTop='32px';
       root.append(panel);
       const picker=panel.querySelector('input'),status=panel.querySelector('[role=status]');
       const gallery=panel.querySelector('div'),clear=panel.querySelector('button');
@@ -99,7 +100,9 @@ export const MODEL_MEDIA_UPLOAD_JS = `(async () => {
           if(urls.length)status.textContent='ตัวอย่าง '+urls.length+' ไฟล์ · '+detail+'ยังไม่ได้อัปโหลด';
         }catch(e){reset();status.textContent=e.message}
       };
-      clear.onclick=reset;
+      clear.onclick=()=>{
+        if(selected.length && window.confirm('ล้างตัวอย่าง '+label+' ทั้ง '+selected.length+' ไฟล์บนเครื่องนี้หรือไม่?'))reset();
+      };
       window.addEventListener('pagehide',reset);
     }
     return;
