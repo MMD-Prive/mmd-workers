@@ -306,8 +306,8 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
   }
   async function success() {
     const run = ++epoch;
-    message(); $('[data-facts]').hidden = true; $('[data-upgrade]').hidden = true; member(true);
-    $('[data-success-copy]').textContent = onWww ? 'ดูสถานะ วันหมดอายุ และคะแนนของคุณได้เลยครับ' : 'เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ'; show('success');
+    message(); $('[data-facts]').hidden = true; $('[data-upgrade]').hidden = true; member(false);
+    $('[data-success-copy]').textContent = 'ยังยืนยันสิทธิ์ Private ไม่ได้ครับ ตรวจสถานะต่อใน LINE ได้เลย'; show('success');
     const r = await api(cfg.membershipUrl, undefined, {}, 12000);
     if (run !== epoch || !r.ok) return;
     const m = r.data || {}, level = String(m.level || '').toLowerCase(), tier = m.levelVerified === true && level && level !== 'unknown' && (TIERS[level] || 'Private Membership');
@@ -316,6 +316,8 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
       member(false); $('[data-upgrade]').hidden = false; return;
     }
     if (!tier) return;
+    member(true);
+    $('[data-success-copy]').textContent = onWww ? 'ดูสถานะ วันหมดอายุ และคะแนนของคุณได้เลยครับ' : 'เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ';
     const rows = [['สมาชิก', tier], ['สถานะ', LIFE[m.status || m.lifecycle]], ['ใช้งานได้ถึง', thaiDate(m.expiresAt || m.renewalDueAt)]];
     const list = $('[data-facts]'); list.replaceChildren();
     for (const [k, v] of rows) if (v) {
