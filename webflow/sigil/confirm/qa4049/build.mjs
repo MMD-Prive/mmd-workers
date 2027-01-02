@@ -41,6 +41,17 @@ for (const lane of ["public","private"]) {
 }
 worker=worker.slice(0,from)+"const pages4049="+JSON.stringify(pages)+",web4049="+JSON.stringify(app)+worker.slice(end);
 swap("4049-hero-cf63d567",rev);
+// Keep both labels on the same QA job when the language changes in place.
+swap('for(let re of["job_type","client_name",',
+  'for(let re of["job_type","job_type_th","job_type_en","location_name_th","location_name_en","client_name",');
+swap(`job.job_type=state.lang==='en'?(lane==='public_model'?'Event':'Private dinner'):(lane==='public_model'?'อีเวนต์':'ร่วมรับประทานอาหาร');
+  job.location_name=state.lang==='en'?'Sathon, Bangkok':'สาทร กรุงเทพฯ';`,
+  `job.job_type_th=lane==='public_model'?'อีเวนต์':'ร่วมรับประทานอาหาร';
+  job.job_type_en=lane==='public_model'?'Event':'Private dinner';
+  job.location_name_th='สาทร กรุงเทพฯ';
+  job.location_name_en='Sathon, Bangkok';
+  job.job_type=state.lang==='en'?job.job_type_en:job.job_type_th;
+  job.location_name=state.lang==='en'?job.location_name_en:job.location_name_th;`);
 swap("async function qa4049(req,env,u){",`
 const art4049=${JSON.stringify(art)};
 async function qa4049(req,env,u){
